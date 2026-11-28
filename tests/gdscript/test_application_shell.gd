@@ -7,6 +7,7 @@ func _initialize() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
+	var project_hash := FileAccess.get_sha256("res://project.godot")
 	root.mode = Window.MODE_WINDOWED
 	root.size = Vector2i(1366, 768)
 	var preferences_path := UserPreferences.SETTINGS_FILE_PATH
@@ -65,7 +66,17 @@ func _run() -> void:
 	var presenter: StatusPresenter = app._status_presenter
 	var toast := presenter._toast_label
 	var long_warning := "Long patch warning. ".repeat(100)
-	presenter.show_toast(long_warning)
+	presenter.show_toast("Saved")
+	test.check(is_equal_approx(presenter._toast_timer.wait_time, 2.6), "Information uses the short duration")
+	presenter.notify("Rejected edit", StatusPresenter.Severity.ERROR)
+	presenter.notify("Lower-priority success", StatusPresenter.Severity.INFO)
+	test.check(toast.text == "Rejected edit" and is_equal_approx(presenter._toast_timer.wait_time, 7.8)
+		and toast.modulate == preload("res://scripts/ui/ui_palette.gd").ERROR, "Errors remain visible for the full duration")
+	presenter._toast_timer.timeout.emit()
+	presenter.notify(long_warning, StatusPresenter.Severity.WARNING)
+	test.check(is_equal_approx(presenter._toast_timer.wait_time, 5.2), "Warnings use the intermediate duration")
+	test.check(not project_hash.is_empty() and FileAccess.get_sha256("res://project.godot") == project_hash,
+		"Runtime layout and preference changes preserve project.godot bytes")
 	presenter._toast_timer.stop()
 	test.check(toast.modulate == preload("res://scripts/ui/ui_palette.gd").AMBER and toast.tooltip_text == long_warning, "Warnings stay amber and overflow retains the full message")
 	for resolution in [Vector2i(1366, 768), Vector2i(1920, 1080), Vector2i(2560, 1440)]:

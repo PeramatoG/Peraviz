@@ -232,6 +232,11 @@ func refresh_after_mode_edit(payload: Dictionary, uuid: String, target_summary: 
 	_last_rebuild_reason = "fixture mode edit"
 	_register_compiled_runtime_setup_metadata(payload)
 	_native_setup_summary["target_registry"] = target_summary
+	if _native_fixture_ids_by_uuid.has(uuid):
+		_native_fixture_uuids_by_id.erase(_native_fixture_ids_by_uuid[uuid])
+		_native_fixture_ids_by_uuid.erase(uuid)
+	_bound_fixture_ids.erase(uuid)
+	_fixture_nodes.erase(uuid)
 	_register_native_renderer_manifest(payload.renderer_manifest)
 	_native_bindings_count = int(payload.property_count)
 	_sectioned_visual_frame_applier.install_schema(_native_visual_runtime.get_visual_frame_schema())

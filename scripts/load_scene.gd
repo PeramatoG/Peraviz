@@ -761,6 +761,7 @@ func _load_mvr_scene(path: String, loaded_file_type: String = "mvr", remember_lo
 
 
 func _on_save_project_selected(path: String) -> void:
+	if _scene_loading or app_shell.document.is_busy() or _dmx_controller.is_rebuilding(): return
 	if _loaded_mvr_path.is_empty():
 		if _status_presenter != null:
 			_status_presenter.show_toast("Load an MVR before saving a Peraviz project.")
@@ -783,9 +784,10 @@ func _on_save_project_selected(path: String) -> void:
 			_status_presenter.show_toast("Saved Peraviz project: %s" % saved_project_path)
 	else:
 		if _status_presenter != null:
-			_status_presenter.show_toast("Project save failed: %s" % str(save_result.get("error", "unknown error")))
+			_status_presenter.notify("Project save failed: %s" % str(save_result.get("error", "unknown error")), StatusPresenter.Severity.ERROR)
 
 func _open_project(path: String) -> void:
+	if _scene_loading or app_shell.document.is_busy() or _dmx_controller.is_rebuilding(): return
 	if _status_presenter != null:
 		_status_presenter.set_scene_state_loading(path)
 	var project_result: Dictionary = _project_archive.open_project(path)
@@ -812,14 +814,14 @@ func _collect_dmx_project_settings() -> Dictionary:
 func _restore_dmx_project_settings(settings: Dictionary) -> void:
 	if _dmx_controller == null:
 		if _status_presenter != null:
-			_status_presenter.show_toast("DMX settings could not be restored because DMX controls are unavailable.")
+			_status_presenter.notify("DMX settings could not be restored because DMX controls are unavailable.", StatusPresenter.Severity.WARNING)
 		return
 	if settings.has("universe_offset"):
 		_dmx_controller.set_universe_offset(int(settings.get("universe_offset", -1)))
 	var should_auto_start: bool = bool(settings.get("auto_start_dmx", false)) and bool(settings.get("dmx_enabled_when_saved", false))
 	if should_auto_start and not _dmx_controller.start_dmx():
 		if _status_presenter != null:
-			_status_presenter.show_toast("Project opened, but DMX could not be auto-started.")
+			_status_presenter.notify("Project opened, but DMX could not be auto-started.", StatusPresenter.Severity.WARNING)
 
 func _restore_visual_project_settings(settings: Variant) -> void:
 	if settings is not Dictionary:
@@ -856,7 +858,7 @@ func _open_startup_file() -> void:
 	var path: String = str(request.get("path", ""))
 	if path.is_empty() or not FileAccess.file_exists(path):
 		if _status_presenter != null:
-			_status_presenter.show_toast("Unable to open the requested Peraviz project: %s" % path)
+			_status_presenter.notify("Unable to open the requested Peraviz project: %s" % path, StatusPresenter.Severity.ERROR)
 		push_warning("[PeravizStartup] Requested PVZ is missing or invalid.")
 		return
 	await _open_project(path)
@@ -2930,8 +2932,8 @@ func _resolve_dmx_controls_host() -> Control:
 func _setup_dmx_fixture_runtime() -> void:
 	await _dmx_controller.setup_fixture_runtime(_loader, _scene_registry, self, _fixture_row_provider)
 
-func _refresh_dmx_fixture_bindings(budget: SceneLoadBudget = null) -> bool:
-	var summary: Dictionary = await _dmx_controller.refresh_fixture_bindings("scene_refresh", budget)
+func _refresh_dmx_fixture_bindings(budget: SceneLoadBudget = null, recover_edit: bool = false) -> bool:
+	var summary: Dictionary = await _dmx_controller.refresh_fixture_bindings("scene_refresh", budget, recover_edit)
 	_refresh_fixture_inspection_panel()
 	var unbound_count: int = int(summary.get("unbound", 0))
 	if _status_presenter != null and unbound_count > 0:
@@ -2939,7 +2941,7 @@ func _refresh_dmx_fixture_bindings(budget: SceneLoadBudget = null) -> bool:
 	return _fixture_light_apply_service.is_dense_presentation_active()
 
 func _process(delta: float) -> void:
-	if not startup_initialized or _scene_loading or _scene_load_failed: return
+	if not startup_initialized or _scene_loading or _scene_load_failed or app_shell.document.is_busy(): return
 	if _native_target_registry != null:
 		_native_target_registry.advance_gobo_motion(delta)
 	if _dmx_controller != null:

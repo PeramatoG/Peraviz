@@ -105,6 +105,7 @@ bool canonical(const std::string &id) {
 } // namespace
 // Retain an immutable disk snapshot and bounded source XML; no binary resources are materialized.
 bool MvrDocument::open(const std::filesystem::path &source) {
+    ++command_token_;
     revision_ = 0;
     cached_revision_ = ~uint64_t(0);
     cached_.clear();
@@ -362,7 +363,8 @@ std::vector<XmlEdit> MvrDocument::mode_edits(const Fixture &f, const ModeValue &
 }
 
 // Validate the exact proposed GDTF mode before staging a source-preserving instance edit.
-bool MvrDocument::prepare_mode(const std::string &uuid, const std::string &name, const ModeValidator &validate) {
+bool MvrDocument::prepare_mode(const std::string &uuid, const std::string &name, const ModeValidator &validate,
+                               const PatchState &additions, bool source_unbound, bool source_geometry) {
     cancel();
     error_.clear();
     const auto *f = fixture(uuid);
@@ -371,7 +373,7 @@ bool MvrDocument::prepare_mode(const std::string &uuid, const std::string &name,
     if (!f->mode_reason.empty()) return fail(f->mode_reason);
     if (name.empty() || name.size() > 4096 || !utf8_xml(name))
         return fail("Proposed GDTF mode name is empty or cannot be represented safely in XML");
-    if (f->current_mode == ModeValue{name, true}) {
+    if (f->current_mode == ModeValue{name, true} && additions.empty()) {
         pending_kind_ = 1;
         return true;
     }
@@ -383,7 +385,31 @@ bool MvrDocument::prepare_mode(const std::string &uuid, const std::string &name,
     change.kind = Change::Kind::Mode;
     change.mode_before = f->current_mode;
     change.mode_after = {name, true};
+    change.mode_before_unbound = source_unbound;
+    change.mode_before_geometry = source_geometry;
+    auto patch = f->current_patch;
+    if (additions.size() > 4096 - patch.size()) return fail("A fixture may contain at most 4096 authored addresses");
+    if (!additions.empty() && !f->patch_reason.empty()) return fail(f->patch_reason);
+    std::set<int> breaks;
+    for (const auto &entry : patch) breaks.insert(entry.break_id);
+    for (auto entry : additions) {
+        if (entry.break_id < 0 || !breaks.insert(entry.break_id).second)
+            return fail("Duplicate or invalid MVR break assignment");
+        if (entry.universe < 1 || entry.universe > 32768 || entry.address < 1 || entry.address > 512)
+            return fail("Universe must be 1–32768 and address 1–512");
+        entry = PatchEntry{entry.break_id, entry.universe, entry.address, -1, true, true,
+                           std::to_string(entry.universe) + "." + std::to_string(entry.address)};
+        patch.push_back(std::move(entry));
+    }
     pending_.push_back(std::move(change));
+    if (patch != f->current_patch) {
+        Change addresses;
+        addresses.uuid = f->uuid;
+        addresses.kind = Change::Kind::Patch;
+        addresses.patch_before = f->current_patch;
+        addresses.patch_after = std::move(patch);
+        pending_.push_back(std::move(addresses));
+    }
     return validate_pending();
 }
 
@@ -495,6 +521,8 @@ bool MvrDocument::prepare_history(bool redo) {
             std::swap(change.before, change.after);
             std::swap(change.patch_before, change.patch_after);
             std::swap(change.mode_before, change.mode_after);
+            std::swap(change.mode_before_unbound, change.mode_after_unbound);
+            std::swap(change.mode_before_geometry, change.mode_after_geometry);
         }
     pending_kind_ = redo ? 3 : 2;
     return true;
@@ -535,6 +563,7 @@ bool MvrDocument::commit() {
 }
 // Abandon a staged command without modifying history, XML or canonical values.
 void MvrDocument::cancel() {
+    ++command_token_;
     pending_.clear();
     pending_kind_ = 0;
 }

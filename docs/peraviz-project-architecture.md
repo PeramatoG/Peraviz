@@ -112,3 +112,21 @@ The patch-only transaction still handles address changes.
 A future Transform editor can use the canonical UUID and document history to
 stage its Matrix command. Its presentation transaction should resolve the
 existing fixture root by UUID and apply the transform there.
+
+
+### Configuration ownership and combined commands
+
+`project.godot` owns version-controlled application and engine defaults.
+Godot 4.7.1 reserializes keys and omits properties equal to its defaults. Peraviz
+uses runtime APIs for session changes and `user://user_preferences.cfg` for
+personal preferences, including layout, navigation, recent files and global
+quality. PVZ still owns project visual, camera, environment and DMX settings.
+The ignored `.godot/` directory owns generated cache data. Resource `.uid` and
+`.import` sidecars remain tracked and retain their existing UIDs.
+
+A mode plus new break assignments uses one typed document history entry, one
+prospective semantic compilation and one renderer installation. The loader
+checks document revision and staged-command identity before exchanging the
+runtime core. A diagnosed rollback failure triggers a controlled rebuild of the
+previous canonical presentation. An unrecoverable rebuild failure stops playback
+and leaves the canonical document available for save, export, or scene reopen.

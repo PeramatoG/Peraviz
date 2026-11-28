@@ -21,6 +21,8 @@
 
 # Local runtime binaries and debug files
 /bin/*.dll
+/bin/libperaviz_native.so
+/bin/libperaviz_native.dylib
 /bin/*.ilk
 /bin/~*.TMP
 !/bin/.gitkeep

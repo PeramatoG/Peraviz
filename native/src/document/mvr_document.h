@@ -59,6 +59,8 @@ struct Change {
     PatchState patch_before, patch_after;
     int patch_break = -1;
     ModeValue mode_before, mode_after;
+    bool mode_before_unbound = false, mode_after_unbound = false;
+    bool mode_before_geometry = false, mode_after_geometry = true;
 };
 class MvrDocument {
   public:
@@ -71,7 +73,9 @@ class MvrDocument {
     // Identify the staged command without inspecting XML from the UI.
     bool pending_patch() const { return !pending_.empty() && pending_[0].kind == Change::Kind::Patch; }
     using ModeValidator = std::function<std::string(const Fixture &, const std::string &)>;
-    bool prepare_mode(const std::string &uuid, const std::string &name, const ModeValidator &validate);
+    bool prepare_mode(const std::string &uuid, const std::string &name, const ModeValidator &validate,
+                      const PatchState &additions = {}, bool source_unbound = false,
+                      bool source_geometry = false);
     // Select the runtime transaction for the staged canonical mode command.
     bool pending_mode() const { return !pending_.empty() && pending_[0].kind == Change::Kind::Mode; }
     bool commit();
@@ -83,6 +87,7 @@ class MvrDocument {
     bool dirty() const { return dirty_; }
     // Invalidate a staged renderer candidate when a different document edit is published.
     uint64_t revision() const { return revision_; }
+    uint64_t command_token() const { return command_token_; }
     // Read bounded command availability.
     bool can_undo() const { return cursor_ > 0; }
     // Read bounded redo availability.
@@ -120,6 +125,7 @@ class MvrDocument {
     bool dirty_ = false;
     bool archive_snapshot_valid_ = false;
     int64_t serialized_xml_size_ = 0;
+    uint64_t command_token_ = 0;
     uint64_t revision_ = 0, cached_revision_ = ~uint64_t(0);
     std::filesystem::path cached_;
 };

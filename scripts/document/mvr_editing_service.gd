@@ -61,6 +61,7 @@ func _on_changed() -> void:
 
 func open_scene(path: String, project_context: Dictionary = {}) -> void:
 	retire()
+	if _owner._status_presenter != null: _owner._status_presenter.clear_critical()
 	context = project_context.duplicate(true)
 	if ClassDB.class_exists("PeravizMvrDocument"):
 		native = ClassDB.instantiate("PeravizMvrDocument")
@@ -80,8 +81,18 @@ func state() -> Dictionary:
 func fixture(id: String) -> Dictionary:
 	return native.fixture(id) if native != null else {"editable": false, "reason": "Unavailable in this preview: no canonical MVR document"}
 
+func _edit_error() -> String:
+	if native == null: return "No canonical MVR document is open."
+	if _owner._scene_load_failed: return "Reopen the scene before editing its presentation."
+	if _busy or _owner._scene_loading or _owner._dmx_controller.is_rebuilding():
+		return "Wait for the current scene operation to finish."
+	return ""
+
 func apply(ids: PackedStringArray, axis: int, value: bool) -> bool:
-	if native == null or _busy or _owner._scene_loading: return false
+	var error := _edit_error()
+	if not error.is_empty():
+		_message(error)
+		return false
 	for id in ids:
 		var node: Node = _shell.selection.node_for(id)
 		if node == null or str(node.get_meta("peraviz_type","")) != "fixture":
@@ -105,7 +116,10 @@ func patch_fixture(id: String) -> Dictionary:
 func apply_patch(id: String, break_id: int, universe: int, address: int, operation: String = "set") -> bool:
 	patch_error = ""
 	patch_warnings.clear()
-	if native == null or _busy or _owner._scene_loading: return false
+	patch_error = _edit_error()
+	if not patch_error.is_empty():
+		_message(patch_error)
+		return false
 	var node: Node = _shell.selection.node_for(id)
 	if node == null or str(node.get_meta("peraviz_type", "")) != "fixture":
 		patch_error = "Select a canonical published fixture."
@@ -120,48 +134,55 @@ func mode_fixture(id: String) -> Dictionary:
 	var result := fixture(id)
 	var catalog: Dictionary = _owner._loader.document_mode_catalog(id)
 	result.merge(catalog)
-	if not catalog.get("current_available", false) and result.get("mode_reason", "").is_empty():
-		var reason: String = catalog.get("diagnostic", "")
-		result["mode_reason"] = reason if not reason.is_empty() else "The current mode is unavailable and cannot be restored by Undo."
+	if not catalog.get("current_available", false):
+		result["mode_unavailable"] = catalog.get("diagnostic", "")
+		if result["mode_unavailable"].is_empty():
+			result["mode_unavailable"] = "The authored mode is unavailable. Choose a usable GDTF mode."
 	return result
 
-func mode_has_potential_overlap(id: String, mode: String) -> bool:
-	return _owner._loader.document_mode_has_potential_overlap(id, mode)
+func mode_has_potential_overlap(id: String, mode: String, assignments: Array = []) -> bool:
+	return _owner._loader.document_mode_has_potential_overlap(id, mode, assignments)
 
-func apply_mode(id: String, mode: String) -> bool:
-	if native == null or _busy or _owner._scene_loading: return false
+func apply_mode(id: String, mode: String, assignments: Array = []) -> bool:
+	mode_error = _edit_error()
+	if not mode_error.is_empty():
+		_message(mode_error)
+		return false
 	var node: Node = _shell.selection.node_for(id)
 	if node == null or str(node.get_meta("peraviz_type", "")) != "fixture": return false
 	_busy = true
-	return await _commit_mode(id, mode)
+	return await _commit_mode(id, mode, assignments)
 
-func _commit_mode(id: String, mode: String) -> bool:
+func _commit_mode(id: String, mode: String, assignments: Array = []) -> bool:
 	mode_error = ""
 	mode_warnings.clear()
 	var started := Time.get_ticks_usec()
-	var stage: Dictionary = _owner._loader.stage_document_mode(native, id, mode, int(_owner._dmx_controller._dmx_universe_offset_input.value))
+	var stage: Dictionary = _owner._loader.stage_document_mode(native, id, mode, int(_owner._dmx_controller._dmx_universe_offset_input.value), assignments)
 	_owner._scene_setup_resource_metrics["mode_prepare_ms"] = (Time.get_ticks_usec() - started) / 1000.0
 	if stage.get("unchanged", false):
 		_busy = false
 		return true
 	if stage.get("ok", false):
-		mode_error = await preload("res://scripts/document/fixture_mode_transaction.gd").install(_owner, native, stage)
+		mode_error = await preload("res://scripts/document/fixture_mode_transaction.gd").install(_owner, native, stage, _owner._scene_load_generation)
 	else:
 		mode_error = str(stage.get("error", "The mode is unavailable."))
 	if not mode_error.is_empty():
 		_owner._loader.cancel_document_mode()
 		native.cancel()
 		_busy = false
-		_message(mode_error)
+		_message(mode_error, StatusPresenter.Severity.CRITICAL if _owner._scene_load_failed else StatusPresenter.Severity.ERROR)
 		return false
 	mode_warnings = stage.get("warnings", [])
 	_busy = false
 	changed.emit()
-	if not mode_warnings.is_empty(): _message(str(mode_warnings[0]))
+	if not mode_warnings.is_empty(): _message("\n".join(mode_warnings), StatusPresenter.Severity.WARNING)
 	return true
 
 func history(redo: bool) -> bool:
-	if native == null or _busy or _owner._scene_loading: return false
+	var error := _edit_error()
+	if not error.is_empty():
+		_message(error)
+		return false
 	if not native.prepare_history(redo): return false
 	return await _commit_pending()
 
@@ -216,7 +237,7 @@ func _commit_patch(values: Array, runtime) -> bool:
 	runtime.apply_visual_frame(_owner._dmx_controller._dmx_receiver, _owner, _owner._fixture_light_apply_service, 0.0)
 	_busy = false
 	changed.emit()
-	if not patch_warnings.is_empty(): _message(str(patch_warnings[0]))
+	if not patch_warnings.is_empty(): _message("\n".join(patch_warnings), StatusPresenter.Severity.WARNING)
 	return committed
 
 func mark_saved() -> void:
@@ -232,7 +253,7 @@ func export_mvr(path: String) -> bool:
 	if native == null or _busy or _owner._scene_loading: return false
 	if path.get_extension().to_lower() != "mvr": path += ".mvr"
 	var ok: bool = native.export_mvr(ProjectSettings.globalize_path(path))
-	_message("Exported current MVR: " + path if ok else "MVR export failed: " + str(native.state().error))
+	_message("Exported current MVR: " + path if ok else "MVR export failed: " + str(native.state().error), StatusPresenter.Severity.INFO if ok else StatusPresenter.Severity.ERROR)
 	return ok
 
 func _sync_menu() -> void:
@@ -240,10 +261,16 @@ func _sync_menu() -> void:
 	_edit_menu.set_item_disabled(0, not current.can_undo or _busy or _owner._scene_loading)
 	_edit_menu.set_item_disabled(1, not current.can_redo or _busy or _owner._scene_loading)
 
-func _message(text: String) -> void:
-	if _owner._status_presenter != null: _owner._status_presenter.show_toast(text)
+func _message(text: String, severity: StatusPresenter.Severity = StatusPresenter.Severity.ERROR) -> void:
+	if _owner._status_presenter != null: _owner._status_presenter.notify(text, severity)
+
+func is_busy() -> bool:
+	return _busy
 
 func guard_open(action: Callable) -> bool:
+	if _busy or _owner._dmx_controller.is_rebuilding():
+		_message("Wait for the current scene operation to finish.", StatusPresenter.Severity.WARNING)
+		return false
 	if not state().dirty: return true
 	_pending_open = action
 	_pending_generation = _owner._scene_load_generation

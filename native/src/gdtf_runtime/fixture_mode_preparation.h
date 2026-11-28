@@ -21,7 +21,9 @@ struct FixtureModePreparation {
 FixtureModePreparation prepare_fixture_mode(
     const SceneModel &scene, const std::string &uuid, const std::string &name,
     const GdtfModeCatalog &catalog, GdtfModelDetail detail, int universe_offset,
-    const RuntimeRoutingOptions &routing, FixtureTypeCache &cache);
+    const RuntimeRoutingOptions &routing, FixtureTypeCache &cache,
+    const SceneModel::FixturePatch *proposed = nullptr, bool restore_unbound = false,
+    bool restore_geometry = false, bool restore_legacy = false);
 
 bool mode_footprint_overlaps(const SceneModel &scene, const SceneModel::FixturePatch &fixture,
                              const GdtfModeInfo &mode, FixtureTypeCache &cache);

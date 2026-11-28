@@ -58,10 +58,10 @@ void PeravizPresentationState::resume_mode_layout(const Ref<PeravizVisualRuntime
 
 // Publish only with a validated renderer generation and an exclusive native runtime.
 bool PeravizPresentationState::apply_document_mode(const Ref<PeravizVisualRuntime> &runtime,
-        int64_t generation, PeravizLoader *loader, const Ref<PeravizMvrDocument> &document) {
+        int64_t generation, PeravizLoader *loader, const Ref<PeravizMvrDocument> &document, uint64_t command_token) {
     if (!loader || runtime.is_null() || async_ || uint64_t(generation) != state_.generation())
         return false;
-    if (!loader->commit_document_mode(document, runtime)) return false;
+    if (!loader->commit_document_mode(document, runtime, command_token)) return false;
     resume_mode_layout(runtime);
     return true;
 }

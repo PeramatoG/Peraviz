@@ -275,4 +275,21 @@ fixture abandons an unconfirmed choice.
 
 A failed Apply restores the displayed mode and reports the blocker. A successful
 Apply refreshes Patch and the document's dirty, Undo and Redo states. Multiple
-selection and fixtures without a recoverable current native mode stay read-only.
+selection stays read-only. A fixture with an absent or unavailable authored mode can choose a usable mode when its previous presentation can be restored.
+
+
+### Multi-break editing and feedback
+
+The Patch Inspector keeps the compact Universe and Address controls for a
+standard single-break fixture. Multi-break rows show the actual zero-based MVR
+break number, footprint, and whether the current mode requires the assignment.
+Use **Remove** on an unused assignment. A mode that requires more breaks adds
+inline Universe and Address inputs under the mode selector. Fill each required
+row and select **Apply** to publish both fields as one edit. **Cancel** discards
+the draft. Existing assignments that the new mode leaves unused remain authored.
+
+The footer displays information for 2.6 seconds, warnings for 5.2 seconds, and
+errors for 7.8 seconds. A lower-priority notice cannot replace a visible
+higher-priority notice. Hover over a notice for its full diagnostic. Patch and
+mode validation messages also stay in the Inspector until the draft changes.
+A critical renderer recovery failure remains visible until a scene is reopened.

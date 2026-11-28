@@ -185,6 +185,7 @@ bool MvrDocument::prepare_patch(const std::string &uuid, int break_id, int unive
                                         : std::to_string((int64_t(universe) - 1) * 512 + address);
         }
     }
+    if (next.size() > 4096) return fail(context + "A fixture may contain at most 4096 authored addresses");
     if (next != f->current_patch) {
         Change change;
         change.uuid = f->uuid;
