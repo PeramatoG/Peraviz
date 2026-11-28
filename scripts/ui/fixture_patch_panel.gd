@@ -41,14 +41,30 @@ func refresh() -> void:
 	for item in info.get("breaks", []): footprints[int(item["break"])] = int(item.footprint)
 	if not enabled: _message.text = str(info.get("patch_reason", info.get("reason", "Patch is unavailable")))
 	elif entries.is_empty(): _message.text = "Unpatched."
+	var missing := footprints.duplicate()
+	var show_breaks := entries.size() > 1 or footprints.size() > 1
 	for entry in entries:
-		_add_row(id, entry, enabled, footprints.get(int(entry["break"]), 0))
+		var number: int = entry["break"]
+		missing.erase(number)
+		_add_row(id, entry, enabled, footprints.get(number, 0), show_breaks or number != 0)
+	if not missing.is_empty() and info.get("editable", false):
+		_add_missing(id, info.get("dmx_mode", ""), missing)
 
-func _add_row(id: String, entry: Dictionary, enabled: bool, footprint: int) -> void:
+func _add_row(id: String, entry: Dictionary, enabled: bool, footprint: int, show_break: bool) -> void:
 	var box := VBoxContainer.new()
 	_rows.add_child(box)
 	var heading := Label.new()
 	heading.text = "Footprint: %d slots" % footprint if footprint > 0 else "Footprint: unknown"
+	if show_break:
+		heading.text = ("MVR break %d · %d slots · Required" % [entry["break"], footprint]) if footprint > 0 else ("MVR break %d · Unused" % entry["break"])
+		if footprint == 0 and enabled:
+			var remove := Button.new()
+			remove.text = "Remove"
+			remove.tooltip_text = "Remove this unused authored break assignment."
+			box.add_child(remove)
+			remove.pressed.connect(func() -> void:
+				if not await _document.apply_patch(id, entry["break"], 0, 0, "remove"):
+					_message.text = _document.patch_error)
 	box.add_child(heading)
 	var row := HBoxContainer.new()
 	box.add_child(row)
@@ -67,6 +83,7 @@ func _add_row(id: String, entry: Dictionary, enabled: bool, footprint: int) -> v
 		input.editable = enabled
 		input.tooltip_text = "Press Enter to apply. Leaving the field discards unconfirmed changes."
 		column.add_child(input)
+		input.text_changed.connect(func(_value: String) -> void: _message.text = "")
 		input.focus_exited.connect(func() -> void: input.text = str(entry[field]))
 		input.gui_input.connect(func(event: InputEvent) -> void:
 			if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
@@ -83,5 +100,43 @@ func _add_row(id: String, entry: Dictionary, enabled: bool, footprint: int) -> v
 				return
 			var universe: int = int(raw) if field == "universe" else int(entry.universe)
 			var address: int = int(raw) if field == "address" else int(entry.address)
-			if not _document.apply_patch(id, int(entry["break"]), universe, address): _message.text = _document.patch_error
+			if not await _document.apply_patch(id, int(entry["break"]), universe, address): _message.text = _document.patch_error
 			elif not _document.patch_warnings.is_empty(): _message.text = "\n".join(_document.patch_warnings))
+
+
+func _add_missing(id: String, mode: String, footprints: Dictionary) -> void:
+	var inputs: Dictionary = {}
+	for number in footprints:
+		var box := VBoxContainer.new()
+		_rows.add_child(box)
+		var label := Label.new()
+		label.text = "MVR break %d · %d slots · Required" % [number, footprints[number]]
+		box.add_child(label)
+		var row := HBoxContainer.new()
+		box.add_child(row)
+		var universe := LineEdit.new()
+		var address := LineEdit.new()
+		universe.placeholder_text = "Universe"
+		address.placeholder_text = "Address"
+		for input in [universe, address]:
+			input.custom_minimum_size.x = 60
+			input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			input.max_length = 5
+			input.text_changed.connect(func(_text: String) -> void: _message.text = "")
+			row.add_child(input)
+		inputs[number] = [universe, address]
+	var add := Button.new()
+	add.text = "Add required assignments"
+	_rows.add_child(add)
+	add.pressed.connect(func() -> void:
+		var assignments: Array = []
+		for number in inputs:
+			var pair: Array = inputs[number]
+			var u: String = pair[0].text.strip_edges()
+			var a: String = pair[1].text.strip_edges()
+			if not u.is_valid_int() or not a.is_valid_int() or int(u) < 1 or int(u) > 32768 or int(a) < 1 or int(a) > 512:
+				_message.text = "MVR break %d needs universe 1–32768 and address 1–512." % number
+				return
+			assignments.append({"break": number, "universe": int(u), "address": int(a)})
+		if not await _document.apply_mode(id, mode, assignments):
+			_message.text = _document.mode_error)

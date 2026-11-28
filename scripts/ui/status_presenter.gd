@@ -11,7 +11,11 @@ enum PresenterState {
 	ERROR,
 }
 
+enum Severity { INFO, WARNING, ERROR, CRITICAL }
+
 const TOAST_DURATION_SEC: float = 2.6
+const WARNING_DURATION_SEC: float = 5.2
+const ERROR_DURATION_SEC: float = 7.8
 
 var _status_label: Label
 var _topbar_row: HBoxContainer
@@ -20,6 +24,7 @@ var _badge_labels: Dictionary = {}
 var _badge_values: Dictionary = {}
 var _toast_label: Label
 var _toast_timer: Timer
+var _toast_severity: Severity = Severity.INFO
 var _last_dmx_running: bool = false
 var _last_dmx_receiving_signal: bool = false
 var _has_dmx_state: bool = false
@@ -111,14 +116,25 @@ func set_render_mode_badge(render_mode_label: String) -> void:
 	_set_badge("Render Mode", render_mode_label)
 
 func show_toast(message: String, is_error: bool = false) -> void:
-	if _toast_label == null:
+	notify(message, Severity.ERROR if is_error else Severity.INFO)
+
+func notify(message: String, severity: Severity = Severity.INFO) -> void:
+	if _toast_label == null or (_toast_label.visible and severity < _toast_severity):
 		return
-	_toast_label.modulate = Palette.ERROR if is_error else Palette.AMBER
+	_toast_severity = severity
+	_toast_label.modulate = Palette.ERROR if severity >= Severity.ERROR else (Palette.AMBER if severity == Severity.WARNING else Palette.TEXT)
 	_toast_label.text = message
 	_toast_label.tooltip_text = message
 	_toast_label.visible = true
 	if _toast_timer != null:
-		_toast_timer.start(TOAST_DURATION_SEC)
+		_toast_timer.stop()
+		match severity:
+			Severity.INFO: _toast_timer.start(TOAST_DURATION_SEC)
+			Severity.WARNING: _toast_timer.start(WARNING_DURATION_SEC)
+			Severity.ERROR: _toast_timer.start(ERROR_DURATION_SEC)
+
+func clear_critical() -> void:
+	if _toast_severity == Severity.CRITICAL: _on_toast_timeout()
 
 func _set_status(state: int, text: String) -> void:
 	if _status_label == null:
@@ -182,5 +198,6 @@ func _set_badge(name: String, value: String) -> void:
 	badge.text = "%s: %s" % [name, value]
 
 func _on_toast_timeout() -> void:
+	_toast_severity = Severity.INFO
 	if _toast_label != null:
 		_toast_label.visible = false

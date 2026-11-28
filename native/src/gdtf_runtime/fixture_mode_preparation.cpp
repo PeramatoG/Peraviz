@@ -28,19 +28,23 @@ int64_t first_slot(const SceneModel::FixturePatchAddress &address) {
 
 bool mode_footprint_overlaps(const SceneModel &scene, const SceneModel::FixturePatch &fixture,
                              const GdtfModeInfo &mode, FixtureTypeCache &cache) {
+    std::vector<std::pair<int64_t, int64_t>> candidate_ranges;
+    for (const auto &[number, footprint] : mode.break_footprints) {
+        const auto address = source_patch(fixture, number);
+        if (address.universe < 1 || address.address < 1) continue;
+        const auto start = first_slot(address);
+        candidate_ranges.emplace_back(start, start + footprint);
+    }
+    if (candidate_ranges.empty()) return false;
     for (const auto &other : scene.fixture_patches) {
         if (other.fixture_uuid == fixture.fixture_uuid || other.gdtf_path.empty() || other.dmx_mode.empty()) continue;
         for (const auto &program : cached_fixture_type(other, cache).channel_programs) {
             const auto other_address = source_patch(other, program.dmx_break);
             if (other_address.universe < 1 || other_address.address < 1) continue;
-            for (const auto &[number, footprint] : mode.break_footprints) {
-                const auto address = source_patch(fixture, number);
-                if (address.universe < 1 || address.address < 1) continue;
-                const auto start = first_slot(address);
-                for (const int offset : program.dmx_offsets_1_based) {
-                    const auto slot = first_slot(other_address) + offset - 1;
-                    if (slot >= start && slot < start + footprint) return true;
-                }
+            for (const int offset : program.dmx_offsets_1_based) {
+                const auto slot = first_slot(other_address) + offset - 1;
+                for (const auto &[start, end] : candidate_ranges)
+                    if (slot >= start && slot < end) return true;
             }
         }
     }
@@ -51,7 +55,8 @@ bool mode_footprint_overlaps(const SceneModel &scene, const SceneModel::FixtureP
 FixtureModePreparation prepare_fixture_mode(
     const SceneModel &scene, const std::string &uuid, const std::string &name,
     const GdtfModeCatalog &catalog, GdtfModelDetail detail, int universe_offset,
-    const RuntimeRoutingOptions &routing, FixtureTypeCache &cache) {
+    const RuntimeRoutingOptions &routing, FixtureTypeCache &cache,
+    const SceneModel::FixturePatch *proposed, bool restore_unbound, bool restore_geometry, bool restore_legacy) {
     FixtureModePreparation out;
     const auto fixture = std::find_if(scene.fixture_patches.begin(), scene.fixture_patches.end(),
                                      [&](const auto &patch) { return patch.fixture_uuid == uuid; });
@@ -59,23 +64,23 @@ FixtureModePreparation prepare_fixture_mode(
         out.error = "Fixture UUID is absent from the imported scene.";
         return out;
     }
-    out.patch = *fixture;
-    if (name == fixture->dmx_mode) {
+    out.patch = proposed ? *proposed : *fixture;
+    if (!proposed && name == fixture->dmx_mode) {
         out.unchanged = true;
         return out;
     }
     const auto *target = find_mode(catalog, name);
-    if (!target || !target->semantic_supported) {
+    if (!restore_unbound && !restore_legacy && (!target || !target->semantic_supported)) {
         out.error = target ? target->diagnostic : "The exact mode name is absent from the referenced GDTF.";
         return out;
     }
-    if (!fixture->dmx_import_error.empty()) {
+    if (!restore_unbound && !fixture->dmx_import_error.empty()) {
         out.error = fixture->dmx_import_error;
         return out;
     }
     bool overflow = false;
-    for (const auto &[number, footprint] : target->break_footprints) {
-        const auto address = source_patch(*fixture, number);
+    if (!restore_unbound && !restore_legacy) for (const auto &[number, footprint] : target->break_footprints) {
+        const auto address = source_patch(out.patch, number);
         if (address.universe < 1 || address.address < 1 || address.address > 512) {
             if (out.error.empty()) out.error = "Missing authored MVR break assignments:";
             out.error += " " + std::to_string(number - 1);
@@ -93,7 +98,8 @@ FixtureModePreparation prepare_fixture_mode(
     }
     const auto *current = find_mode(catalog, fixture->dmx_mode);
     const auto generated = [&](const auto &node) { return node.gdtf_fixture_uuid == uuid; };
-    out.reuse_geometry = current && current->semantic_supported && current->geometry == target->geometry &&
+    out.reuse_geometry = (!restore_unbound || restore_geometry) && current && target &&
+                         !current->geometry.empty() && current->geometry == target->geometry &&
                          std::any_of(scene.nodes.begin(), scene.nodes.end(), generated);
     auto patches = scene.fixture_patches;
     std::vector<SceneNode> replacement_nodes;
@@ -101,12 +107,14 @@ FixtureModePreparation prepare_fixture_mode(
     out.patch.dmx_mode = name;
     patches[index] = out.patch;
     if (!out.reuse_geometry) {
-        int extracted = 0;
-        const GdtfBuildRequest request{fixture->gdtf_path, name, uuid, root->name, detail};
-        out.geometry = build_fixture_geometry_nodes(request, uuid, MatrixUtils::Identity(), extracted);
-        if (!out.geometry.error.empty() || out.geometry.nodes.empty()) {
-            out.error = "Target geometry could not be built (" + out.geometry.error + ").";
-            return out;
+        if ((!restore_unbound && !restore_legacy) || restore_geometry) {
+            int extracted = 0;
+            const GdtfBuildRequest request{fixture->gdtf_path, name, uuid, root->name, detail};
+            out.geometry = build_fixture_geometry_nodes(request, uuid, MatrixUtils::Identity(), extracted);
+            if (!out.geometry.error.empty() || out.geometry.nodes.empty()) {
+                out.error = "Target geometry could not be built (" + out.geometry.error + ").";
+                return out;
+            }
         }
         replacement_nodes.reserve(scene.nodes.size() + out.geometry.nodes.size());
         std::copy_if(scene.nodes.begin(), scene.nodes.end(), std::back_inserter(replacement_nodes),
@@ -121,7 +129,7 @@ FixtureModePreparation prepare_fixture_mode(
             out.error = diagnostic.message;
             return out;
         }
-        if (!for_fixture(diagnostic, uuid)) continue;
+        if (restore_unbound || !for_fixture(diagnostic, uuid)) continue;
         if (diagnostic.severity == "error" || diagnostic.code == "PVZ-DMX-STRICT-OMITTED-SUMMARY") {
             out.error = diagnostic.message;
             return out;
@@ -130,6 +138,16 @@ FixtureModePreparation prepare_fixture_mode(
     }
     const auto compiled_fixture = std::find_if(out.compiled.fixtures.begin(), out.compiled.fixtures.end(),
         [&](const auto &item) { return item.fixture_uuid == uuid; });
+    if (restore_unbound) {
+        if (compiled_fixture != out.compiled.fixtures.end()) {
+            out.error = "Undo cannot reproduce the previous unbound state under the current routing policy.";
+            return out;
+        }
+        const bool indexed = SceneSetupOptions::read().indexed_classification;
+        out.controls = presentation::analyze_control_groups(out.compiled, indexed);
+        out.groups = presentation::compile_render_emitter_groups(out.compiled, nodes, out.controls.groups, indexed);
+        return out;
+    }
     if (compiled_fixture == out.compiled.fixtures.end()) {
         out.error = "The target mode could not be bound to the existing DMX patch.";
         return out;
@@ -165,7 +183,7 @@ FixtureModePreparation prepare_fixture_mode(
         out.warnings.push_back("No compiled visualization for " + attribute + ".");
     if (overflow) out.warnings.push_back("The new footprint crosses slot 512 under the current Auto Span policy.");
 
-    if (mode_footprint_overlaps(scene, *fixture, *target, cache))
+    if (target && mode_footprint_overlaps(scene, out.patch, *target, cache))
         out.warnings.push_back("Potential overlap with another fixture's authored DMX patch.");
 
     const bool indexed = SceneSetupOptions::read().indexed_classification;

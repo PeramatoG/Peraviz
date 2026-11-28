@@ -136,12 +136,12 @@ namespace godot {
 // Registers class methods so they are callable from Godot scripts.
 void PeravizLoader::_bind_methods() {
     ClassDB::bind_method(D_METHOD("sync_document_inversions","values"), &PeravizLoader::sync_document_inversions);
-    ClassDB::bind_method(D_METHOD("stage_document_mode", "document", "uuid", "name", "universe_offset"),
-                         &PeravizLoader::stage_document_mode);
+    ClassDB::bind_method(D_METHOD("stage_document_mode", "document", "uuid", "name", "universe_offset", "assignments"),
+                         &PeravizLoader::stage_document_mode, DEFVAL(Array()));
     ClassDB::bind_method(D_METHOD("cancel_document_mode"), &PeravizLoader::cancel_document_mode);
     ClassDB::bind_method(D_METHOD("document_mode_catalog", "uuid"), &PeravizLoader::document_mode_catalog);
-    ClassDB::bind_method(D_METHOD("document_mode_has_potential_overlap", "uuid", "mode"),
-                         &PeravizLoader::document_mode_has_potential_overlap);
+    ClassDB::bind_method(D_METHOD("document_mode_has_potential_overlap", "uuid", "mode", "assignments"),
+                         &PeravizLoader::document_mode_has_potential_overlap, DEFVAL(Array()));
     ClassDB::bind_method(D_METHOD("preview_document_mode", "uuid", "mode", "universe_offset"),
                          &PeravizLoader::preview_document_mode);
     ClassDB::bind_method(D_METHOD("document_patch_info", "uuid"), &PeravizLoader::document_patch_info);

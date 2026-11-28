@@ -43,13 +43,13 @@ public:
     Array get_fixtures_patch() const;
     void sync_document_inversions(const Array &values);
     Dictionary document_mode_catalog(const String &uuid);
-    bool document_mode_has_potential_overlap(const String &uuid, const String &mode);
+    bool document_mode_has_potential_overlap(const String &uuid, const String &mode, const Array &assignments = Array());
     Dictionary preview_document_mode(const String &uuid, const String &mode, int universe_offset);
     Dictionary stage_document_mode(const Ref<PeravizMvrDocument> &document, const String &uuid,
-                                   const String &name, int universe_offset);
+                                   const String &name, int universe_offset, const Array &assignments = Array());
     void cancel_document_mode();
     bool commit_document_mode(const Ref<PeravizMvrDocument> &document,
-                              const Ref<PeravizVisualRuntime> &runtime);
+                              const Ref<PeravizVisualRuntime> &runtime, uint64_t command_token);
     Dictionary document_patch_info(const String &uuid);
     Dictionary stage_document_patch(const String &uuid, const Array &entries, int universe_offset);
     bool commit_document_patch(const Ref<PeravizVisualRuntime> &runtime);
@@ -73,7 +73,7 @@ private:
         Dictionary payload;
         std::shared_ptr<peraviz::runtime::PeravizVisualRuntimeCore> runtime_plan;
         int32_t fixture_id;
-        uint64_t document_revision;
+        uint64_t document_revision, command_token;
         int universe_offset;
         std::string policy;
     };

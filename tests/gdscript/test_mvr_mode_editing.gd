@@ -1,5 +1,13 @@
 extends "res://tests/gdscript/test_mvr_document_editing.gd"
 
+class FailingModeAdapter extends "res://scripts/runtime/dense_presentation_adapter.gd":
+	var rejected := 0
+
+	func rebind_mode(loader: Node, service: RefCounted, registry: RefCounted, replaced_outputs: Dictionary) -> bool:
+		if rejected == 0: await super.rebind_mode(loader, service, registry, replaced_outputs)
+		rejected += 1
+		return false
+
 func run() -> void:
 	existed = FileAccess.file_exists(prefs_path)
 	saved = FileAccess.get_file_as_bytes(prefs_path) if existed else PackedByteArray()
@@ -26,9 +34,25 @@ func run() -> void:
 	var field: VBoxContainer = app._fixture_inspection_panel._mode_field
 	var unavailable := "852e8e2d-e476-5f92-8ee4-a21f919f7deb"
 	app.app_shell.selection.select(PackedStringArray([unavailable]))
-	test.check(field._choice.disabled and field._hint.text.contains("unavailable"), "An invalid original mode is visible and read-only")
-	test.check(not await editor.apply_mode(unavailable, "Alternative") and not editor.state().can_undo,
-		"An invalid original mode cannot create unrecoverable Undo history")
+	var unavailable_root: Node3D = app._scene_registry.get_fixture(unavailable)
+	var original_reference: Dictionary = editor.fixture(unavailable)
+	test.check(not field._choice.disabled and field._hint.text.contains("unavailable"), "An invalid original reference is diagnosed and can be changed explicitly")
+	test.check(await editor.apply_mode(unavailable, "Alternative"), "Install a valid mode on an unbound fixture")
+	test.check(app._dmx_controller._dmx_fixture_runtime.get_bound_fixture_ids().has(unavailable), "Recovery installs native controls")
+	test.check(await editor.history(false) and editor.fixture(unavailable) == original_reference and not editor.state().dirty,
+		"Undo restores the unavailable authored reference and its addresses")
+	test.check(not app._dmx_controller._dmx_fixture_runtime.get_bound_fixture_ids().has(unavailable)
+		and is_same(unavailable_root, app._scene_registry.get_fixture(unavailable)), "Undo restores unbound presentation and fixture identity")
+	test.check(await editor.history(true) and editor.fixture(unavailable).dmx_mode == "Alternative", "Redo recovers the installed mode")
+	test.check(await editor.history(false), "Restore the original unavailable state before the next workflow")
+	var missing := "f01f3007-d849-57eb-b081-ec6ba4bbaae4"
+	app.app_shell.selection.select(PackedStringArray([missing]))
+	test.check(not field._choice.disabled and editor.fixture(missing).dmx_mode.is_empty(), "An absent mode offers the usable GDTF choices")
+	test.check(await editor.apply_mode(missing, "Alternative"), "Insert a missing GDTFMode element")
+	test.check(editor.mode_warnings.any(func(note: String) -> bool: return note.contains("no resolved Wheel")),
+		"Missing optional visualization data reports a warning and retains independent controls")
+	test.check(await editor.history(false) and editor.fixture(missing).dmx_mode.is_empty() and not editor.state().dirty,
+		"Undo restores the absent mode and clean document state")
 	app.app_shell.selection.select(PackedStringArray([ID_A, ID_B]))
 	test.check(not field.visible, "Multiple selections keep the mode field read-only")
 	app.app_shell.selection.select(PackedStringArray([ID_A]))
@@ -62,6 +86,25 @@ func run() -> void:
 	test.check(not await editor.apply_mode(ID_A, "Pixels & Pan") and not editor.state().can_undo and not editor.state().dirty,
 		"Renderer preflight rejection leaves history and canonical mode intact")
 	pan.set_meta("peraviz_gdtf_geometry_key", pan_key)
+	var original_policy: String = app._dmx_controller.get_auto_span_policy()
+	var original_generation: int = app._scene_load_generation
+	editor._busy = true
+	test.check(not editor.guard_open(func() -> void: pass), "Open and quit guard reject an active transaction")
+	test.check(not (await app._load_mvr_scene(source, "mvr", false)).ok and app._scene_load_generation == original_generation,
+		"Direct asynchronous scene replacement is also blocked")
+	await app._dmx_controller.set_auto_span_policy("off")
+	test.check(app._dmx_controller.get_auto_span_policy() == original_policy, "Routing policy cannot invalidate an active transaction")
+	editor._busy = false
+	var service: RefCounted = app._fixture_light_apply_service
+	var fault := FailingModeAdapter.new()
+	service._dense_adapter.clear()
+	service._dense_adapter = fault
+	test.check(await fault.install(app, service, app._native_target_registry), "Fault adapter begins with valid installed bindings")
+	test.check(not await editor.apply_mode(ID_A, "Alternative") and fault.rejected == 2
+		and editor.mode_error.contains("rebuilt") and not editor.state().dirty,
+		"Renderer rollback failure uses controlled recovery and preserves the document")
+	test.check(service._dense_adapter != fault and is_same(pan, axis(ID_A, true))
+		and service.is_dense_presentation_active(), "Controlled recovery restores the previous fixture and native renderer")
 	test.check(app._dmx_controller.start_dmx(), "Start the production Art-Net receiver")
 	udp.connect_to_host("127.0.0.1", 6454)
 	await send_dmx()
@@ -118,10 +161,32 @@ func run() -> void:
 	for iteration in range(3):
 		test.check(await editor.history(false) and await editor.history(true), "Repeated mode Undo/Redo keeps the current fixture topology")
 	test.check(await editor.history(false), "Restore source mode before interleaving document commands")
-	test.check(editor.apply_patch(ID_A, 1, 2, 1, "insert"), "Assign the additional authored break explicitly")
+	var before_combined: Dictionary = editor.fixture(ID_A)
+	field._choice.select(3)
+	field._choice.item_selected.emit(3)
+	var draft: Dictionary = field._drafts[1]
+	draft.universe.text = "2"
+	draft.address.text = "513"
+	draft.address.text_changed.emit(draft.address.text)
+	test.check(field._apply.disabled and field._hint.text.contains("1–512"), "Invalid missing-break input stays visible")
+	draft.address.text = "1"
+	draft.address.text_changed.emit(draft.address.text)
+	field._cancel.pressed.emit()
+	test.check(editor.fixture(ID_A) == before_combined, "Cancel discards the complete draft")
+	var repeated := [{"break": 1, "universe": 2, "address": 1}, {"break": 1, "universe": 2, "address": 2}]
+	test.check(not await editor.apply_mode(ID_A, "Needs break", repeated) and editor.fixture(ID_A) == before_combined,
+		"Duplicate assignments leave both mode and patch untouched")
+	field._choice.select(3)
+	field._choice.item_selected.emit(3)
+	draft = field._drafts[1]
+	draft.universe.text = "2"
+	draft.address.text = "1"
+	draft.address.text_changed.emit(draft.address.text)
 	test.check(app._dmx_controller.start_dmx(), "Restart Art-Net for a multi-break mode change")
 	await send_dmx()
-	test.check(await editor.apply_mode(ID_A, "Needs break"), "Install a mode that requires two authored DMX breaks")
+	field._apply.pressed.emit()
+	test.check(editor.fixture(ID_A).dmx_mode == "Needs break" and editor.fixture(ID_A).addresses.back()["break"] == 1,
+		"Inspector publishes the new mode and explicit break together")
 	test.check(is_zero_approx(axis(ID_A, true).rotation_degrees.y), "A newly subscribed universe has no fabricated Pan input")
 	var second_universe := PackedByteArray()
 	second_universe.resize(512)
@@ -130,8 +195,22 @@ func run() -> void:
 	await send_universe(1, second_universe)
 	test.check(absf(axis(ID_A, true).rotation_degrees.y - (-270.0 + 540.0 * 32896.0 / 65535.0)) < 0.01,
 		"A real ArtDmx packet reaches the new break and drives 16-bit Pan")
-	test.check(await editor.history(false) and editor.history(false), "Undo the mode and explicit break assignment in order")
+	var combined := base + "-combined.mvr"
+	test.check(editor.export_mvr(combined), "Export the combined command")
+	test.check(OS.execute("python3", PackedStringArray([generator, "--verify-combined", source, combined])) == 0,
+		"Combined export preserves every other XML byte and archive resource")
+	test.check(await editor.history(false) and editor.fixture(ID_A) == before_combined, "One Undo restores both canonical fields")
+	test.check(await editor.history(true) and editor.fixture(ID_A).addresses.back()["break"] == 1, "One Redo restores the complete candidate")
+	var combined_project := base + "-combined.pvz"
+	app._on_save_project_selected(combined_project)
+	test.check(await editor.history(false), "Restore the original mode and addresses")
 	app._dmx_controller.stop_dmx()
+	var patch_panel: VBoxContainer = app._fixture_inspection_panel._patch_panel
+	var remove := patch_panel._rows.find_children("*", "Button", true, false).front() as Button
+	test.check(remove.text == "Remove", "The patch Inspector offers removal of the unused break")
+	remove.pressed.emit()
+	test.check(editor.fixture(ID_A).addresses.size() == 1 and editor.history(false)
+		and editor.fixture(ID_A).addresses.back()["break"] == 9, "Remove and Undo preserve the authored nonconsecutive break identity")
 	test.check(editor.apply(PackedStringArray([ID_A]), 0, true), "Stage Pan inversion in the shared history")
 	test.check(editor.apply_patch(ID_A, 0, 1, 18), "Stage explicit patch in the shared history")
 	test.check(await editor.apply_mode(ID_A, "Pixels & Pan"), "Stage mode after inversion and patch")
@@ -159,6 +238,12 @@ func run() -> void:
 	test.check(app.app_shell.document.fixture(ID_A).dmx_mode == "Pixels & Pan" and axis(ID_A, false) == null, "PVZ reload installs the authored mode")
 	await app._load_mvr_scene(exported, "mvr", false)
 	test.check(app.app_shell.document.fixture(ID_A).dmx_mode == "Pixels & Pan" and FileAccess.get_sha256(source) == original_hash, "Standalone export reopens and source is untouched")
+	await app._open_project(combined_project)
+	var reopened: Dictionary = app.app_shell.document.fixture(ID_A)
+	test.check(reopened.dmx_mode == "Needs break" and reopened.addresses.back()["break"] == 1,
+		"The combined PVZ restores both canonical fields")
+	await app._load_mvr_scene(combined, "mvr", false)
+	test.check(app.app_shell.document.fixture(ID_A) == reopened, "Standalone combined MVR reopens with the same state as the PVZ")
 	await finish()
 
 func physical_models() -> PackedInt64Array:

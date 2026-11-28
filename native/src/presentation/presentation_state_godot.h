@@ -25,7 +25,7 @@ public:
     void restore_mode_physical(const PackedInt32Array &excluded);
     void resume_mode_layout(const Ref<PeravizVisualRuntime> &runtime);
     bool apply_document_mode(const Ref<PeravizVisualRuntime> &runtime, int64_t generation,
-                             PeravizLoader *loader, const Ref<PeravizMvrDocument> &document);
+                             PeravizLoader *loader, const Ref<PeravizMvrDocument> &document, uint64_t command_token);
     int64_t install(const PackedInt32Array &ids, const PackedFloat32Array &scales, const PackedInt32Array &routes);
     bool install_groups(const PackedInt32Array &representatives);
     bool install_render_rows(const PackedInt32Array &membership, const PackedInt32Array &classes);

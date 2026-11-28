@@ -19,7 +19,7 @@ void PeravizPresentationState::_bind_methods() {
     ClassDB::bind_method(D_METHOD("resume_mode_layout", "runtime"), &PeravizPresentationState::resume_mode_layout);
     ClassDB::bind_method(D_METHOD("restore_mode_physical", "excluded"), &PeravizPresentationState::restore_mode_physical);
     ClassDB::bind_method(D_METHOD("pause_for_mode_edit"), &PeravizPresentationState::pause_for_mode_edit);
-    ClassDB::bind_method(D_METHOD("apply_document_mode", "runtime", "generation", "loader", "document"),
+    ClassDB::bind_method(D_METHOD("apply_document_mode", "runtime", "generation", "loader", "document", "command_token"),
                          &PeravizPresentationState::apply_document_mode);
     ClassDB::bind_method(D_METHOD("apply_document_patch", "runtime", "generation", "loader"), &PeravizPresentationState::apply_document_patch);
     ClassDB::bind_method(D_METHOD("set_fixture_inversions","runtime","generation","triples"),&PeravizPresentationState::set_fixture_inversions);

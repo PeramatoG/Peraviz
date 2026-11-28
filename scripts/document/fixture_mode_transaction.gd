@@ -1,7 +1,7 @@
 extends RefCounted
 
 # The staged subtree and installed fixture root have separate lifetimes until publication.
-static func install(owner: Node, document: RefCounted, candidate: Dictionary) -> String:
+static func install(owner: Node, document: RefCounted, candidate: Dictionary, generation: int = -1) -> String:
 	var uuid: String = candidate.fixture_uuid
 	var runtime = owner._dmx_controller._dmx_fixture_runtime
 	var service = owner._fixture_light_apply_service
@@ -14,12 +14,13 @@ static func install(owner: Node, document: RefCounted, candidate: Dictionary) ->
 	if not current_failure.is_empty():
 		return "The current renderer targets cannot be restored by Undo. " + current_failure
 	var started := Time.get_ticks_usec()
+	var geometry_changed: bool = not candidate.reuse_geometry
 	var index: Dictionary = owner._node_index
 	var previous_manifest := registry.installed_manifest
 	var previous_nodes: Dictionary = {}
 	var replacement: Dictionary = {}
 	var staged_root: Node3D
-	if not candidate.reuse_geometry:
+	if geometry_changed:
 		staged_root = Node3D.new()
 		staged_root.transform = root.global_transform
 		for id in index:
@@ -52,6 +53,10 @@ static func install(owner: Node, document: RefCounted, candidate: Dictionary) ->
 				if staged_root != null: staged_root.free()
 				return "Missing renderer geometry for " + str(target.geometry_key)
 		break
+
+	if generation >= 0 and (generation != owner._scene_load_generation or document != owner.app_shell.document.native):
+		if staged_root != null: staged_root.free()
+		return "The edited scene was replaced before the mode could be installed."
 
 	var previous_outputs: Array = []
 	var previous_output_ids: Dictionary = {}
@@ -94,10 +99,10 @@ static func install(owner: Node, document: RefCounted, candidate: Dictionary) ->
 		adapter_changed = true
 		if not await adapter.rebind_mode(owner, service, registry, previous_output_ids):
 			error = "The native renderer rejected the candidate binding layout."
-		elif not adapter._native.apply_document_mode(runtime._native_visual_runtime, adapter._generation, owner._loader, document):
+		elif not adapter._native.apply_document_mode(runtime._native_visual_runtime, adapter._generation, owner._loader, document, candidate.command_token):
 			error = "The staged document and native runtime could not be published together."
 	if not error.is_empty():
-		if not new_roots.is_empty():
+		if geometry_changed:
 			for node in new_roots: root.remove_child(node)
 			for node in previous_roots:
 				root.add_child(node)
@@ -108,14 +113,23 @@ static func install(owner: Node, document: RefCounted, candidate: Dictionary) ->
 			registry._lens_material_cache.merge(previous_lens_cache, true)
 			_clear_fixture_caches(owner, uuid)
 		await registry.install_manifest(previous_manifest, null, true)
-		if adapter_changed:
-			await adapter.rebind_mode(owner, service, registry, candidate_output_ids)
-		adapter._native.restore_mode_physical(PackedInt32Array())
-		adapter._native.resume_mode_layout(runtime._native_visual_runtime)
-		if not new_roots.is_empty():
+		var restored := registry.mode_target_failure(uuid).is_empty()
+		if adapter_changed and restored:
+			restored = await adapter.rebind_mode(owner, service, registry, candidate_output_ids)
+		if restored:
+			adapter._native.restore_mode_physical(PackedInt32Array())
+			adapter._native.resume_mode_layout(runtime._native_visual_runtime)
+		if geometry_changed:
 			for record: Dictionary in candidate_outputs: _retire_lights(owner, record)
 		for node in new_roots: node.free()
-		if not new_roots.is_empty(): _prune_geometry_bindings(owner)
+		if geometry_changed: _prune_geometry_bindings(owner)
+		if not restored:
+			owner._loader.cancel_document_mode()
+			if not await owner._refresh_dmx_fixture_bindings(null, true):
+				owner._scene_load_failed = true
+				owner._dmx_controller.stop_dmx()
+				return "Renderer recovery failed. Save the preserved document or reopen the scene. " + error
+			error += " The previous renderer bindings were rebuilt after rollback failed."
 		runtime.apply_visual_frame(owner._dmx_controller._dmx_receiver, owner, service, 0.0)
 		return error
 
@@ -124,8 +138,11 @@ static func install(owner: Node, document: RefCounted, candidate: Dictionary) ->
 	registry.reset_fixture_mode_effects(uuid, previous_outputs, candidate.reuse_geometry)
 	service._resetting_mode_effects = false
 	registry.install_mode_gobo_assets(candidate.payload.gobo_assets)
-	if not new_roots.is_empty():
+	if geometry_changed:
 		for record: Dictionary in previous_outputs: _retire_lights(owner, record)
+		var fallback: Node3D = root.get_meta("peraviz_model_visual") if root.has_meta("peraviz_model_visual") else null
+		if is_instance_valid(fallback) and fallback.has_meta("peraviz_model_fallback"):
+			fallback.visible = candidate.geometry.is_empty()
 		var anchors: Dictionary = {"axis": [], "emitters": [], "lens": [], "geometry_nodes": [], "emitter_photometrics": []}
 		for row: Dictionary in candidate.geometry:
 			var node: Node3D = replacement[row.node_id]

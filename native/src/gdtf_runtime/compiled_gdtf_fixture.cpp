@@ -679,7 +679,7 @@ CompiledGdtfFixtureType compile_mode(const std::string &gdtf_path, tinyxml2::XML
                 program.wheel_family_number = normalize_attribute_identity(0, attribute_name).primary_index;
                 const ParsedGoboSemantic gobo_semantic = parse_gobo_semantic(attribute_name);
                 if (gobo_semantic.recognized && gobo_semantic.kind != GoboSemanticKind::Selection && program.wheel_id == 0) {
-                    fixture.diagnostics.push_back({"PVZ-GDTF-GOBO-MOTION-WHEEL-MISSING", "error", "Gobo motion ChannelFunction has no resolved Wheel link.", attribute_name});
+                    fixture.diagnostics.push_back({"PVZ-GDTF-GOBO-MOTION-WHEEL-MISSING", "warning", "Gobo motion has no resolved Wheel link and is omitted; independent controls remain available.", attribute_name});
                 }
                 if (shutter_attribute(attribute_name).recognized) program.shutter_channel_sets=parse_shutter_sets(fn,offsets.size(),dmx_from,dmx_to,physical_from,physical_to,program.shutter_sets_valid);
                 program.snap = parse_gdtf_bool(read_attr(logical, "Snap", "snap"), false);

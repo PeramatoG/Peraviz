@@ -206,3 +206,13 @@ with shared geometry and alternative authored roots when their renderer targets
 can be resolved. Modes with unresolved sources or no installable runtime are
 unavailable for switching. Existing optical, virtual-channel and GeometryReference
 limits continue to apply.
+
+
+The selector can change a fixture's absent or unresolved MVR mode reference
+when the resolved GDTF contains a usable mode and the prior presentation is
+recoverable. The same importer/compiler resolves Undo, including deterministic
+legacy aliases where supported. The editor preserves the original authored value
+and its XML presence in history. A missing Gobo motion Wheel link is a
+recoverable visualization warning. That motion remains unavailable and
+independent controls can still be installed. Duplicate declarations, unresolved
+patch routing, archive bounds and unsafe geometry remain guarded.

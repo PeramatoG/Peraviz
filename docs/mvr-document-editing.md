@@ -300,8 +300,12 @@ For a single canonical fixture, the Inspector reads exact GDTF mode names and
 footprints from the resolved GDTF archive. Applying a choice stages the native
 mode command and compiles the proposed mode with the fixture's existing
 addresses, Pan/Tilt inversions and Auto Span policy. Overlaps are reported under
-the existing routing policy. Assign required authored breaks before selecting a
-mode that needs them.
+the existing routing policy. Enter the missing assignments in the mode draft.
+Native staging validates the ordered prospective patch and mode together. The
+existing history stores both source changes within a single command and restores
+both in one Undo or Redo. An unused assignment remains authored until removed
+with the Patch Inspector. Missing required breaks on an unbound current mode
+can also be entered through the Patch Inspector.
 
 The same transaction serves Apply, Undo and Redo. It validates geometry
 identities and a prospective native plan before synchronizing the presentation
@@ -315,11 +319,20 @@ Other functions are reevaluated from the received input. The document retains
 exact original XML spelling and presence in its shared history. Its canonical
 archive backs both PVZ Save and MVR Export.
 
-Modes with no installable native controls, unresolved geometry or required
-missing breaks remain unavailable. The editor also requires a recoverable
-installed starting mode for live Undo. Fixtures with absent or invalid authored
-modes retain their source data and require repair before using the selector.
+Modes with no installable native controls, unresolved geometry or incomplete
+drafts remain unavailable. When the old mode is absent or its name is unavailable
+and the importer left the fixture unbound, Undo restores the exact prior mode
+text or absence, patch entries, and unbound presentation. A deterministic
+legacy alias can be restored through the existing importer when it forms a
+complete prior plan. Ambiguous MVR declarations and previously bound partial
+plans whose exact presentation cannot be restored keep actionable diagnostics.
 Peraviz reports unsupported attributes separately from source validation.
+
+The command token, document revision and scene generation guard publication.
+If renderer rollback fails, Peraviz attempts a controlled native presentation
+rebuild from the retained canonical state. If the rebuild fails, playback stops,
+the document remains available for saving or export, and a persistent message
+explains how to reopen the scene.
 
 A future Transform command can reuse the document history and canonical UUID,
 then publish Matrix-derived transforms on the existing fixture root.
