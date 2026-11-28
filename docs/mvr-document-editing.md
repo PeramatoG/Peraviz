@@ -210,17 +210,15 @@ are valid unpatched metadata and never fall back to legacy scalar addresses.
 
 ### Inspector and validation
 
-Select one canonical fixture to edit its existing Universe/Address rows under
-**Patch**, with a footprint span when known. Technical break identities stay
-internal; multiple assignments appear as additional rows. Each field commits
-only on **Enter**, through the same validated native document/runtime command.
-Leaving a field without Enter restores its saved value; invalid or failed
-submissions also restore it and show an error. Other fields' unconfirmed drafts
-never enter the command. Add/remove assignment controls are not exposed in the
-ordinary Inspector; the native typed command capabilities remain available for
-future explicit technical workflows. Multiple selection stays read-only for
-patching, while Pan/Tilt multi-selection remains editable. Text fields retain
-their normal focus/shortcut ownership.
+Select one canonical fixture to edit its Universe/Address rows under **Patch**.
+Multi-break fixtures identify each authored break, its footprint and whether
+the current mode needs it. Enter commits the active field. Leaving it without
+Enter restores its saved value. Invalid or failed submissions restore the value
+and show a contextual error. Use **Remove** for unused assignments. When missing
+breaks prevent the current mode from binding, the Inspector collects the
+required addresses and uses the mode transaction to install them together.
+Multiple fixture selection remains read-only for patching. Text fields retain
+their normal focus and shortcut ownership.
 
 The document checks identity, structure, unique breaks, 1–512 slots and a 1–32768
 universe editing bound. The loader validates the actual native Art-Net range
@@ -255,17 +253,12 @@ geometry, lights and material identities are unchanged. Numeric plans are
 recompiled for the scene at this explicit command boundary, not on every packet;
 this is not a per-fixture compiler or a new runtime architecture.
 
-The conservative production boundary is **same installed control topology**.
-Existing required and optional break values can change; unused optional breaks
-can be explicitly inserted/removed. Missing required assignments, fully unpatched
-fixtures without an installed renderer plan, last-assignment/required-break
-removal, or an Auto Span change that adds/removes supported controls reject the
-operation with a clear reason. The native document itself preserves and tests
-valid unpatched/partially patched states and source-preserving insert/remove;
-the UI does not claim to create/retire renderer domains in this PR. Completing an
-unbound fixture requires correcting the source and reopening it. This restriction
-protects unrelated live/temporal state rather than silently performing a full
-renderer rebuild.
+The standalone routing transaction requires **the same installed control
+topology**. It supports changing existing assignments and explicitly removing
+unused breaks. Required-break removal and an address change that alters control
+topology are rejected with a reason. The separate combined mode transaction can
+install missing required breaks for a usable mode and preserves the previous
+unbound state when it can be reproduced.
 
 Auto Span `off`, `auto_safe` and `auto_overlap` remain runtime policies in
 `dmx_settings.json`. The Inspector and exported MVR always show/store authored
@@ -355,3 +348,20 @@ alternate root created two records and retired seven. Both transitions reused
 two imported meshes and two source materials. Fixture root and unaffected model
 identities remained stable. The explicit command recompiles native semantics
 and rebuilds renderer associations, so setup cost grows with scene size.
+
+The consolidation repeated the same six-cycle Debug protocol and included a
+mode that also inserts an explicit second break. Times are median milliseconds.
+
+| Scene fixtures | Transition | Native preparation | Installation and replay |
+| ---: | --- | ---: | ---: |
+| 96 | Same root | 22.0 | 45.7 |
+| 96 | Alternate root | 26.6 | 54.6 |
+| 96 | Same root and new break | 26.8 | 51.6 |
+| 512 | Same root | 158.0 | 302.0 |
+| 512 | Alternate root | 193.0 | 362.0 |
+| 512 | Same root and new break | 184.5 | 353.6 |
+
+The combined edit created and retired zero generated geometry records.
+The alternate root created two and retired seven. Each case reused two mesh
+resources and two source materials. These synthetic Linux timings include
+fixture setup work on the user’s Apply path.

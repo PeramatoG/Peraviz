@@ -26,6 +26,7 @@ int64_t first_slot(const SceneModel::FixturePatchAddress &address) {
 }
 } // namespace
 
+// Compare authored slot ranges while preserving stable break identity.
 bool mode_footprint_overlaps(const SceneModel &scene, const SceneModel::FixturePatch &fixture,
                              const GdtfModeInfo &mode, FixtureTypeCache &cache) {
     std::vector<std::pair<int64_t, int64_t>> candidate_ranges;

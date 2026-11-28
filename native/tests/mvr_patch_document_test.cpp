@@ -143,6 +143,38 @@ int main() {
         if (!check(archive.open_read(exported) && archive.read_text_file("geometry-é.bin") == "identical binary bytes",
                    "Mode output preserves unrelated binary resources")) return 1;
     }
+    {
+        const auto input = root / "combined-mode.mvr";
+        const std::string network = "<Network>192.0.2.2</Network>";
+        if (!source(input, "<GDTFSpec>fixture.gdtf</GDTFSpec><Addresses>" + network +
+                               "<Address break='9'>3.20</Address></Addresses>")) return 1;
+        MvrDocument doc;
+        if (!doc.open(input)) return 1;
+        const auto original = doc.xml();
+        const auto validate = [](const auto &, const auto &) { return std::string{}; };
+        const peraviz::document::PatchEntry second_break{1, 2, 512};
+        if (!check(!doc.prepare_mode(id, "Extended", validate, {second_break, second_break}) &&
+                       doc.pending().empty() && doc.xml() == original && !doc.dirty(),
+                   "A duplicate assignment rejects the complete staged edit")) return 1;
+        if (!check(doc.prepare_mode(id, "Extended", validate, {second_break}, true, false) &&
+                       doc.pending_mode() && doc.pending().size() == 2 && doc.xml() == original,
+                   "Both prospective fields are staged before publication")) return 1;
+        const auto token = doc.command_token();
+        doc.cancel();
+        if (!check(doc.command_token() != token && !doc.can_undo() && doc.xml() == original,
+                   "Cancelling invalidates the candidate without creating history")) return 1;
+        if (!check(doc.prepare_mode(id, "Extended", validate, {second_break}, true, false) &&
+                       doc.commit() && doc.fixture(id)->current_patch.back().break_id == 1 &&
+                       doc.xml().find(network) != std::string::npos,
+                   "Commit keeps authored break order and Network alongside the new mode")) return 1;
+        const auto combined = doc.xml();
+        if (!check(doc.prepare_history(false) && doc.pending().front().mode_after_unbound &&
+                       !doc.pending().front().mode_after.present && doc.commit() && doc.xml() == original &&
+                       !doc.can_undo() && !doc.dirty(),
+                   "One Undo restores absent mode and original addresses byte-for-byte")) return 1;
+        if (!check(doc.prepare_history(true) && doc.commit() && doc.xml() == combined,
+                   "One Redo restores the complete combined edit")) return 1;
+    }
     for (const std::string bad_mode : {
              "<GDTFMode>Basic</GDTFMode><GDTFMode>Extended</GDTFMode>",
              "<GDTFMode>Basic<!-- source comment --></GDTFMode>",

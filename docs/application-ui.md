@@ -252,31 +252,31 @@ See validation evidence for the commands actually executed.
 ## Authored MVR Patch editor
 
 For one canonical fixture, **Patch** displays the footprint and 1-based
-Universe/Address fields, with extra rows only for existing additional assignments.
-Technical break identifiers and add/remove controls are hidden. Enter submits
-the edited field after validation; leaving it without Enter restores the saved
-value. Invalid or failed submissions also restore the saved value. Multiple selection reports shared/mixed
-patches as read-only while Pan/Tilt multi-selection remains editable.
+Universe/Address fields. Multi-break rows identify the corresponding zero-based
+MVR break and show whether the assignment is required or unused. Enter submits
+the edited field. Leaving the field without Enter restores the saved value.
+Invalid or failed submissions also restore the saved value and display the
+reason. Multiple selection shows the shared or mixed patch for inspection.
 
-These rows show the document, independent of Auto Span and legacy runtime table
-projections. Warnings distinguish intentional overlaps and inferred continuations
-from invalid/unsupported patches. The native transaction preserves installed
-control topology; unbound/incomplete fixtures and topology-changing proposals
-are unavailable/rejected with a reason. See [the editing contract](mvr-document-editing.md#canonical-patch-editing-editor-pr2).
+The rows show authored addresses. Auto Span diagnostics describe effective
+runtime continuations separately. Use **Remove** on an unused assignment.
+When the current mode is unbound because it needs additional breaks, the
+Inspector can collect and apply the missing addresses together. See
+[the editing contract](mvr-document-editing.md#canonical-patch-editing-editor-pr2).
 
 ## GDTF DMX Mode
 
 Select one canonical fixture and choose a mode from **DMX Mode**. The selector
 shows exact names in source order. Item tooltips include the authored description
 and routed DMX footprint when available. The preview shows required MVR breaks.
-**Apply** validates the proposed mode against the existing patch and updates
-the live fixture. **Cancel** restores the current selection. Choosing another
+**Apply** validates the proposed mode and any explicitly entered breaks, then
+updates the live fixture. **Cancel** restores the current selection. Choosing another
 fixture abandons an unconfirmed choice.
 
-A failed Apply restores the displayed mode and reports the blocker. A successful
+A failed Apply retains the authored mode and displays the blocker beside the draft. A successful
 Apply refreshes Patch and the document's dirty, Undo and Redo states. Multiple
-selection stays read-only. A fixture with an absent or unavailable authored mode can choose a usable mode when its previous presentation can be restored.
-
+selection stays read-only. A fixture with an absent or unavailable authored mode
+can choose a usable mode when its previous presentation can be restored.
 
 ### Multi-break editing and feedback
 

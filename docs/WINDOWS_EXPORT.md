@@ -133,7 +133,8 @@ On an actual Windows machine, run `Peraviz.exe` from the portable distribution a
 
 The two attempts of [Windows package #39](https://github.com/PeramatoG/Peraviz/actions/runs/46152480909)
 both tested commit `804f685` with Windows Server 2022, runner 2.338.2, and Godot
-4.7.1 `a13da4feb`. The failed attempt completed Release extension compilation,
+4.7.1 `a13da4feb`. Both jobs used runner image `20261123.376.1` and restored the
+same vcpkg cache key and byte count. The failed attempt completed Release extension compilation,
 asset import and Godot `savepack`. The export command then exited with an access
 violation (`0xC0000005`) after the last EditorSettings save and before the
 packaged startup test. The retry of the identical revision exited successfully,
@@ -147,3 +148,11 @@ Neither job enters an MVR edit transaction during export. The available evidence
 does not identify a defect in those paths or establish an engine or runner cause.
 The existing workflow continues to reject nonzero exits and retain diagnostic
 artifacts. Collect a faulting-module record or crash dump if this exit recurs.
+
+
+The consolidation runtime at `9c04f61` subsequently passed native Release
+compilation, Godot import and export, packaged headless startup, and installer
+and portable ZIP generation on the same runner image. The failure remains
+unattributed. Interactive Windows Forward+ coverage is a separate manual check.
+
+[Consolidation Windows job](https://github.com/PeramatoG/Peraviz/actions/runs/46192970917)
