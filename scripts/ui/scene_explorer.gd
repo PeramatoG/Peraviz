@@ -55,14 +55,23 @@ func publish(nodes: Dictionary, provider: FixtureRowProvider) -> void:
 	_filter(search.text)
 	_sync()
 
-func _picked(_item: TreeItem, _column: int, _selected: bool) -> void:
+func _picked(picked: TreeItem, _column: int, selected_now: bool) -> void:
 	if _syncing: return
 	var selected := PackedStringArray()
 	var item: TreeItem = tree.get_next_selected(null)
 	while item != null:
 		selected.append(str(item.get_metadata(0)))
 		item = tree.get_next_selected(item)
-	_selection.select(selected)
+	var ordered := PackedStringArray()
+	for id in _selection.ids:
+		if selected.has(id): ordered.append(id)
+	for id in selected:
+		if not ordered.has(id): ordered.append(id)
+	var active := str(picked.get_metadata(0))
+	if selected_now and ordered.has(active):
+		ordered.remove_at(ordered.find(active))
+		ordered.append(active)
+	_selection.select(ordered)
 
 func _sync() -> void:
 	_syncing = true

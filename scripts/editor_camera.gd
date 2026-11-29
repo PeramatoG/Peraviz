@@ -44,6 +44,8 @@ var _applied_projection := Vector4.ZERO
 var _applied_transform := Transform3D.IDENTITY
 
 var selection_enabled: bool = true
+var placement_tools: Node
+var _placement_navigation_locked := false
 var navigation_area: Control
 var scene_view_rect := Rect2()
 
@@ -94,6 +96,7 @@ func _ready() -> void:
 	_set_mouse_mode(false)
 
 func _input(event: InputEvent) -> void:
+	if _placement_navigation_locked: return
 	# Track the gesture before GUI dispatch so motion can cross into a dock.
 	if event is InputEventMouseMotion and _pending_left_click:
 		if (event.button_mask & MOUSE_BUTTON_MASK_LEFT) == 0:
@@ -110,6 +113,10 @@ func _input(event: InputEvent) -> void:
 		if not event.pressed and _is_dragging():
 			if event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE]:
 				_handle_mouse_button(event)
+
+func set_placement_navigation_locked(locked: bool) -> void:
+	_placement_navigation_locked = locked
+	_end_navigation()
 
 func set_selection_enabled(enabled: bool) -> void:
 	selection_enabled = enabled
@@ -128,10 +135,14 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT: _end_navigation()
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _placement_navigation_locked: return
 	var focus := get_viewport().gui_get_focus_owner()
 	if focus is LineEdit or focus is TextEdit: return
 	if event is InputEventMouseButton and event.pressed and navigation_area != null and not navigation_area.get_global_rect().has_point(event.position): return
 	if event is InputEventMouseButton:
+		if placement_tools != null and placement_tools.try_begin(event):
+			get_viewport().set_input_as_handled()
+			return
 		_handle_mouse_button(event)
 	elif event is InputEventMouseMotion:
 		_handle_mouse_motion(event)
@@ -139,6 +150,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_handle_key_input(event)
 
 func _process(delta: float) -> void:
+	if _placement_navigation_locked: return
 	var alpha: float = clamp(delta * smoothing_speed, 0.0, 1.0)
 	current_roll = target_roll if absf(angle_difference(current_roll,target_roll)) < 0.000001 else lerp_angle(current_roll,target_roll,alpha)
 	current_yaw = target_yaw if absf(angle_difference(current_yaw,target_yaw)) < 0.000001 else lerp_angle(current_yaw,target_yaw,alpha)

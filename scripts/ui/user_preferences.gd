@@ -45,6 +45,9 @@ var explorer_width: int = 270
 var inspector_width: int = 320
 var navigation_projection: String = "hybrid"
 var navigation_snap: bool = true
+var transform_snap: bool = false
+var transform_move_step: float = 0.1
+var transform_rotate_step: float = 15.0
 var navigation_compass: bool = true
 var navigation_fit: bool = false
 var show_object_uuids: bool = false
@@ -62,6 +65,13 @@ var auto_start_dmx: bool = DEFAULT_AUTO_START_DMX
 var mvr_xchange_group: String = DEFAULT_MVR_XCHANGE_GROUP
 var mvr_xchange_bind_ip: String = DEFAULT_MVR_XCHANGE_BIND_IP
 var mvr_xchange_auto_update: bool = DEFAULT_MVR_XCHANGE_AUTO_UPDATE
+
+func set_transform_increments(move: float, rotate: float) -> bool:
+	if not is_finite(move) or not is_finite(rotate) or move < 1e-8 or move > 1e9 or rotate < 1e-8 or rotate > 360.0:
+		return false
+	transform_move_step = move
+	transform_rotate_step = rotate
+	return true
 
 func load_from_disk() -> void:
 	var config := ConfigFile.new()
@@ -82,6 +92,10 @@ func load_from_disk() -> void:
 	navigation_projection = str(config.get_value(SETTINGS_SECTION, "navigation_projection", "hybrid"))
 	if navigation_projection not in ["hybrid", "parallel", "perspective"]: navigation_projection = "hybrid"
 	navigation_snap = bool(config.get_value(SETTINGS_SECTION, "navigation_snap", true))
+	transform_snap = bool(config.get_value(SETTINGS_SECTION, "transform_snap", false))
+	if not set_transform_increments(float(config.get_value(SETTINGS_SECTION, "transform_move_step", 0.1)),
+			float(config.get_value(SETTINGS_SECTION, "transform_rotate_step", 15.0))):
+		set_transform_increments(0.1, 15.0)
 	navigation_compass = bool(config.get_value(SETTINGS_SECTION, "navigation_compass", true))
 	navigation_fit = bool(config.get_value(SETTINGS_SECTION, "navigation_fit", false))
 	show_object_uuids = bool(config.get_value(SETTINGS_SECTION, "show_object_uuids", false))
@@ -109,7 +123,7 @@ func save_to_disk() -> void:
 	config.set_value(SETTINGS_SECTION,"fixture_casing_lod",fixture_casing_lod)
 	config.set_value(SETTINGS_SECTION, "show_fps", show_fps)
 	config.set_value(SETTINGS_SECTION, "fps_limit", fps_limit)
-	for key in ["inspector_open", "explorer_width", "inspector_width", "tools_hidden", "ui_scale", "show_object_uuids", "navigation_projection", "navigation_snap", "navigation_compass", "navigation_fit"]:
+	for key in ["inspector_open", "explorer_width", "inspector_width", "tools_hidden", "ui_scale", "show_object_uuids", "navigation_projection", "navigation_snap", "navigation_compass", "navigation_fit", "transform_snap", "transform_move_step", "transform_rotate_step"]:
 		config.set_value(SETTINGS_SECTION, key, get(key))
 	config.set_value(SETTINGS_SECTION, KEY_SIDEBAR_OPEN, sidebar_open)
 	config.set_value(SETTINGS_SECTION, KEY_ADVANCED_MODE, advanced_mode)
@@ -141,6 +155,8 @@ func _apply_defaults() -> void:
 	inspector_width = 320
 	navigation_projection = "hybrid"
 	navigation_snap = true
+	transform_snap = false
+	set_transform_increments(0.1, 15.0)
 	navigation_compass = true
 	navigation_fit = false
 	show_object_uuids = false

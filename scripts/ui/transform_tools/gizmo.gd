@@ -1,0 +1,143 @@
+extends Control
+
+const Drag = preload("res://scripts/ui/transform_tools/drag.gd")
+const AXIS_COLORS := [Color("#ef585e"), Color("#55d487"), Color("#609dff")]
+const SCREEN_SIZE := 92.0
+const SEGMENTS := 64
+var _handles: Dictionary = {}
+var _center := Vector2.ZERO
+var _offset := Vector2.ZERO
+var _hot := -1
+var _active := -1
+var _readout := ""
+var _camera: Camera3D
+var _clip := Rect2()
+var _pivot := Vector3.ZERO
+var _axes := Basis.IDENTITY
+var _rotation := false
+var _cached: Array = []
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+func update_projection(camera: Camera3D, pivot: Vector3, axes: Basis, rotating: bool, clip: Rect2) -> void:
+	var next := [camera.global_transform, camera.get_camera_projection(), pivot, axes, rotating, clip]
+	if _cached == next: return
+	_cached = next
+	_camera = camera
+	_clip = clip
+	_pivot = pivot
+	_axes = axes
+	_rotation = rotating
+	_offset = get_global_transform_with_canvas().origin
+	_handles.clear()
+	_project_handles()
+	queue_redraw()
+
+func _project_handles() -> void:
+	if not _clip.has_area() or not _in_depth(_pivot): return
+	_center = _camera.unproject_position(_pivot)
+	if not _clip.has_point(_center): return
+	var depth := -_camera.to_local(_pivot).z
+	var span := _camera.project_position(_center + Vector2(SCREEN_SIZE, 0), depth).distance_to(_pivot)
+	if not is_finite(span) or span <= 0.000001: return
+	var facing: Vector3 = Drag.view_direction(_camera, _pivot)
+	for axis in range(3):
+		if _rotation:
+			if absf(facing.dot(_axes[axis])) < 0.12: continue
+			var a: Vector3 = _axes[(axis + 1) % 3]
+			var b: Vector3 = _axes[(axis + 2) % 3]
+			var ring := PackedVector2Array()
+			for i in range(SEGMENTS + 1):
+				var angle := TAU * float(i) / SEGMENTS
+				var point := _pivot + (a * cos(angle) + b * sin(angle)) * span
+				if not _in_depth(point):
+					ring.clear()
+					break
+				ring.append(_camera.unproject_position(point))
+			if not ring.is_empty(): _handles[axis] = ring
+			continue
+		var end: Vector3 = _pivot + _axes[axis] * span
+		if _in_depth(end):
+			var tip := _camera.unproject_position(end)
+			if tip.distance_to(_center) >= 22:
+				var direction := (tip - _center).normalized()
+				_handles[axis] = PackedVector2Array([_center + direction * 12.0, tip])
+		if absf(facing.dot(_axes[axis])) < 0.2: continue
+		var u: Vector3 = _axes[(axis + 1) % 3] * span
+		var v: Vector3 = _axes[(axis + 2) % 3] * span
+		var square := PackedVector2Array()
+		for corner in [Vector2(0.24, 0.24), Vector2(0.42, 0.24), Vector2(0.42, 0.42), Vector2(0.24, 0.42)]:
+			var point: Vector3 = _pivot + u * corner.x + v * corner.y
+			if not _in_depth(point):
+				square.clear()
+				break
+			square.append(_camera.unproject_position(point))
+		if not square.is_empty(): _handles[axis + 3] = square
+	if not _rotation: _handles[Drag.VIEW] = PackedVector2Array([_center])
+
+func _in_depth(point: Vector3) -> bool:
+	var depth := -_camera.to_local(point).z
+	return depth > _camera.near and depth < _camera.far
+
+func pick(cursor: Vector2) -> int:
+	if not visible or not _clip.has_point(cursor): return -1
+	if _handles.has(Drag.VIEW) and cursor.distance_to(_center) <= 10.0: return Drag.VIEW
+	if not _rotation:
+		for key in [3, 4, 5]:
+			if _handles.has(key) and Geometry2D.is_point_in_polygon(cursor, _handles[key]): return key
+	var best := -1
+	var nearest := 9.0
+	for axis in range(3):
+		var points: PackedVector2Array = _handles.get(axis, PackedVector2Array())
+		for i in range(1, points.size()):
+			var closest := Geometry2D.get_closest_point_to_segment(cursor, points[i - 1], points[i])
+			if not _clip.has_point(closest): continue
+			var distance := cursor.distance_to(closest)
+			if distance < nearest:
+				nearest = distance
+				best = axis
+	return best
+
+func feedback(hovered: int, active: int, message: String) -> void:
+	if _hot == hovered and _active == active and _readout == message: return
+	_hot = hovered
+	_active = active
+	_readout = message
+	queue_redraw()
+
+func _draw() -> void:
+	if _handles.is_empty(): return
+	for key in _handles:
+		var points: PackedVector2Array = _handles[key].duplicate()
+		for i in points.size(): points[i] -= _offset
+		var color: Color = Color.WHITE if key == Drag.VIEW else AXIS_COLORS[key % 3]
+		if key == _hot or key == _active: color = Color("#ffe47b")
+		var outline := Color(0.06, 0.07, 0.10, 0.95)
+		if key == Drag.VIEW:
+			draw_circle(points[0], 9.0, outline, true, -1.0, true)
+			draw_circle(points[0], 6.0, color, false, 1.6, true)
+		elif key >= 3:
+			draw_colored_polygon(points, Color(color, 0.38 if key == _hot or key == _active else 0.19))
+			points.append(points[0])
+			draw_polyline(points, outline, 3.0, true)
+			draw_polyline(points, color, 1.15, true)
+		else:
+			draw_polyline(points, outline, 6.0, true)
+			draw_polyline(points, color, 3.0, true)
+			if not _rotation:
+				var tip := points[1]
+				var direction := (tip - points[0]).normalized()
+				var base := tip - direction * 11.0
+				draw_colored_polygon(PackedVector2Array([tip, base + direction.orthogonal() * 4.5, base - direction.orthogonal() * 4.5]), color)
+				var tag := tip + direction * 12.0
+				draw_string_outline(get_theme_default_font(), tag, ["X","Y","Z"][key], 0, -1, 13, 4, outline)
+				draw_string(get_theme_default_font(), tag, ["X","Y","Z"][key], 0, -1, 13, color)
+	if not _readout.is_empty():
+		var font := get_theme_default_font()
+		var width := font.get_string_size(_readout, 0, -1, 13).x + 16.0
+		var anchor := _center - _offset + Vector2(14, 25)
+		anchor.x = clampf(anchor.x, _clip.position.x - _offset.x, maxf(_clip.position.x - _offset.x, _clip.end.x - _offset.x - width))
+		anchor.y = minf(anchor.y, _clip.end.y - _offset.y - 25.0)
+		draw_rect(Rect2(anchor, Vector2(width, 25)), Color(0.06, 0.07, 0.10, 0.94))
+		draw_string(font, anchor + Vector2(8, 17), _readout, 0, -1, 13, Color.WHITE)

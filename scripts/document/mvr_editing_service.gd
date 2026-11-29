@@ -6,7 +6,7 @@ signal operation_committed(operation: Dictionary)
 const TransformValidation = preload("res://scripts/scene_loading/transform_validation.gd")
 
 var _document_identity := ""
-var _preview: Array = []
+var _preview: Dictionary = {}
 var transform_error := ""
 var native: RefCounted
 var context: Dictionary = {}
@@ -91,10 +91,10 @@ func state() -> Dictionary:
 func fixture(id: String) -> Dictionary:
 	return native.fixture(id) if native != null else {"editable": false, "reason": "Unavailable in this preview: no canonical MVR document"}
 
-func _edit_error() -> String:
+func _edit_error(allow_preview: bool = false) -> String:
 	if native == null: return "No canonical MVR document is open."
 	if _owner._scene_load_failed: return "Reopen the scene before editing its presentation."
-	if is_busy() or _owner._scene_loading or _owner._dmx_controller.is_rebuilding():
+	if _busy or (not allow_preview and not _preview.is_empty()) or _owner._scene_loading or _owner._dmx_controller.is_rebuilding():
 		return "Wait for the current scene operation to finish."
 	return ""
 
@@ -112,66 +112,85 @@ func apply_transform_component(ids: PackedStringArray, world: bool, rotate: bool
 	return await _commit_pending("local", "Rotate objects" if rotate else "Move objects")
 
 # The caller supplies canonical parent-local matrices and the revision on which they were based.
-func apply_transforms(changes: Array, revision: int, origin: String = "external") -> bool:
-	cancel_transform_preview()
-	var error := _edit_error()
-	if not error.is_empty(): return _transform_failure(error)
+func apply_transforms(changes: Array, revision: int, origin: String = "external", description: String = "Set placement") -> bool:
+	var error := _edit_error(true)
+	if not error.is_empty():
+		cancel_transform_preview()
+		return _transform_failure(error)
 	if not native.prepare_transforms(changes, revision):
+		cancel_transform_preview()
 		return _transform_failure(str(native.state().error))
 	transform_error = ""
-	return await _commit_pending(origin, "Set placement")
-
-# Preview uses the same candidate and node validation. Cancellation leaves the document and history untouched.
-func preview_transforms(changes: Array, revision: int) -> bool:
+	var committed: bool = await _commit_pending(origin, description)
 	cancel_transform_preview()
-	var error := _edit_error()
-	if not error.is_empty(): return _transform_failure(error)
-	if not native.prepare_transforms(changes, revision):
-		return _transform_failure(str(native.state().error))
+	return committed
+
+# Each accepted preview replaces the previous one directly, preserving canonical rollback baselines.
+func preview_transforms(changes: Array, revision: int) -> bool:
+	transform_error = _edit_error(true)
+	if not transform_error.is_empty(): return false
+	if not native.prepare_transforms(changes, revision, true):
+		transform_error = str(native.state().error)
+		return false
 	var values: Array = native.pending_values()
 	native.cancel()
-	_preview = _stage_placement_nodes(values)
-	if _preview.size() != values.size(): return _transform_failure("A scene object is unavailable for placement preview.")
-	_set_placement_nodes(_preview, true)
+	var staged := _stage_placement_nodes(values)
+	if staged.size() != values.size():
+		transform_error = "A published object is missing or its runtime placement disagrees with the source matrix."
+		return false
+	_apply_placement_preview(staged)
 	return true
 
 func cancel_transform_preview() -> void:
-	_set_placement_nodes(_preview, false)
-	_preview.clear()
+	_apply_placement_preview({})
 
 func _transform_failure(error: String) -> bool:
 	transform_error = error if not error.is_empty() else "Invalid placement request."
 	_message(transform_error)
 	return false
 
-func _stage_placement_nodes(values: Array) -> Array:
-	var staged: Array = []
+func _stage_placement_nodes(values: Array) -> Dictionary:
+	var staged := {}
 	for row in values:
-		var node: Node3D = _shell.selection.node_for(row.object_uuid)
+		var id: String = row.object_uuid
+		var node: Node3D = _shell.selection.node_for(id)
 		var placement: Transform3D = row.runtime_transform
 		if not is_instance_valid(node) or not node.is_inside_tree() or node.top_level or not placement.is_finite():
-			return []
-		if not TransformValidation.is_basis_valid(placement.basis) or not node.transform.is_equal_approx(row.runtime_before):
-			return []
-		staged.append({"node": node, "before": node.transform, "after": placement})
+			return {}
+		var previous: Dictionary = _preview.get(id, {})
+		var committed: Transform3D = previous.get("before", node.transform)
+		var expected: Transform3D = previous.get("after", committed)
+		if not TransformValidation.is_basis_valid(placement.basis) or not committed.is_equal_approx(row.runtime_before):
+			return {}
+		if not node.transform.is_equal_approx(expected) or (not previous.is_empty() and previous.node != node):
+			return {}
+		staged[id] = {"node": node, "before": committed, "after": placement}
 	return staged
 
-func _set_placement_nodes(staged: Array, forward: bool) -> void:
-	for entry: Dictionary in staged:
-		if is_instance_valid(entry.node):
-			entry.node.transform = entry.after if forward else entry.before
+func _apply_placement_preview(staged: Dictionary) -> void:
+	for id: String in _preview:
+		if not staged.has(id):
+			var previous: Dictionary = _preview[id]
+			if is_instance_valid(previous.node) and previous.node.transform != previous.before:
+				previous.node.transform = previous.before
+	for entry: Dictionary in staged.values():
+		if entry.node.transform != entry.after:
+			entry.node.transform = entry.after
+	_preview = staged
 
 func _commit_transforms(values: Array) -> bool:
 	if values.is_empty(): return native.commit()
 	var staged := _stage_placement_nodes(values)
 	if staged.size() != values.size():
+		cancel_transform_preview()
 		native.cancel()
 		return _transform_failure("A published object is missing or its runtime placement disagrees with the source matrix.")
-	_set_placement_nodes(staged, true)
+	_apply_placement_preview(staged)
 	if not _owner._loader.commit_document_transforms(native):
-		_set_placement_nodes(staged, false)
+		cancel_transform_preview()
 		native.cancel()
 		return _transform_failure("The native scene could not publish the prepared placement.")
+	_preview = {}
 	return true
 
 # This local commit receipt is separate from any future shared-session sequence.

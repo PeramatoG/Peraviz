@@ -33,6 +33,10 @@ func select(values: PackedStringArray) -> void:
 	ids = valid
 	changed.emit()
 
+# Selection order is stable. Adding an item activates it; removal falls back to the last remaining item.
+func active_id() -> String:
+	return "" if ids.is_empty() else ids[-1]
+
 func node_for(id: String) -> Node3D:
 	var node: Node3D = _nodes.get(id)
 	return node if is_instance_valid(node) else null
