@@ -3,7 +3,7 @@
 The viewport toolbar provides Select, Move and Rotate. Press Q, W or E while
 the scene viewport owns keyboard input. Move has three colored axes, three
 plane squares and a central camera-plane handle. Rotate shows three colored
-rings. Yellow identifies the hovered or active handle. A readout shows the
+flat rings. Their width follows the rotation plane. Yellow identifies the hovered or active handle. A readout shows the
 signed delta and snap state during the drag. Click a scene object away from a
 gizmo to keep selecting normally. Escape cancels and retains the selection.
 
@@ -34,7 +34,9 @@ user settings.
 The controller owns the drag, the drag session owns ray/plane constraints and
 signed rotation accumulation, and the canvas overlay owns projection, draw
 commands and picking. The overlay projects a bounded set of lines, plane
-polygons and ring samples at an approximately 92-pixel radius. A viewport
+polygons and flat annuli at an approximately 92-pixel radius. The inner and
+outer edges are projected from the same rotation plane, and the filled band
+is clickable. A viewport
 change invalidates cached projections. Screen distances and polygons determine
 the winning handle. Rotation rings viewed nearly edge-on have a minimum screen
 width and use the displayed ellipse to interpret pointer angles. Handles that

@@ -230,6 +230,13 @@ func check_edge_on_ring(tools, camera, editor: RefCounted, node: Node3D) -> void
 	var handles: Dictionary = tools._overlay._handles
 	test.check(handles.size() == 3 and tools._overlay._screen_rings.size() == 2,
 		"Axis-aligned orthographic view still shows all rotation rings")
+	if handles.has(0):
+		var face: Array = tools._overlay._ring_edges[0]
+		var inner: Vector2 = face[0][8]
+		var outer: Vector2 = face[1][8]
+		test.check(inner.distance_to(outer) > 10.0 and tools._overlay.pick(inner.lerp(outer, 0.92)) == 0,
+			"The face-on annulus has a pickable radial surface")
+		test.check(tools._overlay.pick(camera.unproject_position(tools._pivot)) == -1, "The rotation annulus keeps the center open")
 	var ring: PackedVector2Array = handles.get(2, PackedVector2Array())
 	if ring.is_empty(): return
 	var index := 0
