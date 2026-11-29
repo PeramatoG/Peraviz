@@ -381,7 +381,7 @@ int32_t resolve_wheel_link(const CompiledGdtfFixtureType &fixture, const std::st
     return -1;
 }
 
-// Reads ordered ChannelSet rows with exact one-based WheelSlotIndex metadata.
+// Resolves one-based slot links while retaining invalid rows as DMX range boundaries.
 std::vector<ParsedWheelChannelSet> parse_wheel_channel_sets(tinyxml2::XMLElement *fn,
                                                             size_t source_count,
                                                             uint32_t function_dmx_from,
@@ -393,6 +393,7 @@ std::vector<ParsedWheelChannelSet> parse_wheel_channel_sets(tinyxml2::XMLElement
     struct CandidateSet {
         uint32_t dmx_from = 0;
         int32_t wheel_slot_index = 0;
+        bool valid_slot = false;
         int declared_order = 0;
         std::string name;
         double physical_from = 0.0;
@@ -413,11 +414,14 @@ std::vector<ParsedWheelChannelSet> parse_wheel_channel_sets(tinyxml2::XMLElement
             continue;
         }
         const std::string slot_raw = read_attr(set_node, "WheelSlotIndex", "wheelslotindex");
-        candidate.wheel_slot_index = slot_raw.empty() ? 0 : std::atoi(slot_raw.c_str());
-        if (!wheel || candidate.wheel_slot_index < 1 || candidate.wheel_slot_index > static_cast<int32_t>(wheel->slots.size())) {
-            fixture.diagnostics.push_back({"PVZ-GDTF-WHEEL-SLOT-INVALID", "warning", "ChannelSet WheelSlotIndex is outside the linked wheel slot range.", candidate.name});
-            continue;
-        }
+        int slot_index = 0;
+        candidate.valid_slot = wheel && dmx::patch_number(slot_raw, slot_index, 1) &&
+            static_cast<size_t>(slot_index) <= wheel->slots.size();
+        candidate.wheel_slot_index = slot_index;
+        if (!candidate.valid_slot)
+            fixture.diagnostics.push_back({"PVZ-GDTF-WHEEL-SLOT-INVALID", "warning",
+                "ChannelSet WheelSlotIndex must identify an existing one-based slot in the linked wheel.",
+                wheel ? wheel->name + " / " + candidate.name + " / index=" + (slot_raw.empty() ? "missing" : slot_raw) : candidate.name});
         if (candidate.dmx_from < function_dmx_from || candidate.dmx_from > function_dmx_to) {
             fixture.diagnostics.push_back({"PVZ-GDTF-WHEEL-CHANNELSET-RANGE-OUTSIDE-FUNCTION", "warning", "ChannelSet DMXFrom is outside its parent ChannelFunction range.", candidate.name});
             continue;
@@ -435,6 +439,7 @@ std::vector<ParsedWheelChannelSet> parse_wheel_channel_sets(tinyxml2::XMLElement
             fixture.diagnostics.push_back({"PVZ-GDTF-WHEEL-CHANNELSET-DUPLICATE-DMXFROM", "warning", "Duplicate ChannelSet DMXFrom values are ambiguous and skipped.", candidate.name});
             continue;
         }
+        if (!candidate.valid_slot) continue;
         const uint64_t next_from = index + 1 < candidates.size() ? static_cast<uint64_t>(candidates[index + 1].dmx_from) : static_cast<uint64_t>(function_dmx_to) + 1ULL;
         if (next_from <= candidate.dmx_from) {
             fixture.diagnostics.push_back({"PVZ-GDTF-WHEEL-CHANNELSET-RANGE-INVALID", "warning", "ChannelSet effective range is decreasing or empty.", candidate.name});
