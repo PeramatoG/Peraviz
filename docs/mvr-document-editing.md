@@ -253,12 +253,14 @@ geometry, lights and material identities are unchanged. Numeric plans are
 recompiled for the scene at this explicit command boundary, not on every packet;
 this is not a per-fixture compiler or a new runtime architecture.
 
-The standalone routing transaction requires **the same installed control
-topology**. It supports changing existing assignments and explicitly removing
-unused breaks. Required-break removal and an address change that alters control
-topology are rejected with a reason. The separate combined mode transaction can
-install missing required breaks for a usable mode and preserves the previous
-unbound state when it can be reproduced.
+Edits that change only byte routes use the existing routing-only transaction.
+Any start address from 1 to 512 is valid in a valid Art-Net universe. Without an
+eligible Auto Span continuation, only complete controls within the authored
+universe are evaluated. Peraviz omits split multi-byte controls and dependent
+groups without inventing bytes. A patch or mode edit that clips or restores
+controls updates the presentation bindings atomically while retaining physical
+geometry. Required-break removal remains rejected if it would invalidate the
+authored patch.
 
 Auto Span `off`, `auto_safe` and `auto_overlap` remain runtime policies in
 `dmx_settings.json`. The Inspector and exported MVR always show/store authored

@@ -163,7 +163,7 @@ a vendor corpus or external hardware validation. Unknown data stays in the untou
 source archive; no editor/export representation is added.
 
 `PVZ-MVR-DMX-PATCH-UNSUPPORTED` validates standard entries; the GDTF equivalent
-validates effective instance sources and dependencies. Genuinely invalid/unresolved source patches withhold the affected fixture atomically, preserving independent valid fixtures and graphical geometry. Bounded strict overflow in supported direct modes instead omits complete unavailable controls/Color/dependency groups and retains independent complete controls. Warnings remain bounded; complete structured issues are available in
+validates effective instance sources and dependencies. Genuinely invalid/unresolved source patches withhold the affected fixture atomically, preserving independent valid fixtures and graphical geometry. Strict overflow omits controls that extend beyond their authored break, including whole multi-byte values, optical bindings and dependent groups. Complete independent controls remain available in the same universe. Eligible direct-control fixtures can still use Auto Span. Warnings remain bounded; complete structured issues are available in
 `compile_diagnostics`, without raw XML dumps. The legacy single-universe metadata API
 withholds complex patches; only compiled native routing drives production playback.
 Nonstandard scalar MVR addresses remain a compatibility fallback only when standard

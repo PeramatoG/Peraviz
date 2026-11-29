@@ -51,7 +51,8 @@ public:
     bool commit_document_mode(const Ref<PeravizMvrDocument> &document,
                               const Ref<PeravizVisualRuntime> &runtime, uint64_t command_token);
     Dictionary document_patch_info(const String &uuid);
-    Dictionary stage_document_patch(const String &uuid, const Array &entries, int universe_offset);
+    Dictionary stage_document_patch(const String &uuid, const Array &entries, int universe_offset,
+                                    const Ref<PeravizMvrDocument> &document = {});
     bool commit_document_patch(const Ref<PeravizVisualRuntime> &runtime);
     void cancel_document_patch();
     Dictionary build_fixture_dmx_bindings(int universe_offset = -1);
@@ -67,6 +68,9 @@ private:
     Dictionary serialize_compiled_scene(const peraviz::runtime::CompiledRuntimeScene &scene, int universe_offset,
         const peraviz::presentation::ControlGroupAnalysis &controls,
         const std::vector<peraviz::presentation::RenderEmitterGroup> &groups, bool pack_runtime = true) const;
+    Dictionary stage_fixture_rebind(const Ref<PeravizMvrDocument> &document,
+        peraviz::gdtf_runtime::FixtureModePreparation candidate,
+        const peraviz::runtime::CompiledRuntimeScene &previous, int offset, bool allow_unbound);
     struct StagedMode {
         Ref<PeravizMvrDocument> document;
         peraviz::gdtf_runtime::FixtureModePreparation candidate;

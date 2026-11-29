@@ -850,23 +850,36 @@ runtime::CompiledRuntimeScene compile_runtime_scene(const std::vector<SceneModel
     std::unordered_set<int32_t> generated_ids;
     FixtureTypeCache local_cache;
     auto &fixture_type_cache=cache?*cache:local_cache;
-    const auto eligible=[](const CompiledGdtfFixtureType &type) {
+    std::unordered_map<std::string, std::vector<const SceneNode *>> beams_by_fixture;
+    for (const auto &node : nodes) if (node.is_beam) {
+        const auto separator = node.gdtf_geometry_key.find('/');
+        if (separator != std::string::npos) beams_by_fixture[node.gdtf_geometry_key.substr(0, separator)].push_back(&node);
+    }
+    // Implicit continuations belong to arrays with independent emitter controls.
+    // Mechanical axes do not turn a standard single-emitter fixture into an array.
+    const auto eligible=[&](const SceneModel::FixturePatch &patch, const CompiledGdtfFixtureType &type,
+                            bool explicitly_requested) {
+        const auto beams = beams_by_fixture.find(patch.fixture_uuid);
+        if (!explicitly_requested && (beams == beams_by_fixture.end() || beams->second.size() < 2)) return false;
+        int32_t first_emitter_geometry = 0;
+        bool multiple_emitter_geometries = false;
         for (const auto &program:type.channel_programs) {
             const auto *attribute=find_attribute(type,program.attribute_id);
-            if (!attribute || semantic_for_attribute(*attribute)==runtime::CompiledSemantic::Unknown || !program.wheel_reference.empty()) return false;
+            if (!attribute || !program.wheel_reference.empty()) return false;
+            const auto semantic=semantic_for_attribute(*attribute);
+            if (semantic == runtime::CompiledSemantic::Unknown) return false;
+            if (semantic == runtime::CompiledSemantic::Dimmer || is_supported_color_semantic(semantic)) {
+                if (first_emitter_geometry == 0) first_emitter_geometry = program.geometry_instance_id;
+                else if (first_emitter_geometry != program.geometry_instance_id) multiple_emitter_geometries = true;
+            }
         }
-        return !type.channel_programs.empty();
+        return !type.channel_programs.empty() && (explicitly_requested || multiple_emitter_geometries);
     };
     const auto plan=plan_auto_span(patches,universe_offset,routing,fixture_type_cache,eligible);
     out.diagnostics=plan.diagnostics;
     out.routing_replay_sources=plan.replay_sources;
     std::unordered_set<int32_t> unavailable;
     std::unordered_set<std::string> counted_types;
-    std::unordered_map<std::string, std::vector<const SceneNode *>> beams_by_fixture;
-    for (const auto &node : nodes) if (node.is_beam) {
-        const auto separator = node.gdtf_geometry_key.find('/');
-        if (separator != std::string::npos) beams_by_fixture[node.gdtf_geometry_key.substr(0, separator)].push_back(&node);
-    }
     using PhysicalResources = PhysicalResourceTemplates;
     std::unordered_map<std::string, PhysicalResources> physical_resources;
     for (const SceneModel::FixturePatch &patch : patches) {
@@ -948,6 +961,7 @@ runtime::CompiledRuntimeScene compile_runtime_scene(const std::vector<SceneModel
                 break;
             }
         }
+        if (decision.strict_partial) out.clipped_fixtures.insert(patch.fixture_uuid);
         if (omitted_sources && out.diagnostics.size()<257) out.diagnostics.push_back({"PVZ-DMX-STRICT-OMITTED-SUMMARY","warning",
             "Strict fallback omitted unavailable source controls: "+std::to_string(omitted_sources)+"; retained independently complete controls only.",patch.fixture_uuid});
         if (out.properties.size() == property_start && out.color_targets.size() == color_start &&

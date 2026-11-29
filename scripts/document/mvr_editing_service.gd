@@ -192,7 +192,7 @@ func _commit_pending() -> bool:
 	if native.pending_mode(): return await _commit_mode("", "")
 	var values: Array = native.pending_values()
 	var runtime = _owner._dmx_controller._dmx_fixture_runtime
-	if native.pending_patch(): return _commit_patch(values, runtime)
+	if native.pending_patch(): return await _commit_patch(values, runtime)
 	var triples := PackedInt32Array()
 	if runtime != null:
 		for row in values:
@@ -214,27 +214,34 @@ func _commit_pending() -> bool:
 	changed.emit()
 	return committed
 
-# Install a validated same-topology native route candidate before publishing XML/history.
+# Replace routes in place, or install a new renderer layout when clipping changes the available controls.
 func _commit_patch(values: Array, runtime) -> bool:
 	var row: Dictionary = values[0]
-	var candidate: Dictionary = _owner._loader.stage_document_patch(row.fixture_uuid, row.addresses, int(_owner._dmx_controller._dmx_universe_offset_input.value))
+	var candidate: Dictionary = _owner._loader.stage_document_patch(row.fixture_uuid, row.addresses, int(_owner._dmx_controller._dmx_universe_offset_input.value), native)
 	var adapter = _owner._fixture_light_apply_service._dense_adapter
 	var ok: bool = candidate.get("ok", false) and runtime != null and adapter != null
-	if ok: ok = adapter._native.apply_document_patch(runtime._native_visual_runtime, adapter._generation, _owner._loader)
+	var rebind: bool = candidate.get("rebind", false)
+	var error: String = candidate.get("error", "Native runtime could not safely install the patch; no edit was committed.")
+	if ok and rebind:
+		error = await preload("res://scripts/document/fixture_mode_transaction.gd").install(_owner, native, candidate, _owner._scene_load_generation)
+		ok = error.is_empty()
+	elif ok:
+		ok = adapter._native.apply_document_patch(runtime._native_visual_runtime, adapter._generation, _owner._loader)
 	if not ok:
 		native.cancel()
 		_owner._loader.cancel_document_patch()
-		patch_error = "MVR break %d: %s" % [int(row.patch_break), str(candidate.get("error", "Native runtime could not safely install the patch; no edit was committed."))]
+		if rebind: _owner._loader.cancel_document_mode()
+		patch_error = "MVR break %d: %s" % [int(row.patch_break), error]
 		_busy = false
-		_message(patch_error)
+		_message(patch_error, StatusPresenter.Severity.CRITICAL if _owner._scene_load_failed else StatusPresenter.Severity.ERROR)
 		return false
-	var committed: bool = native.commit()
+	var committed: bool = rebind or native.commit()
 	patch_error = ""
 	patch_warnings = candidate.get("warnings", [])
-	runtime._receiver_subscription_generation = -1
-	# Existing provider owns display caches; no fixture nodes or renderer targets are rebuilt.
-	_owner._fixture_row_provider.set_dmx_state(runtime._bindings, runtime._unbound)
-	runtime.apply_visual_frame(_owner._dmx_controller._dmx_receiver, _owner, _owner._fixture_light_apply_service, 0.0)
+	if not rebind:
+		runtime._receiver_subscription_generation = -1
+		_owner._fixture_row_provider.set_dmx_state(runtime._bindings, runtime._unbound)
+		runtime.apply_visual_frame(_owner._dmx_controller._dmx_receiver, _owner, _owner._fixture_light_apply_service, 0.0)
 	_busy = false
 	changed.emit()
 	if not patch_warnings.is_empty(): _message("\n".join(patch_warnings), StatusPresenter.Severity.WARNING)

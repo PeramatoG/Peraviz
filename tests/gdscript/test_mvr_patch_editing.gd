@@ -109,8 +109,21 @@ func run() -> void:
 	test.check(editor.apply_patch(ID_A,7,0,0,"remove"), "Explicit removal retains required runtime routing")
 	var before: Array = editor.fixture(ID_A).addresses.duplicate(true)
 	test.check(not editor.apply_patch(ID_A,0,0,0,"remove") and editor.fixture(ID_A).addresses == before, "Unsafe required-break removal rolls back document and runtime")
-	test.check(not editor.apply_patch(ID_A,0,32768,512) and editor.fixture(ID_A).addresses == before, "Out-of-range native universe reports a transactional failure")
+	test.check(not editor.apply_patch(ID_A,0,32769,512) and editor.fixture(ID_A).addresses == before, "Out-of-range native universe reports a transactional failure")
 	test.check(app.proxies_root.get_instance_id() == scene_identity and app._dmx_controller._dmx_fixture_runtime._runtime_generation == generation and source_materials() == resources and app.camera.global_transform == camera_transform, "Patch edits preserve geometry/materials, generation and camera")
+	var fixture_before: Node = app._scene_registry.get_fixture(ID_A)
+	var other_before: Node3D = axis(ID_B, true)
+	var other_angle := other_before.rotation_degrees.y
+	test.check(await editor.apply_patch(ID_A, 0, 32768, 512), "Channel 512 at the final Art-Net universe remains editable")
+	test.check(editor.fixture(ID_A).addresses[0].address == 512 and axis(ID_A, true) == null,
+		"The last slot keeps its authored patch and drops unavailable Pan instead of continuing")
+	test.check(is_same(fixture_before, app._scene_registry.get_fixture(ID_A))
+		and is_same(other_before, axis(ID_B, true)) and is_equal_approx(other_before.rotation_degrees.y, other_angle),
+		"Clipping keeps physical fixture identity and unrelated playback")
+	test.check(await editor.history(false) and editor.fixture(ID_A).addresses == before and axis(ID_A, true) != null,
+		"Undo restores the full routing layout and exact previous addresses")
+	test.check(await editor.history(true) and axis(ID_A, true) == null, "Redo restores strict clipping")
+	test.check(await editor.history(false) and editor.fixture(ID_A).addresses == before, "Restore the original patch for serialization checks")
 	test.check(app.app_shell.selection.ids == PackedStringArray([ID_A]), "Selection survives patch commands")
 	app.app_shell.selection.select(PackedStringArray([ID_A, ID_B]))
 	test.check(panel._rows.get_child_count() == 0 and panel._message.text.contains("Select one fixture"), "Multi-fixture patch is read-only without collapsing distinct addresses")

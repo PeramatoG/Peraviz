@@ -166,8 +166,7 @@ Dictionary PeravizLoader::stage_document_mode(const Ref<PeravizMvrDocument> &doc
         return reject("A compatibility fallback is currently bound. Its exact controls cannot be restored by Undo.");
     if (!unbound) for (const auto &diagnostic : installed.diagnostics) {
         const bool current_fixture = diagnostic.subject == id || diagnostic.subject.rfind(id + " ", 0) == 0;
-        if (current_fixture && (diagnostic.severity == "error" ||
-                                diagnostic.code == "PVZ-DMX-STRICT-OMITTED-SUMMARY"))
+        if (current_fixture && diagnostic.severity == "error")
             return reject("The current partial mode cannot be restored safely by Undo: " + diagnostic.message);
     }
     if (!history) {
@@ -220,24 +219,56 @@ Dictionary PeravizLoader::stage_document_mode(const Ref<PeravizMvrDocument> &doc
         model_detail_, offset, routing, *prepared_->fixture_types, &proposed,
         command.mode_after_unbound, command.mode_after_geometry, restore_legacy);
     if (!candidate.error.empty()) return reject(candidate.error);
+    return stage_fixture_rebind(document, std::move(candidate), installed, offset, command.mode_after_unbound);
+}
+
+// Prepare a replacement runtime and presentation layout for a mode or topology-changing address edit.
+Dictionary PeravizLoader::stage_fixture_rebind(const Ref<PeravizMvrDocument> &document,
+        peraviz::gdtf_runtime::FixtureModePreparation candidate,
+        const peraviz::runtime::CompiledRuntimeScene &previous, int offset, bool allow_unbound) {
+    Dictionary result;
+    result["ok"] = false;
+    const auto reject = [&](const std::string &reason) {
+        result["error"] = String::utf8(reason.c_str());
+        if (document.is_valid()) document->cancel();
+        return result;
+    };
+    if (document.is_null()) return reject("A canonical document is required to change renderer bindings.");
+    auto &source = document->document_;
+    std::error_code error;
+    if (!std::filesystem::equivalent(source.import_snapshot(), std::filesystem::u8path(last_scene_model_.source_path), error))
+        return reject("The document no longer matches the installed scene.");
+    const auto &id = candidate.patch.fixture_uuid;
+    if (source.pending().empty() || source.pending().front().uuid != id ||
+        (!source.pending_mode() && !source.pending_patch()))
+        return reject("The staged edit no longer matches the fixture.");
+    if (source.pending_patch()) {
+        const auto &entries = source.pending().front().patch_after;
+        const auto &addresses = candidate.patch.addresses;
+        if (!std::equal(entries.begin(), entries.end(), addresses.begin(), addresses.end(),
+            [](const auto &entry, const auto &address) {
+                return entry.break_id == address.mvr_break && entry.universe == address.universe &&
+                       entry.address == address.address && entry.explicit_break == address.explicit_break;
+            })) return reject("The proposed addresses no longer match the canonical command.");
+    }
     const auto compiled_fixture = std::find_if(candidate.compiled.fixtures.begin(), candidate.compiled.fixtures.end(),
         [&](const auto &row) { return row.fixture_uuid == id; });
-    if (!command.mode_after_unbound && compiled_fixture == candidate.compiled.fixtures.end())
+    if (!allow_unbound && compiled_fixture == candidate.compiled.fixtures.end())
         return reject("The target fixture did not compile into the native runtime.");
-    const auto old_fixture = std::find_if(installed.fixtures.begin(), installed.fixtures.end(),
+    const auto old_fixture = std::find_if(previous.fixtures.begin(), previous.fixtures.end(),
         [&](const auto &row) { return row.fixture_uuid == id; });
     const auto fixture_id = compiled_fixture == candidate.compiled.fixtures.end()
-        ? (old_fixture == installed.fixtures.end() ? 0 : old_fixture->fixture_id) : compiled_fixture->fixture_id;
+        ? (old_fixture == previous.fixtures.end() ? 0 : old_fixture->fixture_id) : compiled_fixture->fixture_id;
     auto runtime_plan = std::make_shared<peraviz::runtime::PeravizVisualRuntimeCore>();
     runtime_plan->install_compiled_scene(candidate.compiled);
-    if (!command.mode_after_unbound && !runtime_plan->has_fixture_controls(fixture_id))
+    if (!allow_unbound && !candidate.compiled.clipped_fixtures.count(id) && !runtime_plan->has_fixture_controls(fixture_id))
         return reject("The runtime could not install the selected mode's controls.");
     auto payload = serialize_compiled_scene(candidate.compiled, offset, candidate.controls, candidate.groups, false);
     const Array fixture_results = payload["fixture_compilation_results"];
     for (int64_t i = 0; i < fixture_results.size(); ++i) {
         Dictionary row = fixture_results[i];
         if (String(row["fixture_uuid"]) == String::utf8(id.c_str()))
-            row["dmx_mode"] = String::utf8(target.c_str());
+            row["dmx_mode"] = String::utf8(candidate.patch.dmx_mode.c_str());
     }
     result["ok"] = true;
     result["fixture_uuid"] = String::utf8(id.c_str());
@@ -247,6 +278,15 @@ Dictionary PeravizLoader::stage_document_mode(const Ref<PeravizMvrDocument> &doc
     Array warnings;
     for (const auto &warning : candidate.warnings) warnings.push_back(String::utf8(warning.c_str()));
     result["warnings"] = warnings;
+    Array affected;
+    affected.push_back(String::utf8(id.c_str()));
+    for (const auto &uuid : previous.clipped_fixtures)
+        if (uuid != id && !candidate.compiled.clipped_fixtures.count(uuid))
+            affected.push_back(String::utf8(uuid.c_str()));
+    for (const auto &uuid : candidate.compiled.clipped_fixtures)
+        if (uuid != id && !previous.clipped_fixtures.count(uuid))
+            affected.push_back(String::utf8(uuid.c_str()));
+    result["affected_fixtures"] = affected;
     result["command_token"] = int64_t(source.command_token());
     staged_mode_.emplace(StagedMode{document, std::move(candidate), payload, std::move(runtime_plan),
                                     fixture_id, source.revision(), source.command_token(), offset, auto_span_policy_});
@@ -263,7 +303,7 @@ void PeravizLoader::cancel_document_mode() {
 bool PeravizLoader::commit_document_mode(const Ref<PeravizMvrDocument> &document,
                                          const Ref<PeravizVisualRuntime> &runtime, uint64_t command_token) {
     if (!staged_mode_ || staged_mode_->document != document || runtime.is_null() ||
-        !runtime->async_available() || staged_mode_->policy != auto_span_policy_ || document.is_null() || !document->pending_mode())
+        !runtime->async_available() || staged_mode_->policy != auto_span_policy_ || document.is_null() || (!document->pending_mode() && !document->pending_patch()))
         return false;
     auto &stage = *staged_mode_;
     auto &candidate = stage.candidate;
@@ -271,7 +311,7 @@ bool PeravizLoader::commit_document_mode(const Ref<PeravizMvrDocument> &document
     const auto &id = candidate.patch.fixture_uuid;
     if (document->document_.revision() != stage.document_revision ||
         command_token != stage.command_token || document->document_.command_token() != stage.command_token ||
-        command.uuid != id || command.mode_after.name != candidate.patch.dmx_mode) return false;
+        command.uuid != id || (document->pending_mode() && command.mode_after.name != candidate.patch.dmx_mode)) return false;
     if (!runtime->replace_mode_plan(stage.runtime_plan, candidate.compiled, stage.fixture_id,
                                     candidate.reuse_geometry, stage.payload, [&] { return document->document_.commit(); }))
         return false;

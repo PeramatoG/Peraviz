@@ -145,7 +145,8 @@ void PeravizLoader::_bind_methods() {
     ClassDB::bind_method(D_METHOD("preview_document_mode", "uuid", "mode", "universe_offset"),
                          &PeravizLoader::preview_document_mode);
     ClassDB::bind_method(D_METHOD("document_patch_info", "uuid"), &PeravizLoader::document_patch_info);
-    ClassDB::bind_method(D_METHOD("stage_document_patch", "uuid", "entries", "universe_offset"), &PeravizLoader::stage_document_patch);
+    ClassDB::bind_method(D_METHOD("stage_document_patch", "uuid", "entries", "universe_offset", "document"),
+                         &PeravizLoader::stage_document_patch, DEFVAL(Variant()));
     ClassDB::bind_method(D_METHOD("cancel_document_patch"), &PeravizLoader::cancel_document_patch);
     ClassDB::bind_method(D_METHOD("set_gdtf_model_detail", "detail"), &PeravizLoader::set_gdtf_model_detail);
     ClassDB::bind_method(D_METHOD("set_dmx_auto_span_policy", "policy"), &PeravizLoader::set_dmx_auto_span_policy);

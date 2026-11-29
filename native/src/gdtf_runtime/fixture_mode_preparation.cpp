@@ -34,7 +34,7 @@ bool mode_footprint_overlaps(const SceneModel &scene, const SceneModel::FixtureP
         const auto address = source_patch(fixture, number);
         if (address.universe < 1 || address.address < 1) continue;
         const auto start = first_slot(address);
-        candidate_ranges.emplace_back(start, start + footprint);
+        candidate_ranges.emplace_back(start, start + std::min(footprint, 513 - address.address));
     }
     if (candidate_ranges.empty()) return false;
     for (const auto &other : scene.fixture_patches) {
@@ -43,6 +43,7 @@ bool mode_footprint_overlaps(const SceneModel &scene, const SceneModel::FixtureP
             const auto other_address = source_patch(other, program.dmx_break);
             if (other_address.universe < 1 || other_address.address < 1) continue;
             for (const int offset : program.dmx_offsets_1_based) {
+                if (int64_t(other_address.address) + offset - 1 > 512) continue;
                 const auto slot = first_slot(other_address) + offset - 1;
                 for (const auto &[start, end] : candidate_ranges)
                     if (slot >= start && slot < end) return true;
@@ -131,7 +132,7 @@ FixtureModePreparation prepare_fixture_mode(
             return out;
         }
         if (restore_unbound || !for_fixture(diagnostic, uuid)) continue;
-        if (diagnostic.severity == "error" || diagnostic.code == "PVZ-DMX-STRICT-OMITTED-SUMMARY") {
+        if (diagnostic.severity == "error") {
             out.error = diagnostic.message;
             return out;
         }
@@ -170,7 +171,7 @@ FixtureModePreparation prepare_fixture_mode(
     collect(out.compiled.gobo_bindings);
     collect(out.compiled.gobo_motion_bindings);
     collect(out.compiled.shutter_bindings);
-    if (active_sources.empty()) {
+    if (active_sources.empty() && !out.compiled.clipped_fixtures.count(uuid)) {
         out.error = "The target mode has no complete native controls under the existing patch.";
         return out;
     }

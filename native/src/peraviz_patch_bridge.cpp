@@ -1,4 +1,5 @@
 #include "dmx/addressing_fields.h"
+#include "scene_setup_options.h"
 #include "gdtf_runtime/resolved_dmx_addresses.h"
 #include "gdtf_runtime/runtime_scene_compiler.h"
 #include "peraviz_loader.h"
@@ -81,7 +82,7 @@ Dictionary PeravizLoader::document_patch_info(const String &uuid) {
 // Compile a proposed authored patch using cached GDTF types, without importing geometry or publishing
 // metadata.
 Dictionary PeravizLoader::stage_document_patch(const String &uuid, const Array &entries,
-                                               int universe_offset) {
+                                               int universe_offset, const Ref<PeravizMvrDocument> &document) {
     staged_patch_.reset();
     Dictionary out;
     out["ok"] = false;
@@ -139,10 +140,10 @@ Dictionary PeravizLoader::stage_document_patch(const String &uuid, const Array &
     for (const auto &d : candidate.diagnostics)
         if (d.severity == "error" && d.subject.rfind(id, 0) == 0)
             return fail(d.message);
-    if (!same_topology(before, candidate))
-        return fail("The proposed patch changes installed control topology (unpatched/missing breaks or Auto "
-                    "Span fallback). Complete required assignments externally or choose a supported "
-                    "address/policy; no edit was committed");
+    const bool rebind = !same_topology(before, candidate);
+    if (rebind && !before.clipped_fixtures.count(id) && !candidate.clipped_fixtures.count(id) &&
+        before.clipped_fixtures == candidate.clipped_fixtures)
+        return fail("The proposed patch changes installed control topology outside the universe clipping fallback.");
     Array warnings;
     const auto &type = peraviz::gdtf_runtime::cached_fixture_type(proposed, *prepared_->fixture_types);
     const auto ranges = widths(type);
@@ -152,8 +153,9 @@ Dictionary PeravizLoader::stage_document_patch(const String &uuid, const Array &
             continue;
         if (int64_t(entry.address) + width->second - 1 > 512)
             warnings.push_back(String("Break ") + String::num_int64(entry.mvr_break) +
-                               ": footprint crosses slot 512 (Auto Span: " +
-                               String::utf8(auto_span_policy_.c_str()) + ").");
+                               (candidate.clipped_fixtures.count(id)
+                                   ? ": controls without all bytes in the universe are omitted."
+                                   : ": footprint crosses slot 512 (Auto Span: " + String::utf8(auto_span_policy_.c_str()) + ")."));
         bool overlap = false, unknown = false;
         for (const auto &other : last_scene_model_.fixture_patches)
             if (other.fixture_uuid != id) {
@@ -179,6 +181,23 @@ Dictionary PeravizLoader::stage_document_patch(const String &uuid, const Array &
         if (unknown)
             warnings.push_back(
                 String("DMX occupancy unknown for fixtures without supported GDTF data."));
+    }
+    if (rebind) {
+        for (const auto &d : candidate.diagnostics)
+            if (d.code == "PVZ-RUNTIME-ID-COLLISION") return fail(d.message);
+        peraviz::gdtf_runtime::FixtureModePreparation plan;
+        plan.patch = std::move(proposed);
+        plan.compiled = std::move(candidate);
+        plan.reuse_geometry = true;
+        const bool indexed = peraviz::SceneSetupOptions::read().indexed_classification;
+        plan.controls = peraviz::presentation::analyze_control_groups(plan.compiled, indexed);
+        plan.groups = peraviz::presentation::compile_render_emitter_groups(
+            plan.compiled, last_scene_model_.nodes, plan.controls.groups, indexed);
+        for (int64_t i = 0; i < warnings.size(); ++i)
+            plan.warnings.emplace_back(String(warnings[i]).utf8().get_data());
+        auto replacement = stage_fixture_rebind(document, std::move(plan), before, universe_offset, false);
+        replacement["rebind"] = true;
+        return replacement;
     }
     staged_patch_ = StagedPatch{id, proposed, std::move(candidate), universe_offset, routing.policy};
     out["ok"] = true;

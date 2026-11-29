@@ -3,6 +3,7 @@ extends RefCounted
 # The staged subtree and installed fixture root have separate lifetimes until publication.
 static func install(owner: Node, document: RefCounted, candidate: Dictionary, generation: int = -1) -> String:
 	var uuid: String = candidate.fixture_uuid
+	var affected: Array = candidate.affected_fixtures
 	var runtime = owner._dmx_controller._dmx_fixture_runtime
 	var service = owner._fixture_light_apply_service
 	var adapter = service._dense_adapter
@@ -10,7 +11,7 @@ static func install(owner: Node, document: RefCounted, candidate: Dictionary, ge
 	var root: Node3D = owner._scene_registry.get_fixture(uuid)
 	if root == null or runtime == null or adapter == null or not adapter.is_installed():
 		return "The installed fixture presentation is unavailable."
-	var current_failure := registry.mode_target_failure(uuid)
+	var current_failure := _first_target_failure(registry, affected)
 	if not current_failure.is_empty():
 		return "The current renderer targets cannot be restored by Undo. " + current_failure
 	var started := Time.get_ticks_usec()
@@ -58,11 +59,12 @@ static func install(owner: Node, document: RefCounted, candidate: Dictionary, ge
 		if staged_root != null: staged_root.free()
 		return "The edited scene was replaced before the mode could be installed."
 
-	var previous_outputs: Array = []
+	var previous_outputs: Dictionary = {}
 	var previous_output_ids: Dictionary = {}
+	for fixture_id: String in affected: previous_outputs[fixture_id] = []
 	for record: Dictionary in registry._beam_output_records_by_id.values():
-		if record.fixture_uuid == uuid:
-			previous_outputs.append(record)
+		if previous_outputs.has(record.fixture_uuid):
+			previous_outputs[record.fixture_uuid].append(record)
 			previous_output_ids[record.beam_render_target_id] = true
 	var previous_roots: Array[Node] = []
 	var previous_positions: Dictionary = {}
@@ -89,13 +91,13 @@ static func install(owner: Node, document: RefCounted, candidate: Dictionary, ge
 	var candidate_outputs: Array = []
 	var candidate_output_ids: Dictionary = {}
 	for record: Dictionary in registry._beam_output_records_by_id.values():
-		if record.fixture_uuid == uuid:
-			candidate_outputs.append(record)
-			candidate_output_ids[record.beam_render_target_id] = true
-	var error := registry.mode_target_failure(uuid)
+		if record.fixture_uuid == uuid: candidate_outputs.append(record)
+		if previous_outputs.has(record.fixture_uuid): candidate_output_ids[record.beam_render_target_id] = true
+	var error := _first_target_failure(registry, affected)
 	var adapter_changed := false
 	if error.is_empty():
-		if candidate.reuse_geometry: registry.restore_individual_lenses(uuid)
+		for fixture_id: String in affected:
+			if fixture_id != uuid or candidate.reuse_geometry: registry.restore_individual_lenses(fixture_id)
 		adapter_changed = true
 		if not await adapter.rebind_mode(owner, service, registry, previous_output_ids):
 			error = "The native renderer rejected the candidate binding layout."
@@ -113,7 +115,7 @@ static func install(owner: Node, document: RefCounted, candidate: Dictionary, ge
 			registry._lens_material_cache.merge(previous_lens_cache, true)
 			_clear_fixture_caches(owner, uuid)
 		await registry.install_manifest(previous_manifest, null, true)
-		var restored := registry.mode_target_failure(uuid).is_empty()
+		var restored := _first_target_failure(registry, affected).is_empty()
 		if adapter_changed and restored:
 			restored = await adapter.rebind_mode(owner, service, registry, candidate_output_ids)
 		if restored:
@@ -135,11 +137,12 @@ static func install(owner: Node, document: RefCounted, candidate: Dictionary, ge
 
 	adapter._native.restore_mode_physical(PackedInt32Array(candidate_output_ids.keys()))
 	service._resetting_mode_effects = true
-	registry.reset_fixture_mode_effects(uuid, previous_outputs, candidate.reuse_geometry)
+	for fixture_id: String in affected:
+		registry.reset_fixture_mode_effects(fixture_id, previous_outputs[fixture_id], fixture_id != uuid or candidate.reuse_geometry)
 	service._resetting_mode_effects = false
 	registry.install_mode_gobo_assets(candidate.payload.gobo_assets)
 	if geometry_changed:
-		for record: Dictionary in previous_outputs: _retire_lights(owner, record)
+		for record: Dictionary in previous_outputs[uuid]: _retire_lights(owner, record)
 		var fallback: Node3D = root.get_meta("peraviz_model_visual") if root.has_meta("peraviz_model_visual") else null
 		if is_instance_valid(fallback) and fallback.has_meta("peraviz_model_fallback"):
 			fallback.visible = candidate.geometry.is_empty()
@@ -160,11 +163,17 @@ static func install(owner: Node, document: RefCounted, candidate: Dictionary, ge
 		_prune_geometry_bindings(owner)
 		owner._rebuild_loaded_bounds()
 
-	runtime.refresh_after_mode_edit(candidate.payload, uuid, registry.get_summary())
+	runtime.refresh_after_mode_edit(candidate.payload, affected, registry.get_summary())
 	runtime.apply_visual_frame(owner._dmx_controller._dmx_receiver, owner, service, 0.0)
 	owner._scene_setup_resource_metrics["mode_geometry_created"] = replacement.size()
 	owner._scene_setup_resource_metrics["mode_geometry_retired"] = previous_nodes.size()
 	owner._scene_setup_resource_metrics["mode_install_ms"] = (Time.get_ticks_usec() - started) / 1000.0
+	return ""
+
+static func _first_target_failure(registry: NativeRendererTargetRegistry, fixtures: Array) -> String:
+	for uuid: String in fixtures:
+		var failure := registry.mode_target_failure(uuid)
+		if not failure.is_empty(): return failure
 	return ""
 
 static func _clear_fixture_caches(owner: Node, uuid: String) -> void:

@@ -40,7 +40,7 @@ SceneModel fixture_scene(const std::filesystem::path &root,const std::string &ex
         "<Geometry Name=\"Module\"><Beam Name=\"Cell77\" BeamType=\"Glow\"/></Geometry>";
     const std::string reference_mode = "<DMXMode Name=\"Reference\" Geometry=\"ArrayRoot\"><DMXChannels>" +
         channel("1,4", "Dimmer", 77) + "</DMXChannels></DMXMode>";
-    const std::string xml="<GDTF DataVersion=\"1.2\"><FixtureType Name=\"Synthetic\"><Geometries><Geometry Name=\"Root\">"+beams+"</Geometry><Geometry Name=\"Alternate\"><Beam Name=\"Cell99\" BeamType=\"Glow\"/></Geometry>"+cell_geometry+"</Geometries><DMXModes>"+mode("Thirty",controls)+mode("Other",channel("1","Pan",0)+channel("2","Dimmer",1)+channel("3","Dimmer",2)+channel("4","Dimmer",3))+mode("Wide",channel("1,2","Dimmer",0)+channel("3,4,5,6","Dimmer",1)+channel("7","Dimmer",2))+mode("RGBW",rgbw)+mode("Multi",channel("1,2","Dimmer",0)+second_break)+mode("Unknown",channel("1","Fog1",0))+mode("Shutter",channel("1","Shutter1",0))+mode("Gobo",channel("1","Gobo1",0))+mode("Wheel",channel("1","Color1",0))+alternate+mode("Duplicate",controls)+mode("Duplicate",controls)+reference_mode+"</DMXModes></FixtureType></GDTF>";
+    const std::string xml="<GDTF DataVersion=\"1.2\"><FixtureType Name=\"Synthetic\"><Geometries><Geometry Name=\"Root\">"+beams+"</Geometry><Geometry Name=\"Alternate\"><Beam Name=\"Cell99\" BeamType=\"Glow\"/></Geometry>"+cell_geometry+"</Geometries><DMXModes>"+mode("Thirty",controls)+mode("Other",channel("1","Pan",0)+channel("2","Dimmer",1)+channel("3","Dimmer",2)+channel("4","Dimmer",3))+mode("Wide",channel("1,2","Dimmer",0)+channel("3,4,5,6","Dimmer",1)+channel("7","Dimmer",2))+mode("RGBW",rgbw)+mode("Multi",channel("1,2","Dimmer",0)+second_break)+mode("Unknown",channel("1","Fog1",0))+mode("Shutter",channel("1","Shutter1",0))+mode("Gobo",channel("1","Gobo1",0))+mode("Wheel",channel("1","Color1",0))+alternate+mode("Duplicate",controls)+mode("Duplicate",controls)+mode("Single",channel("1","Dimmer",0)+channel("2","Pan",0))+reference_mode+"</DMXModes></FixtureType></GDTF>";
     { archive::ZipArchive zip; check(zip.open_create_or_modify(root/"policy.gdtf"),"Create GDTF"); check(zip.write_file("description.xml",xml)&&zip.close(),"Write GDTF"); }
     const auto fixture=[](const std::string &id,const std::string &mode,const std::string &patch) {return "<Fixture uuid=\""+id+"\"><GDTFSpec>policy.gdtf</GDTFSpec><GDTFMode>"+mode+"</GDTFMode><Addresses><Address>"+patch+"</Address></Addresses></Fixture>";};
     std::string instances=fixture("A","Thirty","1.500");
@@ -112,6 +112,13 @@ bool test_automatic_auto_span() {
         check(controls(co,"A")==30 && controls(co,"B")==4,"Ordinary same-universe co-patching must not prevent a free continuation");
         auto unknown=fixture_scene(root,"unknown"); const auto denied=compile_runtime_scene(unknown,-1);
         check(controls(denied,"A")==13 && status(denied,"PVZ-AUTO-SPAN-DENIED-UNKNOWN"),"Unknown occupancy was incorrectly treated as free");
+        auto conventional=fixture_scene(root);
+        auto &single=conventional.fixture_patches.front();
+        single.dmx_mode="Single"; single.mvr_address=single.addresses.front().address=512;
+        const auto conventional_clipped=compile_runtime_scene(conventional,-1,overlap);
+        check(controls(conventional_clipped,"A")==1 && conventional_clipped.clipped_fixtures.count("A") &&
+              conventional_clipped.source_programs.front().sources.front().universe_id==0,
+              "A single-emitter fixture never continues implicitly into the next universe");
         auto wide=fixture_scene(root); wide.fixture_patches[0].dmx_mode="Wide"; wide.fixture_patches[0].mvr_address=511; wide.fixture_patches[0].addresses[0].address=511;
         RuntimeRoutingOptions off; off.policy=AutoSpanPolicy::Off;
         const auto partial=compile_runtime_scene(wide,-1,off);
@@ -144,6 +151,22 @@ bool test_automatic_auto_span() {
         check(controls(independent_break,"A")==1 && independent_break.source_programs.front().sources.front().universe_id==3 && !status(independent_break,"PVZ-AUTO-SPAN-APPLIED"),"Explicit breaks must stay independent and strictly retain their complete controls");
         wide.fixture_patches[0].addresses.pop_back();
         for (const auto &mode:{"Unknown","Shutter","Gobo","Wheel"}) { wide.fixture_patches[0].dmx_mode=mode; const auto guarded=compile_runtime_scene(wide,-1,overlap); check(!status(guarded,"PVZ-AUTO-SPAN-APPLIED"),"Unsupported semantics admitted by automatic policy"); }
+        wide.fixture_patches[0].dmx_mode="Wide";
+        wide.fixture_patches[0].mvr_universe=32768; wide.fixture_patches[0].mvr_address=511;
+        wide.fixture_patches[0].addresses[0].universe=32768; wide.fixture_patches[0].addresses[0].address=511;
+        const auto last=compile_runtime_scene(wide,-1,overlap);
+        check(last.clipped_fixtures.count("A") && controls(last,"A")==1 &&
+              last.source_programs.front().sources.back().address==511,
+              "At the final Art-Net universe an inferred continuation falls back to complete in-universe controls");
+        CompiledRuntimeScene optical;
+        optical.wheel_bindings.emplace_back().source_program_id=7;
+        optical.gobo_bindings.emplace_back().source_program_id=7;
+        optical.gobo_motion_bindings.emplace_back().source_program_id=7;
+        optical.shutter_bindings.emplace_back().mode_source_program_id=7;
+        retain_strict_controls(optical,{7});
+        check(optical.wheel_bindings.empty() && optical.gobo_bindings.empty() &&
+              optical.gobo_motion_bindings.empty() && optical.shutter_bindings.empty(),
+              "Unavailable bytes prune optical consumers and their mode dependencies");
         // Potential continuation interests remain identical across policies, enabling held replay without a packet.
         PeravizVisualRuntimeCore before,after; dmx::RealtimeUniverseMailbox mailbox; RealtimeDmxCoordinator coordinator;
         before.install_compiled_scene(compile_runtime_scene(free,-1,off)); coordinator.install_subscription(before,mailbox);
@@ -164,7 +187,7 @@ bool test_fixture_mode_preparation() {
         auto scene = fixture_scene(workspace.path(), "other");
         const auto &source = scene.fixture_patches.front();
         const auto catalog = read_gdtf_mode_catalog(source.gdtf_path);
-        check(catalog.diagnostic.empty() && catalog.modes.size() == 13 &&
+        check(catalog.diagnostic.empty() && catalog.modes.size() == 14 &&
                   catalog.modes.front().name == "Thirty" && catalog.modes.front().break_footprints.at(1) == 30,
               "Catalog preserves authored order and uses actual channel offsets");
         check(catalog.modes[4].name == "Multi" && catalog.modes[4].break_footprints.at(1) == 2 &&
@@ -204,6 +227,13 @@ bool test_fixture_mode_preparation() {
         check(std::any_of(next.warnings.begin(), next.warnings.end(),
                           [](const auto &warning) { return warning.find("Prism1") != std::string::npos; }),
               "A valid unsupported attribute does not reject the supported runtime slice");
+        auto boundary = source;
+        boundary.mvr_address = boundary.addresses.front().address = 510;
+        const auto clipped = prepare_fixture_mode(scene, "A", "Extended & Wide", catalog,
+            GdtfModelDetail::Default, -1, {}, cache, &boundary);
+        check(clipped.error.empty() && clipped.compiled.clipped_fixtures.count("A") &&
+              controls(clipped.compiled,"A")==0 && clipped.patch.mvr_address==510,
+              "Mode changes allow strict overflow even when no native control fits");
         auto core = PeravizVisualRuntimeCore{};
         core.install_compiled_scene(next.compiled);
         std::array<uint8_t, 512> held{};
