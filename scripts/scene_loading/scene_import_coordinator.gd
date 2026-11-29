@@ -2,7 +2,9 @@ extends RefCounted
 
 # Owns one asynchronous application import, keeping publication and generation retirement together.
 static func load_scene(app: Node, path: String, loaded_file_type: String, remember_loaded_file: bool, render_readiness: RefCounted = null, project_context: Dictionary = {}) -> Dictionary:
-	if app._scene_loading:
+	if app.app_shell != null and app.app_shell._configured and app.app_shell.document.is_busy():
+		return {"ok": false, "error": "A fixture edit is running.", "node_count": 0}
+	if app._scene_loading or app._dmx_controller.is_rebuilding():
 		return {"ok": false, "error": "scene import already running", "node_count": 0}
 	var load_started := Time.get_ticks_usec()
 	if app._status_presenter != null:

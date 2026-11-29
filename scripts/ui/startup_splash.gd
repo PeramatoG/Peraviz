@@ -48,7 +48,7 @@ func _ready() -> void:
 	get_viewport().transparent_bg = false
 	var screen: Rect2i = DisplayServer.screen_get_usable_rect(window.current_screen)
 	if screen.size.x >= SPLASH_SIZE.x and screen.size.y >= SPLASH_SIZE.y:
-		window.position = screen.position + (screen.size - SPLASH_SIZE) / 2
+		window.position = screen.position + Vector2i(Vector2(screen.size - SPLASH_SIZE) * 0.5)
 	set_process(true)
 	var request_error: Error = ResourceLoader.load_threaded_request(VIEWER_SCENE, "PackedScene")
 	if request_error != OK:
@@ -186,7 +186,7 @@ static func _normal_window_rect(work_area: Rect2i) -> Rect2i:
 		return Rect2i(Vector2i.ZERO, MAIN_WINDOW_SIZE)
 	var available := Vector2i(maxi(1, work_area.size.x - 64), maxi(1, work_area.size.y - 96))
 	var target := MAIN_WINDOW_SIZE.min(available)
-	return Rect2i(work_area.position + (work_area.size - target) / 2, target)
+	return Rect2i(work_area.position + Vector2i(Vector2(work_area.size - target) * 0.5), target)
 
 
 static func _apply_normal_rect(window: Window, normal_rect: Rect2i) -> void:

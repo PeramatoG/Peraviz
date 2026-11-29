@@ -19,7 +19,7 @@ func run() -> void:
 	await open_scene(["--shared","--moving"],32)
 	runtime.set_performance_trace_enabled(true)
 	app._fixture_light_apply_service.set_performance_trace_enabled(true)
-	var isolation: String = app._fixture_light_apply_service._render_isolation
+	var isolation: String = app._fixture_light_apply_service.render_isolation
 	var primary := packet(); primary[0] = 255; primary[1] = 255; primary[4] = 10
 	send({0:primary},0)
 	var start: Dictionary = adapter.diagnostics()

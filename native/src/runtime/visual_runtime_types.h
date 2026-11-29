@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <set>
 #include <string>
 #include <vector>
 #include "gdtf_runtime/gobo_motion_contract.h"
@@ -354,6 +355,7 @@ struct CompiledRuntimeDiagnostic {
 };
 
 struct CompiledRuntimeScene {
+    std::set<std::string> clipped_fixtures; // Setup-only identities for live routing edits.
     bool strict_overflow_retained=false; // Intentional omission can leave a geometry-only fixture without a setup error.
     std::vector<CompiledDmxByteSource> routing_replay_sources; // Setup-derived transport interests, never evaluation or patch authority.
     int32_t contract_version = kCompiledRuntimeSceneContractVersion;

@@ -154,7 +154,7 @@ func run() -> void:
 	test.finish(self)
 
 func check_unsupported(retired_media: String) -> void:
-	for case in ["multiple_breaks","duplicate_break","nonprimary_break","gdtf_break","overwrite","ambiguous_reference","reference_offset","copatched"]:
+	for case in ["multiple_breaks","duplicate_break","nonprimary_break","gdtf_break","overwrite","ambiguous_reference","reference_offset","copatched","virtual_offsets","invalid_offset"]:
 		var path: String = generate(case)
 		var hash_before: String = FileAccess.get_sha256(path)
 		var loader := PeravizLoader.new()
@@ -163,19 +163,30 @@ func check_unsupported(retired_media: String) -> void:
 		var nodes: Array = loader.finish_load_mvr()
 		if case == "multiple_breaks": test.check(not FileAccess.file_exists(retired_media),"Next preparation retires the prior compatibility media-cache owner")
 		var compiled: Dictionary = loader.compile_visual_runtime_scene(-1)
-		if case in ["copatched","multiple_breaks","reference_offset"]:
+		if case in ["copatched","multiple_breaks","reference_offset","virtual_offsets"]:
 			test.check(compiled.fixture_count == 3 and control_diagnostics(compiled.diagnostics).is_empty(),"Intentional cross-fixture address overlap retains separate identities")
 			var ids: Dictionary = {}
 			for row: Dictionary in compiled.renderer_targets:
 				if row.semantic == "beam_profile": ids[row.target_id] = true
 			test.check(ids.size() == 6,"Co-patched fixtures never collapse their physical output identities")
+			if case == "virtual_offsets":
+				var info: Dictionary = loader.document_patch_info(UUIDS[1])
+				test.check(info.breaks.size() == 1 and info.breaks[0].footprint == 12,
+					"Missing, None and blank Offset declarations do not occupy slots or prevent physical bindings")
 		else:
 			var code: String = "PVZ-MVR-DMX-PATCH-UNSUPPORTED" if case == "duplicate_break" else "PVZ-GDTF-DMX-PATCH-UNSUPPORTED"
 			var found: bool = false
 			for issue: Dictionary in compiled.diagnostics:
 				if issue.code == code and issue.severity == "error": found = true
 			test.check(compiled.fixture_count == 2 and found,"Unsupported addressing is explicit and withholds only the affected fixture: "+case)
-			var bad: String = UUIDS[1] if case in ["multiple_breaks","duplicate_break","nonprimary_break","gdtf_break"] else UUIDS[2]
+			var bad: String = UUIDS[1] if case in ["multiple_breaks","duplicate_break","nonprimary_break","gdtf_break","invalid_offset"] else UUIDS[2]
+			if case == "invalid_offset":
+				test.check(compiled.diagnostics.any(func(issue: Dictionary) -> bool:
+					return issue.code == code and issue.message.contains('Offset="1,0"') and issue.message.contains('geometry "Pan"')),
+					"Invalid physical offsets report the actual declaration and geometry")
+				test.check(compiled.diagnostics.any(func(issue: Dictionary) -> bool:
+					return issue.code == "PVZ-AUTO-SPAN-UNSUPPORTED" and issue.subject == bad and issue.severity == "info"),
+					"Auto Span records the consequence without duplicating the source warning")
 			for row: Dictionary in compiled.renderer_manifest: test.check(row.fixture_uuid != bad,"Unsupported fixture publishes no misleading native renderer bindings")
 			for row: Dictionary in loader.build_fixture_dmx_bindings(-1).bindings: test.check(row.fixture_uuid != bad,"Compatibility metadata does not bypass the native patch rejection")
 		var fixtures: int = 0

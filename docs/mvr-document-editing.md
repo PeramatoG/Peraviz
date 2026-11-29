@@ -210,17 +210,15 @@ are valid unpatched metadata and never fall back to legacy scalar addresses.
 
 ### Inspector and validation
 
-Select one canonical fixture to edit its existing Universe/Address rows under
-**Patch**, with a footprint span when known. Technical break identities stay
-internal; multiple assignments appear as additional rows. Each field commits
-only on **Enter**, through the same validated native document/runtime command.
-Leaving a field without Enter restores its saved value; invalid or failed
-submissions also restore it and show an error. Other fields' unconfirmed drafts
-never enter the command. Add/remove assignment controls are not exposed in the
-ordinary Inspector; the native typed command capabilities remain available for
-future explicit technical workflows. Multiple selection stays read-only for
-patching, while Pan/Tilt multi-selection remains editable. Text fields retain
-their normal focus/shortcut ownership.
+Select one canonical fixture to edit its Universe/Address rows under **Patch**.
+Multi-break fixtures identify each authored break, its footprint and whether
+the current mode needs it. Enter commits the active field. Leaving it without
+Enter restores its saved value. Invalid or failed submissions restore the value
+and show a contextual error. Use **Remove** for unused assignments. When missing
+breaks prevent the current mode from binding, the Inspector collects the
+required addresses and uses the mode transaction to install them together.
+Multiple fixture selection remains read-only for patching. Text fields retain
+their normal focus and shortcut ownership.
 
 The document checks identity, structure, unique breaks, 1–512 slots and a 1–32768
 universe editing bound. The loader validates the actual native Art-Net range
@@ -255,17 +253,16 @@ geometry, lights and material identities are unchanged. Numeric plans are
 recompiled for the scene at this explicit command boundary, not on every packet;
 this is not a per-fixture compiler or a new runtime architecture.
 
-The conservative production boundary is **same installed control topology**.
-Existing required and optional break values can change; unused optional breaks
-can be explicitly inserted/removed. Missing required assignments, fully unpatched
-fixtures without an installed renderer plan, last-assignment/required-break
-removal, or an Auto Span change that adds/removes supported controls reject the
-operation with a clear reason. The native document itself preserves and tests
-valid unpatched/partially patched states and source-preserving insert/remove;
-the UI does not claim to create/retire renderer domains in this PR. Completing an
-unbound fixture requires correcting the source and reopening it. This restriction
-protects unrelated live/temporal state rather than silently performing a full
-renderer rebuild.
+Edits that change only byte routes use the existing routing-only transaction.
+Any start address from 1 to 512 is valid in a valid Art-Net universe. Without an
+eligible Auto Span continuation, only complete controls within the authored
+universe are evaluated. Peraviz omits split multi-byte controls and dependent
+groups without inventing bytes. The Inspector warns before applying an address
+or mode that would cross slot 512. Patch keeps the warning visible for breaks
+using the installed clipping fallback. A patch or mode edit that clips or restores
+controls updates the presentation bindings atomically while retaining physical
+geometry. Required-break removal remains rejected if it would invalidate the
+authored patch.
 
 Auto Span `off`, `auto_safe` and `auto_overlap` remain runtime policies in
 `dmx_settings.json`. The Inspector and exported MVR always show/store authored
@@ -294,19 +291,81 @@ the existing 10k-scene harness. Forced native async presentation is checked
 separately. The 32-fixture workflow also passes graphical Compatibility/llvmpipe.
 Windows and graphical Forward+ validation remain pending; no owner's-show timing is claimed.
 
-## Exact next-phase handoff
+## GDTF mode editing
 
-1. **GDTF Mode:** extend typed commands to the per-instance canonical GDTFSpec /
-   GDTFMode reference and retain the source document as owner. Reuse the patch
-   stage/validate/commit boundary, but add explicit native renderer-domain
-   addition/retirement and per-target resource reuse before permitting topology
-   changes. Validate all required numbered breaks against the proposed mode;
-   preserve existing patch/inversion/history, held input and Auto Span policy.
-   Never replace GDTF definitions or silently create missing patch assignments.
-2. **Transform:** add a Matrix command with verified MVR units/bases and raw
-   before/after source text. Recompose the affected native subtree and publish
-   presentation transforms; a Godot-only setter is not an MVR document edit.
+For a single canonical fixture, the Inspector reads exact GDTF mode names and
+footprints from the resolved GDTF archive. Applying a choice stages the native
+mode command and compiles the proposed mode with the fixture's existing
+addresses, Pan/Tilt inversions and Auto Span policy. Overlaps are reported under
+the existing routing policy. Enter the missing assignments in the mode draft.
+Native staging validates the ordered prospective patch and mode together. The
+existing history stores both source changes within a single command and restores
+both in one Undo or Redo. An unused assignment remains authored until removed
+with the Patch Inspector. Missing required breaks on an unbound current mode
+can also be entered through the Patch Inspector.
 
-Neither mode selection nor transform gizmos are implemented here. The native
-source ranges, typed history, canonical writer and explicit runtime transaction
-are the boundaries to extend; no second project patch model is needed.
+The same transaction serves Apply, Undo and Redo. It validates geometry
+identities and a prospective native plan before synchronizing the presentation
+worker. For a compatible root the existing fixture and physical geometry remain
+in place. An alternative root stages a generated subtree through the existing
+mesh and texture cache. Successful installation updates renderer associations,
+fixture inspection and subscriptions before replaying held DMX against the new
+programs. Compatible same-root shutter and gobo motion functions retain phase
+when their physical authority, resolved routes and function mappings match.
+Other functions are reevaluated from the received input. The document retains
+exact original XML spelling and presence in its shared history. Its canonical
+archive backs both PVZ Save and MVR Export.
+
+Modes with no installable native controls, unresolved geometry or incomplete
+drafts remain unavailable. When the old mode is absent or its name is unavailable
+and the importer left the fixture unbound, Undo restores the exact prior mode
+text or absence, patch entries, and unbound presentation. A deterministic
+legacy alias can be restored through the existing importer when it forms a
+complete prior plan. Ambiguous MVR declarations and previously bound partial
+plans whose exact presentation cannot be restored keep actionable diagnostics.
+Peraviz reports unsupported attributes separately from source validation.
+
+The command token, document revision and scene generation guard publication.
+If renderer rollback fails, Peraviz attempts a controlled native presentation
+rebuild from the retained canonical state. If the rebuild fails, playback stops,
+the document remains available for saving or export, and a persistent message
+explains how to reopen the scene.
+
+A future Transform command can reuse the document history and canonical UUID,
+then publish Matrix-derived transforms on the existing fixture root.
+
+### Mode edit timing
+
+A Linux Debug build with Godot 4.7.1 and Compatibility headless ran six
+Apply/Undo cycles per transition on synthetic two-emitter fixtures with
+shared model resources. Values are medians measured in milliseconds.
+
+| Scene fixtures | Transition | Native preparation | Installation and replay |
+| ---: | --- | ---: | ---: |
+| 96 | Same root | 25.3 | 48.9 |
+| 96 | Alternate root | 33.4 | 59.1 |
+| 512 | Same root | 158.0 | 336.0 |
+| 512 | Alternate root | 189.2 | 347.6 |
+
+Same-root edits created and retired zero generated geometry records. The
+alternate root created two records and retired seven. Both transitions reused
+two imported meshes and two source materials. Fixture root and unaffected model
+identities remained stable. The explicit command recompiles native semantics
+and rebuilds renderer associations, so setup cost grows with scene size.
+
+The consolidation repeated the same six-cycle Debug protocol and included a
+mode that also inserts an explicit second break. Times are median milliseconds.
+
+| Scene fixtures | Transition | Native preparation | Installation and replay |
+| ---: | --- | ---: | ---: |
+| 96 | Same root | 22.0 | 45.7 |
+| 96 | Alternate root | 26.6 | 54.6 |
+| 96 | Same root and new break | 26.8 | 51.6 |
+| 512 | Same root | 158.0 | 302.0 |
+| 512 | Alternate root | 193.0 | 362.0 |
+| 512 | Same root and new break | 184.5 | 353.6 |
+
+The combined edit created and retired zero generated geometry records.
+The alternate root created two and retired seven. Each case reused two mesh
+resources and two source materials. These synthetic Linux timings include
+fixture setup work on the user’s Apply path.

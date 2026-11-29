@@ -18,10 +18,14 @@ const char *auto_span_policy_id(AutoSpanPolicy policy) {
 }
 // Reuses immutable selected-mode parser data across occupancy, compilation and policy-only reinstalls.
 const CompiledGdtfFixtureType &cached_fixture_type(const SceneModel::FixturePatch &patch,FixtureTypeCache &cache) {
-    const auto key=patch.gdtf_path+"\n"+dmx::lower_ascii(dmx::trim_ascii(patch.dmx_mode));
-    auto found=cache.find(key);
-    if (found==cache.end()) found=cache.emplace(key,compile_gdtf_fixture_type(patch.gdtf_path,patch.dmx_mode)).first;
-    return found->second;
+    const auto key = patch.gdtf_path + '\n' + patch.dmx_mode;
+    auto found = cache.find(key);
+    if (found != cache.end()) return found->second;
+    const auto alias = patch.gdtf_path + '\0' + dmx::lower_ascii(dmx::trim_ascii(patch.dmx_mode));
+    found = cache.find(alias);
+    if (found != cache.end()) return found->second;
+    auto type = compile_gdtf_fixture_type(patch.gdtf_path, patch.dmx_mode);
+    return cache.emplace(type.legacy_mode_alias ? alias : key, std::move(type)).first->second;
 }
 namespace {
 struct Slot {
@@ -45,8 +49,8 @@ std::string describe(const Candidate &candidate,const std::vector<std::pair<Slot
 }
 }
 // Resolves all authored occupancy and all candidate proposals before making order-independent admission decisions.
-AutoSpanPlan plan_auto_span(const SceneModel &scene,int universe_offset,const RuntimeRoutingOptions &options,
-                           FixtureTypeCache &cache,AutoSpanEligibility eligible) {
+AutoSpanPlan plan_auto_span(const std::vector<SceneModel::FixturePatch> &patches,int universe_offset,const RuntimeRoutingOptions &options,
+                           FixtureTypeCache &cache,const AutoSpanEligibility &eligible) {
     AutoSpanPlan out;
     std::map<Slot,std::set<std::string>> authored,proposed;
     std::vector<Candidate> candidates;
@@ -59,7 +63,7 @@ AutoSpanPlan plan_auto_span(const SceneModel &scene,int universe_offset,const Ru
         if (out.diagnostics.size()<256) out.diagnostics.push_back({code,warning?"warning":"info",message,subject});
         else ++omitted_details;
     };
-    for (const auto &patch:scene.fixture_patches) {
+    for (const auto &patch:patches) {
         auto &decision=out.fixtures[patch.fixture_uuid];
         if (patch.gdtf_path.empty() || patch.dmx_mode.empty() || !patch.dmx_import_error.empty()) {
             globally_unknown=true; continue;
@@ -83,22 +87,22 @@ AutoSpanPlan plan_auto_span(const SceneModel &scene,int universe_offset,const Ru
             } else for (const auto &entry:patch.addresses) {
                 if (entry.universe>0) unknown_universes.insert(entry.universe); else globally_unknown=true;
             }
-            if (!type.dmx_patch_supported) diagnostic("PVZ-AUTO-SPAN-UNSUPPORTED","Auto Span unsupported: unresolved source semantics; existing compilation guards retained.",patch.fixture_uuid,true);
+            if (!type.dmx_patch_supported)
+                diagnostic("PVZ-AUTO-SPAN-UNSUPPORTED","Auto Span was skipped because native DMX routing could not be compiled.",patch.fixture_uuid,false);
             continue;
         }
         const bool forced=options.auto_span_fixture_uuids.count(patch.fixture_uuid)>0;
-        const bool supported=eligible(type) && footprints.size()==1;
+        const bool supported=eligible(patch,type,forced) && footprints.size()==1;
         if (forced && !supported) decision.error="Auto Span requires one effective GDTF break with supported direct Color/Dimmer/Pan/Tilt/Zoom controls; disable Auto Span for this fixture override.";
         if (!overflow) {
             diagnostic("PVZ-DMX-STANDARD","Standard authored MVR routing (co-patching is permitted).",patch.fixture_uuid,false);
             continue;
         }
+        decision.strict_partial=true;
         if (!supported) {
-            decision.strict_partial=eligible(type);
             diagnostic("PVZ-AUTO-SPAN-UNSUPPORTED","Auto Span unsupported for this selected mode; authored breaks remain strict and independently complete supported controls are retained where safe.",patch.fixture_uuid,true);
             continue;
         }
-        decision.strict_partial=true;
         const auto entry=source_patch(patch,footprints.begin()->first);
         Candidate candidate{&patch,{}};
         // Preserve potential bytes in the existing native mailbox across policy-only subscription replacement.
@@ -111,7 +115,13 @@ AutoSpanPlan plan_auto_span(const SceneModel &scene,int universe_offset,const Ru
         // Off must retain complete primary controls even at the last Art-Net universe.
         if (options.policy!=AutoSpanPolicy::Off || forced) {
             decision.error=validate_resolved_addresses(patch,type,universe_offset,true);
-            if (!decision.error.empty()) continue;
+            if (!decision.error.empty()) {
+                if (!forced && validate_resolved_addresses(patch,type,universe_offset,false,true).empty()) {
+                    diagnostic("PVZ-DMX-STRICT-OVERFLOW","Auto Span cannot continue beyond the last Art-Net universe; unavailable controls are omitted.",patch.fixture_uuid,true);
+                    decision.error.clear();
+                }
+                continue;
+            }
         }
         if (options.policy!=AutoSpanPolicy::Off || forced)
             for (const auto &slot:candidate.continuation) proposed[slot].insert(patch.fixture_uuid);
@@ -165,6 +175,13 @@ void retain_strict_controls(runtime::CompiledRuntimeScene &scene,const std::unor
     });
     erase(scene.color_targets,[&](const auto &target) {
         return std::any_of(target.inputs.begin(),target.inputs.end(),[&](const auto &input){return invalid.count(input.source_program_id)>0;});
+    });
+    const auto unavailable_binding=[&](const auto &binding){return invalid.count(binding.source_program_id)>0;};
+    erase(scene.wheel_bindings,unavailable_binding);
+    erase(scene.gobo_bindings,unavailable_binding);
+    erase(scene.gobo_motion_bindings,unavailable_binding);
+    erase(scene.shutter_bindings,[&](const auto &binding) {
+        return unavailable_binding(binding) || invalid.count(binding.mode_source_program_id)>0;
     });
     erase(scene.source_programs,[&](const auto &source){return invalid.count(source.program_id)>0;});
 }

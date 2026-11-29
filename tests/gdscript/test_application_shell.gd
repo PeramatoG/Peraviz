@@ -7,6 +7,7 @@ func _initialize() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
+	var project_hash := FileAccess.get_sha256("res://project.godot")
 	root.mode = Window.MODE_WINDOWED
 	root.size = Vector2i(1366, 768)
 	var preferences_path := UserPreferences.SETTINGS_FILE_PATH
@@ -65,7 +66,17 @@ func _run() -> void:
 	var presenter: StatusPresenter = app._status_presenter
 	var toast := presenter._toast_label
 	var long_warning := "Long patch warning. ".repeat(100)
-	presenter.show_toast(long_warning)
+	presenter.show_toast("Saved")
+	test.check(is_equal_approx(presenter._toast_timer.wait_time, 2.6), "Information uses the short duration")
+	presenter.notify("Rejected edit", StatusPresenter.Severity.ERROR)
+	presenter.notify("Lower-priority success", StatusPresenter.Severity.INFO)
+	test.check(toast.text == "Rejected edit" and is_equal_approx(presenter._toast_timer.wait_time, 7.8)
+		and toast.modulate == preload("res://scripts/ui/ui_palette.gd").ERROR, "Errors remain visible for the full duration")
+	presenter._toast_timer.timeout.emit()
+	presenter.notify(long_warning, StatusPresenter.Severity.WARNING)
+	test.check(is_equal_approx(presenter._toast_timer.wait_time, 5.2), "Warnings use the intermediate duration")
+	test.check(not project_hash.is_empty() and FileAccess.get_sha256("res://project.godot") == project_hash,
+		"Runtime layout and preference changes preserve project.godot bytes")
 	presenter._toast_timer.stop()
 	test.check(toast.modulate == preload("res://scripts/ui/ui_palette.gd").AMBER and toast.tooltip_text == long_warning, "Warnings stay amber and overflow retains the full message")
 	for resolution in [Vector2i(1366, 768), Vector2i(1920, 1080), Vector2i(2560, 1440)]:
@@ -94,6 +105,31 @@ func _run() -> void:
 	shell._fps.show()
 	presenter._toast_timer.timeout.emit()
 	test.check(not toast.visible, "The notification hides on timeout")
+	await process_frame
+	await process_frame
+	var footer_height := shell._status_bar.size.y
+	var viewport_height := shell._area.size.y
+	var mode_warnings: Array = []
+	mode_warnings.resize(150)
+	mode_warnings.fill("ChannelSet WheelSlotIndex must identify an existing one-based slot in the linked wheel.")
+	for index in range(20): mode_warnings.append("Compatibility issue %d" % index)
+	presenter.notify_warnings(mode_warnings)
+	await process_frame
+	await process_frame
+	test.check(toast.get_line_count() == 1 and toast.text.begins_with("170 warnings") and toast.tooltip_text.contains("×150")
+		and toast.tooltip_text.get_slice_count("\n") == 9, "Repeated mode warnings use one footer line and a bounded grouped tooltip")
+	test.check(is_equal_approx(shell._status_bar.size.y, footer_height) and is_equal_approx(shell._area.size.y, viewport_height),
+		"Many warnings leave both footer and viewport heights unchanged")
+	test.check(presenter._warning_dialog == null, "Warnings do not open a dialog automatically")
+	var inspect := InputEventMouseButton.new()
+	inspect.button_index = MOUSE_BUTTON_LEFT
+	inspect.pressed = true
+	toast.gui_input.emit(inspect)
+	test.check(presenter._warning_dialog.visible and presenter._warning_report.text.contains("Compatibility issue 19"),
+		"Opening warning details provides the complete grouped report")
+	presenter._warning_dialog.hide()
+	presenter.notify("One error\nMore details", StatusPresenter.Severity.ERROR)
+	test.check(toast.text == "One error" and toast.tooltip_text == "One error\nMore details", "Multiline errors stay on one footer line")
 	root.content_scale_factor = 1.0
 	root.size = Vector2i(1366, 768)
 	await process_frame
@@ -131,7 +167,10 @@ func _run() -> void:
 	test.check(shell.explorer._items["fixture-uuid"].get_parent() == shell.explorer._items["group-uuid"], "Explorer preserves imported hierarchy")
 	shell.selection.select(PackedStringArray(["fixture-uuid"]))
 	test.check(shell.explorer._items["fixture-uuid"].is_selected(0), "Application selection synchronizes explorer")
-	test.check(shell.inspector._details.text.contains("DMX Mode") and shell.inspector._details.text.contains("Unavailable in this preview"), "Inspector supports missing/unbound fixtures and never invents inversion")
+	test.check(shell.inspector._mode_field.visible and shell.inspector._mode_field._choice.disabled
+		and not shell.inspector._mode_field._hint.text.is_empty()
+		and shell.inspector._details.text.contains("Unavailable in this preview"),
+		"Inspector diagnoses unavailable modes and never invents inversion")
 	test.check(not shell.inspector._details.text.contains("UUID:") and not shell.explorer._items["fixture-uuid"].get_tooltip_text(0).contains("fixture-uuid"), "Normal identification hides internal UUIDs")
 	shell.inspector.show_object_uuids = true
 	shell.inspector.refresh([])
@@ -144,7 +183,7 @@ func _run() -> void:
 	shell.explorer.tree.deselect_all()
 	shell.explorer._items["group-uuid"].select(0)
 	shell.explorer._picked(shell.explorer._items["group-uuid"], 0, true)
-	test.check(shell.selection.ids == PackedStringArray(["group-uuid"]) and not shell.inspector._details.text.contains("DMX Mode"), "Explorer selects different object types with applicable inspector properties")
+	test.check(shell.selection.ids == PackedStringArray(["group-uuid"]) and not shell.inspector._mode_field.visible, "Explorer selects different object types with applicable inspector properties")
 	shell.selection.select(PackedStringArray(["fixture-uuid", "group-uuid"]))
 	test.check(shell.inspector._details.text.contains("2 objects selected"), "Multiple selection has a read-only inspector state")
 	shell.selection.clear()

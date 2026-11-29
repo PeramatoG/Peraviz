@@ -11,6 +11,7 @@ const RenderDiagnosticPolicyScript = preload("res://scripts/runtime/render_diagn
 const AutoSpanPolicy = preload("res://scripts/project/dmx_auto_span_policy.gd")
 var _auto_span_policy: String = AutoSpanPolicy.DEFAULT
 var _auto_span_panel: Control
+var _rebuild_active := false
 var _policy_changing: bool = false
 var _policy_pending: bool = false
 
@@ -83,6 +84,9 @@ func get_auto_span_policy() -> String:
 
 # Policy changes use the existing exclusive rebuild/renderer install boundary, never packet filtering.
 func set_auto_span_policy(value: String, rebuild: bool = true) -> void:
+	if _document_busy():
+		if _auto_span_panel != null: _auto_span_panel.set_policy(_auto_span_policy)
+		return
 	var policy: String = AutoSpanPolicy.normalize(value)
 	var changed: bool = policy != _auto_span_policy
 	_auto_span_policy = policy
@@ -102,6 +106,7 @@ func set_auto_span_policy(value: String, rebuild: bool = true) -> void:
 			_dmx_fixture_runtime._receiver_subscription_generation = _dmx_fixture_runtime._runtime_generation
 			_dmx_fixture_runtime.apply_visual_frame(_dmx_receiver, _owner, _owner._fixture_light_apply_service, 0.0)
 	_policy_changing = false
+	_owner._refresh_fixture_inspection_panel()
 
 func get_render_diagnostic_mode() -> String:
 	return _render_diagnostic_mode
@@ -223,14 +228,23 @@ func start_dmx() -> bool:
 func stop_dmx() -> void:
 	_set_dmx_enabled(false)
 
-func refresh_fixture_bindings(rebuild_reason: String = "explicit_fixture_binding_refresh", budget: SceneLoadBudget = null) -> Dictionary:
+func _document_busy() -> bool:
+	return _owner.app_shell != null and _owner.app_shell._configured and _owner.app_shell.document.is_busy()
+
+func is_rebuilding() -> bool:
+	return _rebuild_active or _policy_changing
+
+func refresh_fixture_bindings(rebuild_reason: String = "explicit_fixture_binding_refresh", budget: SceneLoadBudget = null, recover_edit: bool = false) -> Dictionary:
+	if _rebuild_active or (_document_busy() and not recover_edit): return {}
 	if _dmx_fixture_runtime == null or _dmx_universe_offset_input == null:
 		return {}
+	_rebuild_active = true
 	var summary: Dictionary = await _dmx_fixture_runtime.rebuild(int(_dmx_universe_offset_input.value), rebuild_reason, budget)
 	_fixture_binding_summary = summary
 	await _prewarm_bound_fixture_lighting(budget)
 	_refresh_dmx_unbound_details()
 	_refresh_dmx_quick_panel(false, false, PackedInt32Array(), -1)
+	_rebuild_active = false
 	return summary
 
 func _prewarm_bound_fixture_lighting(budget: SceneLoadBudget = null) -> void:
@@ -263,7 +277,11 @@ func exit_tree() -> void:
 		_dmx_receiver.stop()
 
 func _on_dmx_universe_offset_changed(_value: float) -> void:
+	if _document_busy():
+		_dmx_universe_offset_input.set_value_no_signal(_dmx_fixture_runtime._runtime_universe_offset)
+		return
 	await refresh_fixture_bindings("universe_offset_changed")
+	_owner._refresh_fixture_inspection_panel()
 
 func _on_dmx_unbound_details_toggled(_button_pressed: bool) -> void:
 	_refresh_dmx_unbound_details()

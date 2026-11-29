@@ -358,6 +358,7 @@ horizontal_alignment = 1
 vertical_alignment = 1
 text_overrun_behavior = 3
 clip_text = true
+max_lines_visible = 1
 
 [node name="Diagnostics" type="MarginContainer" parent="UIRoot/RootVBox/StatusBar/StatusRow"]
 layout_mode = 2

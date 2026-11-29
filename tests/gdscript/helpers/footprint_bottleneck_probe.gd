@@ -8,7 +8,7 @@ static func run(probe: RefCounted, tree: SceneTree, test: RefCounted, viewport: 
 		var counters: Array = [0, 0]
 		var stats: Dictionary = await probe._capture(tree, viewport, directory.path_join("startup-isolation.png"), _pulse.bind(loader, service, counters))
 		stats["mode"] = service._render_diagnostic_mode
-		stats["consumer_isolation"] = service._render_isolation
+		stats["consumer_isolation"] = service.render_isolation
 		stats["adapter"] = RenderingServer.get_video_adapter_name()
 		stats["presentation"] = service._dense_adapter.diagnostics()
 		stats["scope"] = "Generated resolved-input presentation probe, not raw DMX evaluation. Software device times are not hardware GPU evidence."

@@ -45,8 +45,8 @@ inline ShutterAttribute shutter_attribute(const std::string &name) {
     }
     return out;
 }
-// Explicit English source labels establish polarity; generic Shutter is never a linear dimmer.
-inline ShutterWave shutter_label(std::string label) {
+// Matches explicit polarity labels and, for parent functions, their optional numeric suffix.
+inline ShutterWave shutter_label(const std::string &label, bool function_label = false) {
     std::string normalized;
     for (unsigned char c:label) {
         if (c>='A' && c<='Z') c+=32;
@@ -55,6 +55,12 @@ inline ShutterWave shutter_label(std::string label) {
         } else normalized+=char(c);
     }
     if (!normalized.empty() && normalized.back()==' ') normalized.pop_back();
+    if (function_label) {
+        const auto separator = normalized.rfind(' ');
+        if (separator != std::string::npos && separator + 1 < normalized.size() &&
+            std::all_of(normalized.begin() + separator + 1, normalized.end(), [](char c) { return c >= '0' && c <= '9'; }))
+            normalized.erase(separator);
+    }
     if (normalized=="open" || normalized=="shutter open" || normalized=="open shutter" || normalized=="shutter fully open") return ShutterWave::Open;
     if (normalized=="closed" || normalized=="close" || normalized=="shutter closed" || normalized=="shutter close" || normalized=="closed shutter" || normalized=="close shutter" || normalized=="shutter fully closed") return ShutterWave::Closed;
     return ShutterWave::Unsupported;

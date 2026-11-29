@@ -127,3 +127,32 @@ The preset now embeds Peraviz's golden Windows ICO. The project starts with `sta
 ### Windows visual validation
 
 On an actual Windows machine, run `Peraviz.exe` from the portable distribution and verify the initial card is small, centered, rounded and frameless, with `Peraviz <VERSION>` above the 180 px original artwork and `Loading Peraviz...` below. Check that the splash closes when the Viewer is available, the Viewer fills a normal maximized decorated window with the original control layout, focus and resizing work, and the taskbar icon stays correct. Repeat with a saved `.pvz` startup preference and at high-DPI scaling. A headless CI test cannot establish these visual properties.
+
+
+## Intermittent headless export exit
+
+The two attempts of [Windows package #39](https://github.com/PeramatoG/Peraviz/actions/runs/46152480909)
+both tested commit `804f685` with Windows Server 2022, runner 2.338.2, and Godot
+4.7.1 `a13da4feb`. Both jobs used runner image `20261123.376.1` and restored the
+same vcpkg cache key and byte count. The failed attempt completed Release extension compilation,
+asset import and Godot `savepack`. The export command then exited with an access
+violation (`0xC0000005`) after the last EditorSettings save and before the
+packaged startup test. The retry of the identical revision exited successfully,
+started the exported application headlessly, and generated both packages.
+
+The logs provide no faulting module or stack trace. Native module registration
+and termination, worker retirement, and archive/cache leases were reviewed.
+Workers are reclaimed at explicit presentation boundaries and wrapper teardown,
+and archive leases retain their resources through their owning references.
+Neither job enters an MVR edit transaction during export. The available evidence
+does not identify a defect in those paths or establish an engine or runner cause.
+The existing workflow continues to reject nonzero exits and retain diagnostic
+artifacts. Collect a faulting-module record or crash dump if this exit recurs.
+
+
+The consolidation runtime at `9c04f61` subsequently passed native Release
+compilation, Godot import and export, packaged headless startup, and installer
+and portable ZIP generation on the same runner image. The failure remains
+unattributed. Interactive Windows Forward+ coverage is a separate manual check.
+
+[Consolidation Windows job](https://github.com/PeramatoG/Peraviz/actions/runs/46192970917)

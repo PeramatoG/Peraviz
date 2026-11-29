@@ -93,6 +93,10 @@ and disable this submenu for that run. Existing V-Sync is unchanged. Visual Sett
 Environment, Fake Smoke, Geometry and explicit advanced diagnostics/DMX policy;
 serialized settings and Reset still use their existing project ownership.
 
+DMX mode and patch warnings use one line in the status bar. When an edit
+produces several warnings, choose **View details** to open the grouped report.
+Repeated messages show an occurrence count.
+
 ## Selection and viewport contract
 
 `SceneSelection` is the sole application selection state. Its `ids` contain
@@ -194,7 +198,7 @@ The Inspector exposes **Invert Pan** and **Invert Tilt** for validated canonical
 source fixtures. A single OFF/ON toggle per property applies to the whole
 selection; mixed values show an explicit **Mixed → ON** action. Missing/duplicated identities, malformed inversion
 metadata and unsafe document structures disable editing with a reason. Other
-Inspector fields, Move/Rotate, GDTF Mode and Transform remain read-only.
+Inspector identity and Transform information remain read-only.
 
 `AppShell.selection.ids` supplies the existing UUID selection. The scene-owned
 native document retains original XML ranges and archive resources; Godot only
@@ -252,14 +256,44 @@ See validation evidence for the commands actually executed.
 ## Authored MVR Patch editor
 
 For one canonical fixture, **Patch** displays the footprint and 1-based
-Universe/Address fields, with extra rows only for existing additional assignments.
-Technical break identifiers and add/remove controls are hidden. Enter submits
-the edited field after validation; leaving it without Enter restores the saved
-value. Invalid or failed submissions also restore the saved value. Multiple selection reports shared/mixed
-patches as read-only while Pan/Tilt multi-selection remains editable.
+Universe/Address fields. Multi-break rows identify the corresponding zero-based
+MVR break and show whether the assignment is required or unused. Enter submits
+the edited field. Leaving the field without Enter restores the saved value.
+Invalid or failed submissions also restore the saved value and display the
+reason. Multiple selection shows the shared or mixed patch for inspection.
 
-These rows show the document, independent of Auto Span and legacy runtime table
-projections. Warnings distinguish intentional overlaps and inferred continuations
-from invalid/unsupported patches. The native transaction preserves installed
-control topology; unbound/incomplete fixtures and topology-changing proposals
-are unavailable/rejected with a reason. See [the editing contract](mvr-document-editing.md#canonical-patch-editing-editor-pr2).
+The rows show authored addresses. Auto Span diagnostics describe effective
+runtime continuations separately. Use **Remove** on an unused assignment.
+When the current mode is unbound because it needs additional breaks, the
+Inspector can collect and apply the missing addresses together. See
+[the editing contract](mvr-document-editing.md#canonical-patch-editing-editor-pr2).
+
+## GDTF DMX Mode
+
+Select one canonical fixture and choose a mode from **DMX Mode**. The selector
+shows exact names in source order. Item tooltips include the authored description
+and routed DMX footprint when available. The preview shows required MVR breaks.
+**Apply** validates the proposed mode and any explicitly entered breaks, then
+updates the live fixture. **Cancel** restores the current selection. Choosing another
+fixture abandons an unconfirmed choice.
+
+A failed Apply retains the authored mode and displays the blocker beside the draft. A successful
+Apply refreshes Patch and the document's dirty, Undo and Redo states. Multiple
+selection stays read-only. A fixture with an absent or unavailable authored mode
+can choose a usable mode when its previous presentation can be restored.
+
+### Multi-break editing and feedback
+
+The Patch Inspector keeps the compact Universe and Address controls for a
+standard single-break fixture. Multi-break rows show the actual zero-based MVR
+break number, footprint, and whether the current mode requires the assignment.
+Use **Remove** on an unused assignment. A mode that requires more breaks adds
+inline Universe and Address inputs under the mode selector. Fill each required
+row and select **Apply** to publish both fields as one edit. **Cancel** discards
+the draft. Existing assignments that the new mode leaves unused remain authored.
+
+The footer displays information for 2.6 seconds, warnings for 5.2 seconds, and
+errors for 7.8 seconds. A lower-priority notice cannot replace a visible
+higher-priority notice. Hover over a notice for its full diagnostic. Patch and
+mode validation messages also stay in the Inspector until the draft changes.
+A critical renderer recovery failure remains visible until a scene is reopened.

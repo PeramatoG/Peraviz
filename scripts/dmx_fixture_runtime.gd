@@ -110,6 +110,7 @@ var _live_gobo_diagnostics_by_fixture: Dictionary = {}
 var _fixture_apply_plans: Dictionary = {}
 var _fixture_output_buffers: Dictionary = {}
 var _native_setup_summary: Dictionary = {}
+var clipped_fixtures := PackedStringArray()
 var _native_live_diagnostics: Dictionary = {}
 var _native_live_diagnostics_logged: bool = false
 var _fixture_time_tick_flags: Dictionary = {}
@@ -140,6 +141,7 @@ func rebuild(universe_offset: int, rebuild_reason: String = "explicit", budget: 
 	_runtime_generation += 1
 	_receiver_subscription_generation = -1
 	_last_rebuild_reason = rebuild_reason
+	clipped_fixtures.clear()
 	_runtime_universe_offset = universe_offset
 	_bindings.clear()
 	_unbound.clear()
@@ -224,6 +226,46 @@ func rebuild(universe_offset: int, rebuild_reason: String = "explicit", budget: 
 		_fixture_row_provider.set_dmx_state(_bindings, _unbound)
 
 	return _build_summary(universe_offset)
+
+# Refresh setup projections and subscribe the running receiver once to the installed native plan.
+func refresh_after_mode_edit(payload: Dictionary, affected: Array, target_summary: Dictionary) -> void:
+	_runtime_generation += 1
+	_receiver_subscription_generation = -1
+	_last_rebuild_reason = "fixture routing edit"
+	_register_compiled_runtime_setup_metadata(payload, _native_setup_summary.get("compile_diagnostics", []))
+	clipped_fixtures = payload.clipped_fixtures
+	_native_setup_summary["target_registry"] = target_summary
+	for uuid: String in affected:
+		if _native_fixture_ids_by_uuid.has(uuid):
+			_native_fixture_uuids_by_id.erase(_native_fixture_ids_by_uuid[uuid])
+			_native_fixture_ids_by_uuid.erase(uuid)
+		_bound_fixture_ids.erase(uuid)
+		_fixture_nodes.erase(uuid)
+	_register_native_renderer_manifest(payload.renderer_manifest)
+	_native_bindings_count = int(payload.property_count)
+	_sectioned_visual_frame_applier.install_schema(_native_visual_runtime.get_visual_frame_schema())
+	var result: Dictionary = _native_scene_loader.build_fixture_dmx_bindings(_runtime_universe_offset)
+	_bindings = result.get("bindings", [])
+	_unbound = result.get("unbound", [])
+	_fixture_patch_lookup = _build_fixture_patch_lookup()
+	for uuid: String in affected:
+		_fixture_capability_state_cache.erase(uuid)
+		_native_channel_values.erase(uuid)
+		_native_render_ready_values.erase(uuid)
+		_static_gobo_controls_by_fixture.erase(uuid)
+		_live_visual_gobo_controls_by_fixture.erase(uuid)
+		_live_gobo_diagnostics_by_fixture.erase(uuid)
+		_fixture_apply_plans.erase(uuid)
+		_fixture_output_buffers.erase(uuid)
+		_fixture_time_tick_flags.erase(uuid)
+	for binding: Dictionary in _bindings:
+		var uuid: String = binding.fixture_uuid
+		if not affected.has(uuid): continue
+		_fixture_apply_plans[uuid] = _build_fixture_apply_plan(binding)
+		_fixture_output_buffers[uuid] = _build_fixture_output_buffer(binding)
+		_static_gobo_controls_by_fixture[uuid] = _build_static_gobo_controls(binding)
+		_live_visual_gobo_controls_by_fixture[uuid] = _build_cached_live_gobo_controls(_static_gobo_controls_by_fixture[uuid])
+	if _fixture_row_provider != null: _fixture_row_provider.set_dmx_state(_bindings, _unbound)
 
 func _initialize_native_visual_runtime() -> void:
 	_native_visual_runtime_available = ClassDB.class_exists("PeravizVisualRuntime")
@@ -496,6 +538,7 @@ func _register_native_visual_runtime_bindings(budget: SceneLoadBudget = null) ->
 		budget.phase = "native_runtime_install"
 	if _native_visual_runtime.has_method("install_compiled_scene"):
 		_native_visual_runtime.install_compiled_scene(compiled_scene)
+		clipped_fixtures = compiled_scene.get("clipped_fixtures", PackedStringArray())
 	if _sectioned_visual_frame_applier != null and _native_visual_runtime.has_method("get_visual_frame_schema"):
 		_sectioned_visual_frame_applier.install_schema(_native_visual_runtime.get_visual_frame_schema())
 	if budget != null and not await budget.checkpoint(true): return
@@ -558,9 +601,9 @@ func _report_native_setup_summary() -> void:
 	# Native setup diagnostics validate all supported control domains per fixture.
 	# Zero DPT is valid for additive-only and other supported selected modes.
 
-func _register_compiled_runtime_setup_metadata(compiled_scene: Dictionary) -> void:
+func _register_compiled_runtime_setup_metadata(compiled_scene: Dictionary, previous_diagnostics: Array = []) -> void:
 	_native_setup_summary = compiled_scene.get("setup_summary", {}).duplicate(true)
-	preload("res://scripts/runtime/import_diagnostics.gd").attach(_native_setup_summary,compiled_scene.get("diagnostics",[]))
+	preload("res://scripts/runtime/import_diagnostics.gd").attach(_native_setup_summary, compiled_scene.get("diagnostics", []), previous_diagnostics)
 
 func _register_native_renderer_manifest(renderer_manifest: Array) -> void:
 	for item in renderer_manifest:

@@ -24,7 +24,7 @@ Optional Fake Smoke is a Peraviz shaft-presentation effect; it does not add GDTF
 | Subtractive color | Partial | Native ColorSub_C/M/Y and linked filter evaluation for the documented physical/fallback scope. |
 | CIE / CCT / Tint | Partial | Native CIE xyY, CTO/CTB/CTC, and Tint paths for supported physical records and documented approximations; calibrated spectral/CRI rendering and complete gamut handling remain deferred. |
 | Color wheel selection/index | Partial | Seated selection and indexed adjacent-slot metadata, native target-local color composition, and `WheelSelection` rows. Indexed spatial split rendering, spin/random/audio motion, ColorEffects and animation wheels are unsupported. Spin/random/audio/unknown wheel modes currently display the first palette slot; compilation reports this fidelity limitation. ColorEffects is diagnosed, retains source bytes/ranges/activation, and uses first-slot Color when linked to a wheel, otherwise unchanged base Color. Compatible emitters may aggregate these explicitly approximate resolved colors; shaft resolution does not imply effect support. Missing-resource fallback applies to wheel-owning identities or explicit unresolved links, not unrelated ColorMixReset/ColorCalibrationMode controls. Intentionally unlinked ColorEffects remains approximate; an explicit unresolved FX Wheel link remains a blocker. |
-| Static seated `Gobo(n)` | Partial | Exact `WheelSlotIndex`, seated ChannelSet windows, native `GoboSelection`, open-slot clearing, cached masks, and bounded static multi-wheel binary composition. See [Gobo control](GDTF_GOBO_CONTROL.md). |
+| Static seated `Gobo(n)` | Partial | Exact `WheelSlotIndex`, seated ChannelSet windows, native `GoboSelection`, open-slot clearing, cached masks, and bounded static multi-wheel binary composition. Invalid slot links produce diagnostics and still delimit neighboring ChannelSet ranges. See [Gobo control](GDTF_GOBO_CONTROL.md). |
 | Gobo motion | Partial | Exact `Gobo(n)Pos` physical Angle and `Gobo(n)PosRotate` signed AngularSpeed (degree/s), including generic ModeMaster activation, are evaluated natively and applied parametrically to one visible selected-gobo layer per Beam/wheel instance without topology work or `PlacementOffset`. Independently moving multi-layer composition, WheelSpin, SelectSpin, shake, random, audio, and effects remain deferred. |
 | Beam geometry profile | Partial | Setup-time BeamType, BeamAngle, FieldAngle, BeamRadius, ThrowRatio, RectangleRatio, LuminousFlux, and ColorTemperature are retained for current renderer use. BeamType None and Glow remain emission-only and never allocate a projected cone. The reference Vector Prism and existing gobo surface path use a [shared approximate radial profile](vector-light-profile.md) anchored by BeamAngle/FieldAngle, with BeamType fallbacks. This is Peraviz presentation, not measured photometry. Authored/default provenance is retained; open Spot/Wash/Fresnel/PC retain native unshadowed surface parameters without automatically owning realtime lights; see [bounded surface ownership](surface-light-ownership.md). Scalable visible open footprints, grouped presentation, measured photometry and Focus semantics remain incomplete. |
 | Focus / Iris / Frost | Unsupported/deferred | No authoritative live renderer contract. |
@@ -64,8 +64,11 @@ independently of ChannelSet frequency intervals. Descending intervals are retain
 Duplicate, malformed, unresolved and profiled overrides remain guarded. Zero Hz produces no temporal modulation
 (unmodulated/open presentation policy); negative/unrepresentable Hz never becomes an
 arbitrary flashing rate. Explicit English polarity labels use a normalized, exact
-whitelist (status 1), not a normative universal 0=closed/255=open rule or substring
-matching. Unknown/misleading labels remain diagnosed.
+whitelist (status 1). An unnamed ChannelSet uses its parent function's label,
+including an optional trailing number such as `Open 2`. A named set uses its
+own label. This compatibility rule uses authored names rather than treating
+physical values or DMX endpoints as a universal polarity rule. Ambiguous labels
+remain diagnosed with the function and affected interval.
 
 Split StrobeFrequency/Duration use the existing ModeMaster graph. A ChannelFunction
 master selects its typed mode; channel-wide masters select among the current typed
@@ -163,12 +166,16 @@ a vendor corpus or external hardware validation. Unknown data stays in the untou
 source archive; no editor/export representation is added.
 
 `PVZ-MVR-DMX-PATCH-UNSUPPORTED` validates standard entries; the GDTF equivalent
-validates effective instance sources and dependencies. Genuinely invalid/unresolved source patches withhold the affected fixture atomically, preserving independent valid fixtures and graphical geometry. Bounded strict overflow in supported direct modes instead omits complete unavailable controls/Color/dependency groups and retains independent complete controls. Warnings remain bounded; complete structured issues are available in
+validates effective instance sources and dependencies. Genuinely invalid/unresolved source patches withhold the affected fixture atomically, preserving independent valid fixtures and graphical geometry. Strict overflow omits controls that extend beyond their authored break, including whole multi-byte values, optical bindings and dependent groups. Complete independent controls remain available in the same universe. Eligible direct-control fixtures can still use Auto Span. Warnings remain bounded; complete structured issues are available in
 `compile_diagnostics`, without raw XML dumps. The legacy single-universe metadata API
 withholds complex patches; only compiled native routing drives production playback.
 Nonstandard scalar MVR addresses remain a compatibility fallback only when standard
 Addresses is absent. Parser-only legacy definitions without geometry trees retain
 existing identities; this does not establish geometry validity.
+An explicit blank GDTF `DMXChannel.Offset` is accepted as the addressless default
+(`None`) for compatibility with exporters. These channels consume no physical
+slots. Malformed physical offsets still withhold the affected fixture's DMX
+bindings and identify the declaration and geometry in the diagnostic.
 
 Perastage's [address reader](https://github.com/PeramatoG/Perastage/blob/78a70c2d467e4147ce3a5f25935638b73ccd237a/mvr/mvr_fixture_addresses.cpp)
 and patch tests informed entry retention/duplicate rejection; no editor/rendering
@@ -192,3 +199,27 @@ source caches and ModeMaster input bytes remain unchanged; qualified Pan/Tilt
 targets retain fixture ownership. Malformed/duplicate flags diagnose and exclude
 the fixture from live compilation instead of guessing. See
 [mvr-document-editing.md](mvr-document-editing.md) for editing/persistence scope.
+
+### Native mode catalog
+
+Mode choices are read in authored order from the resolved GDTF description.
+Each entry exposes its exact name, description, root geometry and per-break
+footprint when every physical source can be resolved. Footprints reflect the
+highest routed byte offset, including GeometryReference offsets, and omit
+virtual channels. Duplicate names and unresolved geometry or routing receive
+diagnostics. Mode editing retains supported controls when other attributes are unavailable
+and reports that partial coverage. It supports live control topology changes
+with shared geometry and alternative authored roots when their renderer targets
+can be resolved. Modes with unresolved sources or no installable runtime are
+unavailable for switching. Existing optical, virtual-channel and GeometryReference
+limits continue to apply.
+
+
+The selector can change a fixture's absent or unresolved MVR mode reference
+when the resolved GDTF contains a usable mode and the prior presentation is
+recoverable. The same importer/compiler resolves Undo, including deterministic
+legacy aliases where supported. The editor preserves the original authored value
+and its XML presence in history. A missing Gobo motion Wheel link is a
+recoverable visualization warning. That motion remains unavailable and
+independent controls can still be installed. Duplicate declarations, unresolved
+patch routing, archive bounds and unsafe geometry remain guarded.
