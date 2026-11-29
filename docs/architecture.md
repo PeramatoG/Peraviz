@@ -398,6 +398,8 @@ reverse record slots, avoiding per-emitter global target scans. Opt-in runtime t
 emits `[PeravizLiveSettings]` timings and constant-time ownership deltas; no-op
 settings transactions perform no renderer work.
 
+[Canonical placement commands](scene-editing-architecture.md) update indexed roots and their native SceneModel projection. The presentation graph retains its fixture-local control, renderer and transport ownership.
+
 ## Invariants and limitations
 
 - Structural setup and live updates remain separate.

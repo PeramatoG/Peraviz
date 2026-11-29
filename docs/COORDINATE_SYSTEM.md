@@ -22,6 +22,8 @@ Code working on future optical rotation or shake must state which of these space
 
 The current custom gobo-prism topology has a separate raw mesh space: its beam length is authored on mesh-local `Y`, with the gobo cross-section in the `XZ` plane. The renderer's `+90` degree X presentation rotation maps that longitudinal mesh-local Y axis onto the physical light-local optical axis. Code rotating the prism `MeshInstance3D` therefore spins around raw mesh-local Y; shader-mask presentation instead rotates transverse XZ coordinates and leaves the node transform unchanged.
 
+The [numerical Transform Inspector](scene-editing-architecture.md#coordinates-and-rigid-placement) displays MVR axes and retains matrices at native double precision before the shared runtime mapping.
+
 ## Debugging
 
 - `peraviz_debug_baseline` enables `[PeravizBaseline]` source-to-runtime transform records.

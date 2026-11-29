@@ -97,6 +97,8 @@ DMX mode and patch warnings use one line in the status bar. When an edit
 produces several warnings, choose **View details** to open the grouped report.
 Repeated messages show an occurrence count.
 
+The Transform section accepts numerical MVR position and rotation for published canonical objects. Select World or Parent Local, enter a value and press Enter to apply. Arrow buttons or Up and Down adjust the draft by 1 cm, 1°, or one DMX slot or universe. Escape or focus loss discards the draft for confirmed fields. Mixed selections are edited atomically at their selected roots. See [Scene editing architecture](scene-editing-architecture.md).
+
 ## Selection and viewport contract
 
 `SceneSelection` is the sole application selection state. Its `ids` contain
