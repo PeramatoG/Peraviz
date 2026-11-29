@@ -448,7 +448,7 @@ std::vector<const SceneObject *> MvrDocument::selection_roots(const std::vector<
 }
 
 // Stage precise absolute matrices with a local revision precondition and shape preservation.
-bool MvrDocument::prepare_transforms(const std::vector<TransformRequest> &requests, uint64_t expected_revision) {
+bool MvrDocument::prepare_transforms(const std::vector<TransformRequest> &requests, uint64_t expected_revision, bool preview) {
     cancel();
     error_.clear();
     if (!ready() || expected_revision!=revision_) return fail("Scene revision changed; refresh before applying placement.");
@@ -477,32 +477,51 @@ bool MvrDocument::prepare_transforms(const std::vector<TransformRequest> &reques
         change.matrix_after=request.matrix==node.original.matrix?node.original:MatrixValue{request.matrix,true};
         pending_.push_back(std::move(change));
     }
+    if (preview) { pending_kind_=4; return true; }
     return validate_pending();
 }
 
 // Computes one world-space rigid group delta without staging or publishing an edit.
 std::optional<std::vector<TransformRequest>> MvrDocument::relative_transforms(
         const std::vector<std::string> &ids,const Axis3 &delta_metres,const Axis3 &angles,const Axis3 &pivot_metres) {
+    return rigid_transforms(ids,delta_metres,rotation(angles),pivot_metres,false);
+}
+
+// Plans one rigid world delta about either a shared pivot or each root's insertion point.
+std::optional<std::vector<TransformRequest>> MvrDocument::rigid_transforms(
+        const std::vector<std::string> &ids,const Axis3 &delta_metres,const Placement &rotation_delta,
+        const Axis3 &pivot_metres,bool individual) {
     error_.clear();
     if (!ready() || ids.empty() || ids.size()>100000) { fail("Invalid placement selection."); return {}; }
     const auto roots=selection_roots(ids);
     if (roots.empty()) return {};
-    auto delta=rotation(angles);
-    Axis3 pivot{};
-    for (int axis=0;axis<3;++axis) pivot[axis]=pivot_metres[axis]*1000.;
-    const auto turned=transform_vector(delta,pivot);
-    for (int axis=0;axis<3;++axis) delta.columns[3][axis]=delta_metres[axis]*1000.+pivot[axis]-turned[axis];
-    if (!finite_placement(delta)) { fail("Invalid world placement delta."); return {}; }
+    if (!finite_placement(rotation_delta) || !same_shape(Placement{},rotation_delta)) {
+        fail("Invalid world rotation."); return {};
+    }
+    const bool translated_only=rotation_delta==Placement{};
     std::vector<TransformRequest> changes;
     for (const auto *node:roots) {
         const auto parent=*parent_placement(*node);
         const auto world=compose(parent,node->current.matrix);
-        auto next=compose(*inverse(parent),compose(delta,world));
-        if (angles==Axis3{}) {
+        Axis3 pivot=world.columns[3];
+        if (!individual) for (int axis=0;axis<3;++axis) pivot[axis]=pivot_metres[axis]*1000.;
+        auto delta=rotation_delta;
+        const auto turned=transform_vector(delta,pivot);
+        for (int axis=0;axis<3;++axis) delta.columns[3][axis]=delta_metres[axis]*1000.+pivot[axis]-turned[axis];
+        if (!finite_placement(delta)) { fail("Invalid world placement delta."); return {}; }
+        const auto parent_inverse=*inverse(parent);
+        auto next=compose(parent_inverse,compose(delta,world));
+        if (individual) {
+            const auto translation=transform_vector(parent_inverse,
+                {delta_metres[0]*1000.,delta_metres[1]*1000.,delta_metres[2]*1000.});
+            for (int axis=0;axis<3;++axis) next.columns[3][axis]=node->current.matrix.columns[3][axis]+translation[axis];
+        }
+        if (translated_only) {
             for (int axis=0;axis<3;++axis) next.columns[axis]=node->current.matrix.columns[axis];
         }
+        if (translated_only && delta_metres==Axis3{}) next=node->current.matrix;
         if (!same_shape(node->current.matrix,next)) {
-            fail("World delta would alter the local basis shape under the scaled parent of "+node->uuid);
+            fail("World rotation would alter the local basis shape under the scaled parent of "+node->uuid);
             return {};
         }
         changes.push_back({node->uuid,next});
@@ -795,7 +814,7 @@ bool MvrDocument::prepare_history(bool redo) {
 }
 // Publish an already validated command after its native runtime transaction succeeds.
 bool MvrDocument::commit() {
-    if (!pending_kind_)
+    if (!pending_kind_ || pending_kind_==4)
         return fail("No staged document command");
     if (pending_.empty()) {
         cancel();

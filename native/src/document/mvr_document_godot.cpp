@@ -39,6 +39,22 @@ Transform3D runtime_transform(const peraviz::document::Placement &m) {
     const auto vec=[](const peraviz::Vec3 &v) { return Vector3(v.x,v.y,v.z); };
     return Transform3D(Basis(vec(mapped.basis_x),vec(mapped.basis_y),vec(mapped.basis_z)),vec(mapped.position));
 }
+// Reverse the importer's right-handed axis remap for viewport world vectors.
+peraviz::document::Axis3 source_axis(const Vector3 &v) { return {v.x,-v.z,v.y}; }
+
+// Reuse the importer's vector remap for orientation columns and insertion points.
+Vector3 mapped_axis(const peraviz::document::Axis3 &v) {
+    const auto m=peraviz::coordinate_mapper::map_source_vector_to_godot({float(v[0]),float(v[1]),float(v[2])});
+    return {m[0],m[1],m[2]};
+}
+
+// Marshal the selected canonical identities without referring to scene nodes.
+std::vector<std::string> canonical_selection(const PackedStringArray &ids) {
+    std::vector<std::string> result;
+    for (int64_t i=0;i<ids.size();++i) result.emplace_back(ids[i].utf8().get_data());
+    return result;
+}
+
 } // namespace
 
 // Expose bounded document operations; no XML or binary resource buffers cross into Godot.
@@ -51,8 +67,10 @@ void PeravizMvrDocument::_bind_methods() {
                          &PeravizMvrDocument::prepare_patch);
     ClassDB::bind_method(D_METHOD("object_transform","uuid","world"), &PeravizMvrDocument::object_transform);
     ClassDB::bind_method(D_METHOD("prepare_transform_component","ids","world","rotate","axis","value"), &PeravizMvrDocument::prepare_transform_component);
+    ClassDB::bind_method(D_METHOD("transform_roots","ids"), &PeravizMvrDocument::transform_roots);
+    ClassDB::bind_method(D_METHOD("gizmo_transforms","ids","delta","axis","radians","pivot","individual"), &PeravizMvrDocument::gizmo_transforms);
     ClassDB::bind_method(D_METHOD("relative_transforms","ids","delta_metres","angles","pivot_metres"), &PeravizMvrDocument::relative_transforms);
-    ClassDB::bind_method(D_METHOD("prepare_transforms","changes","revision"), &PeravizMvrDocument::prepare_transforms);
+    ClassDB::bind_method(D_METHOD("prepare_transforms","changes","revision","preview"), &PeravizMvrDocument::prepare_transforms, DEFVAL(false));
     ClassDB::bind_method(D_METHOD("pending_transform"), &PeravizMvrDocument::pending_transform);
     ClassDB::bind_method(D_METHOD("pending_mode"), &PeravizMvrDocument::pending_mode);
     ClassDB::bind_method(D_METHOD("pending_patch"), &PeravizMvrDocument::pending_patch);
@@ -140,6 +158,39 @@ bool PeravizMvrDocument::prepare_transform_component(const PackedStringArray &id
     return document_.prepare_component(selection,world,rotate,axis,value);
 }
 
+// Reports canonical insertion points and proper authored world axes for the selection roots.
+Array PeravizMvrDocument::transform_roots(const PackedStringArray &ids) {
+    Array out;
+    for (const auto *root:document_.selection_roots(canonical_selection(ids))) {
+        const auto placed=document_.placement(*root,true);
+        const auto frame=placed?peraviz::document::orientation(*placed):std::nullopt;
+        if (!frame) return {};
+        Dictionary row;
+        row["uuid"]=String::utf8(root->uuid.c_str());
+        row["origin"]=mapped_axis(placed->columns[3])*0.001;
+        row["axes"]=Basis(mapped_axis(frame->columns[0]),mapped_axis(frame->columns[1]),mapped_axis(frame->columns[2]));
+        out.push_back(row);
+    }
+    return out;
+}
+
+// Plans a viewport world delta with the same matrix validation as numeric placement.
+Array PeravizMvrDocument::gizmo_transforms(const PackedStringArray &ids,const Vector3 &delta,const Vector3 &axis,
+        double radians,const Vector3 &pivot,bool individual) {
+    Array out;
+    const auto turn=peraviz::document::axis_rotation(source_axis(axis),radians);
+    if (!turn) return out;
+    const auto result=document_.rigid_transforms(canonical_selection(ids),source_axis(delta),*turn,source_axis(pivot),individual);
+    if (!result) return out;
+    for (const auto &change:*result) {
+        Dictionary row;
+        row["object_uuid"]=String::utf8(change.uuid.c_str());
+        row["matrix"]=matrix_values(change.matrix);
+        out.push_back(row);
+    }
+    return out;
+}
+
 // Builds candidate matrices for a future shared-pivot interaction.
 Array PeravizMvrDocument::relative_transforms(const PackedStringArray &ids,const PackedFloat64Array &delta,
         const PackedFloat64Array &angles,const PackedFloat64Array &pivot) {
@@ -160,7 +211,7 @@ Array PeravizMvrDocument::relative_transforms(const PackedStringArray &ids,const
 }
 
 // Accept revision-checked matrices from callers that do not own scene nodes.
-bool PeravizMvrDocument::prepare_transforms(const Array &changes,int64_t revision) {
+bool PeravizMvrDocument::prepare_transforms(const Array &changes,int64_t revision,bool preview) {
     std::vector<peraviz::document::TransformRequest> requests;
     if (changes.size()>100000 || revision<0) { document_.cancel(); return false; }
     for (int64_t i=0;i<changes.size();++i) {
@@ -175,7 +226,7 @@ bool PeravizMvrDocument::prepare_transforms(const Array &changes,int64_t revisio
         for (int j=0;j<12;++j) request.matrix.columns[j/3][j%3]=values[j];
         requests.push_back(std::move(request));
     }
-    return document_.prepare_transforms(requests,uint64_t(revision));
+    return document_.prepare_transforms(requests,uint64_t(revision),preview);
 }
 
 // Select the placement transaction for new edits and history.

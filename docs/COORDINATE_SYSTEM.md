@@ -24,6 +24,8 @@ The current custom gobo-prism topology has a separate raw mesh space: its beam l
 
 The [numerical Transform Inspector](scene-editing-architecture.md#coordinates-and-rigid-placement) displays MVR axes and retains matrices at native double precision before the shared runtime mapping.
 
+[Interactive transform gizmos](interactive-transform-gizmos.md) use the same canonical placement and MVR coordinate mapping.
+
 ## Debugging
 
 - `peraviz_debug_baseline` enables `[PeravizBaseline]` source-to-runtime transform records.

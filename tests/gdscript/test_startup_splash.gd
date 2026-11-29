@@ -16,6 +16,7 @@ func _run() -> void:
 		"The standalone application opens the splash scene before the existing Viewer"
 	)
 	test.check(ProjectSettings.get_setting("display/window/size/borderless"), "The splash starts without a system title bar")
+	test.check(not ProjectSettings.get_setting("display/window/size/always_on_top"), "The splash and viewer use ordinary application window stacking")
 	test.check(
 		ProjectSettings.get_setting("display/window/size/viewport_width") == 1366,
 		"The normal Viewer reference viewport is retained"

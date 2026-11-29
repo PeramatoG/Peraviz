@@ -56,8 +56,9 @@ func clear_renderer_targets() -> void:
 	for state in _rotation_states.values():
 		(state as Dictionary)["presentation_valid"] = false
 
-func install_or_update_assets(asset_rows: Array) -> void:
+func install_or_update_assets(asset_rows: Array, budget: SceneLoadBudget = null) -> void:
 	for item in asset_rows:
+		if budget != null and not await budget.checkpoint(): return
 		if item is not Dictionary:
 			continue
 		var row: Dictionary = (item as Dictionary).duplicate(true)

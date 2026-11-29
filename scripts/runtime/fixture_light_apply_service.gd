@@ -119,10 +119,14 @@ func set_performance_trace_enabled(enabled: bool) -> void:
 # Installs the normal native presentation path after renderer target setup.
 func install_dense_presentation(loader: Node, registry: RefCounted, budget: SceneLoadBudget = null) -> bool:
 	_dense_required = true
-	_dense_adapter = DensePresentationAdapterScript.new()
-	if not await _dense_adapter.install(loader, self, registry, budget):
-		_dense_adapter.clear()
+	var candidate := DensePresentationAdapterScript.new()
+	_dense_adapter = candidate
+	var installed: bool = await candidate.install(loader, self, registry, budget)
+	if _dense_adapter != candidate: return false
+	if not installed:
+		candidate.clear()
 		_dense_adapter = null
+		if budget != null and not budget.valid(): return false
 		if not _dense_install_error_reported:
 			_dense_install_error_reported = true
 			push_error("Dense presentation installation failed (native class or bindings unavailable); lighting playback is disabled. Legacy state fallback is forbidden.")

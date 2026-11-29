@@ -105,17 +105,13 @@ func import_scene(path: String,
 	phase_start = Time.get_ticks_usec()
 	if budget != null:
 		budget.phase = "patch_binding"
-		# Present feedback before the main-thread resource transaction starts.
-		await budget.checkpoint(true)
-		await budget.checkpoint(true)
-		if not budget.valid(): return {"ok": false, "error": "scene import cancelled", "node_count": 0}
+		if not await budget.checkpoint(true):
+			return {"ok": false, "error": "scene import cancelled", "node_count": 0}
 		budget.breadcrumb("renderer_binding_transaction_begin")
-	# Match main's resource publication order: individual materials, shared control
-	# materials, aggregate handles and native RID bindings commit in one turn.
-	# Rendering intermediate resources across frames can prepare materials which
-	# are immediately replaced/suppressed. Native CPU preparation is already done.
+	# The import coordinator keeps scene geometry hidden throughout preparation.
+	# Individual target preparation can yield before the final renderer installation.
 	var binding_started := Time.get_ticks_usec()
-	var registered: Variant = await refresh_dmx_fixture_bindings.call(null)
+	var registered: Variant = await refresh_dmx_fixture_bindings.call(budget)
 	phases["renderer_binding_transaction_ms"] = (Time.get_ticks_usec() - binding_started) / 1000.0
 	if budget != null: budget.breadcrumb("renderer_binding_transaction_end")
 	if registered is bool and not registered:

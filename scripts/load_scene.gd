@@ -1796,7 +1796,7 @@ func _register_native_runtime_targets(renderer_manifest: Array, budget: SceneLoa
 	if _dmx_controller != null:
 		_fixture_light_apply_service.set_render_diagnostic_mode(_dmx_controller.get_render_diagnostic_mode())
 	if budget != null:
-		await budget.checkpoint(true)
+		if not await budget.checkpoint(true): return false
 		budget.phase = "godot_targets"
 	var resources_start := Time.get_ticks_usec()
 	await _native_target_registry.install_manifest(renderer_manifest, budget)
@@ -1804,14 +1804,14 @@ func _register_native_runtime_targets(renderer_manifest: Array, budget: SceneLoa
 	resources_start = Time.get_ticks_usec()
 	if budget != null and not budget.valid(): return false
 	if budget != null:
-		await budget.checkpoint(true)
+		if not await budget.checkpoint(true): return false
 		budget.phase = "dense_binding"
 	var installed: bool = await _fixture_light_apply_service.install_dense_presentation(self, _native_target_registry, budget)
 	_scene_setup_resource_metrics["aggregate_material_binding_ms"] = (Time.get_ticks_usec() - resources_start) / 1000.0
 	return installed
 
-func _install_native_gobo_assets(asset_rows: Array) -> void:
-	_native_target_registry.install_gobo_assets(asset_rows)
+func _install_native_gobo_assets(asset_rows: Array, budget: SceneLoadBudget = null) -> void:
+	await _native_target_registry.install_gobo_assets(asset_rows, budget)
 
 func _apply_native_gobo_selection(beam_target_id: int, wheel_id: int, wheel_instance_index: int, slot_index: int, asset_id: int, selection_mode: int) -> Dictionary:
 	var result: Dictionary = _native_target_registry.apply_gobo_selection(beam_target_id, wheel_id, wheel_instance_index, slot_index, asset_id, selection_mode)

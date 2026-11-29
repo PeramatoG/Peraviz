@@ -2,6 +2,7 @@
 #include "document/mvr_document.h"
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/variant/array.hpp>
+#include <godot_cpp/variant/vector3.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/packed_string_array.hpp>
 #include <godot_cpp/variant/packed_float64_array.hpp>
@@ -22,9 +23,12 @@ class PeravizMvrDocument : public RefCounted {
     bool prepare_patch(const String &uuid, int break_id, int universe, int address, const String &operation);
     Dictionary object_transform(const String &uuid, bool world) const;
     bool prepare_transform_component(const PackedStringArray &ids, bool world, bool rotate, int axis, double value);
+    Array transform_roots(const PackedStringArray &ids);
+    Array gizmo_transforms(const PackedStringArray &ids, const Vector3 &delta, const Vector3 &axis,
+                           double radians, const Vector3 &pivot, bool individual);
     Array relative_transforms(const PackedStringArray &ids,const PackedFloat64Array &delta,
                               const PackedFloat64Array &angles,const PackedFloat64Array &pivot);
-    bool prepare_transforms(const Array &changes, int64_t revision);
+    bool prepare_transforms(const Array &changes, int64_t revision, bool preview = false);
     bool pending_transform() const;
     bool pending_mode() const;
     bool pending_patch() const;

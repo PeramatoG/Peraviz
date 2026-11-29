@@ -329,6 +329,17 @@ func _run() -> void:
 	test.check(not shell._modes.active and root.size == old_size and root.position == old_position and root.mode == old_mode, "Escape restores window geometry and mode")
 	test.check(shell._windows[0].visible and shell._fps.is_visible_in_tree() and app._user_preferences.show_fps, "Exit restores auxiliary windows and the FPS preference")
 	shell._windows[0].hide()
+	var alt_enter := InputEventKey.new()
+	alt_enter.keycode = KEY_ENTER
+	alt_enter.alt_pressed = true
+	alt_enter.pressed = true
+	root.push_input(alt_enter, true)
+	await process_frame
+	var native_fullscreen := DisplayServer.get_name() == "headless" or root.mode == Window.MODE_FULLSCREEN
+	test.check(shell._modes.active and native_fullscreen and not root.always_on_top, "Alt+Enter enters non-exclusive fullscreen without raising the window above other apps")
+	root.push_input(alt_enter, true)
+	await process_frame
+	test.check(not shell._modes.active and root.mode == old_mode and not root.always_on_top, "Alt+Enter restores the normal window and its stacking")
 	shell.toggle_tools()
 	shell.toggle_fullscreen()
 	await process_frame

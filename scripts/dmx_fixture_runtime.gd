@@ -185,13 +185,23 @@ func rebuild(universe_offset: int, rebuild_reason: String = "explicit", budget: 
 
 	_fixture_patch_lookup = _build_fixture_patch_lookup()
 
+	if budget != null:
+		budget.breadcrumb("fixture_patch_payload_begin")
 	var result: Dictionary = _native_scene_loader.build_fixture_dmx_bindings(universe_offset)
+	if budget != null:
+		budget.breadcrumb("fixture_patch_payload_end")
+		if not await budget.checkpoint(): return {}
 	_bindings = result.get("bindings", [])
 	_unbound = result.get("unbound", [])
 
 	if _gobo_vectorization_cache != null:
-		_gobo_vectorization_cache.enrich_bindings_with_vector_gobos(_bindings)
+		if budget != null:
+			budget.phase = "gobo_setup"
+			budget.breadcrumb("gobo_setup_begin")
+		if not await _gobo_vectorization_cache.enrich_bindings_with_vector_gobos(_bindings, budget): return {}
+		if budget != null: budget.breadcrumb("gobo_setup_end")
 
+	if budget != null: budget.phase = "fixture_dmx_plans"
 	for binding in _bindings:
 		if budget != null and not await budget.checkpoint(): return {}
 		if binding is not Dictionary:
@@ -521,7 +531,7 @@ func _register_native_visual_runtime_bindings(budget: SceneLoadBudget = null) ->
 		_native_bindings_count = 0
 		return
 	if budget != null:
-		await budget.checkpoint(true)
+		if not await budget.checkpoint(true): return
 		budget.phase = "runtime_payload_and_manifest"
 	var compiled_scene: Dictionary = _native_scene_loader.compile_visual_runtime_scene(_runtime_universe_offset)
 	if budget != null and not await budget.checkpoint(true): return
@@ -531,10 +541,18 @@ func _register_native_visual_runtime_bindings(budget: SceneLoadBudget = null) ->
 		_native_bindings_count = 0
 		return
 	if _renderer_target_registry.has_method("_install_native_gobo_assets"):
-		_renderer_target_registry._install_native_gobo_assets(compiled_scene.get("gobo_assets", []))
+		var gobo_assets: Array = compiled_scene.get("gobo_assets", [])
+		if budget == null:
+			_renderer_target_registry._install_native_gobo_assets(gobo_assets)
+		else:
+			budget.phase = "gobo_textures"
+			budget.breadcrumb("gobo_textures_begin")
+			await _renderer_target_registry._install_native_gobo_assets(gobo_assets, budget)
+			budget.breadcrumb("gobo_textures_end")
+			if not budget.valid(): return
 	_native_bindings_count = int(compiled_scene.get("property_count", 0))
 	if budget != null:
-		await budget.checkpoint(true)
+		if not await budget.checkpoint(true): return
 		budget.phase = "native_runtime_install"
 	if _native_visual_runtime.has_method("install_compiled_scene"):
 		_native_visual_runtime.install_compiled_scene(compiled_scene)

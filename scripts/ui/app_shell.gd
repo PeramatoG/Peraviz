@@ -37,6 +37,8 @@ var _modes = preload("res://scripts/ui/window_modes.gd").new()
 var _project_label: Label
 var _pick_bounds: Dictionary = {}
 var _configured: bool = false
+var _placement_tools: Node
+var _placement_buttons: Array[Button] = []
 
 func configure(owner_node: Node3D, preferences: UserPreferences, details: FixtureInspectionPanel) -> void:
 	_owner = owner_node
@@ -56,6 +58,10 @@ func configure(owner_node: Node3D, preferences: UserPreferences, details: Fixtur
 	explorer.show_object_uuids = preferences.show_object_uuids
 	document = preload("res://scripts/document/mvr_editing_service.gd").new()
 	document.configure(_owner, self)
+	_placement_tools = preload("res://scripts/ui/transform_tools/controller.gd").new()
+	add_child(_placement_tools)
+	_placement_tools.configure(self, _owner, document, selection, _preferences, _placement_buttons)
+	_owner.camera.placement_tools = _placement_tools
 	inspector.configure(selection, _owner._fixture_row_provider, document)
 	selection.changed.connect(_selection_changed)
 	_configured = true
@@ -122,16 +128,18 @@ func _build_layout() -> void:
 	_toolbar.offset_right = -154
 	_area.add_child(_toolbar)
 	_toolbar.resized.connect(_update_camera_rect)
-	for entry in [["Select", "Toggle left-click selection (Ctrl adds/removes). Drag to orbit or Shift+drag to pan."], ["Move", "Reserved for MVR document editing"], ["Rotate", "Reserved for MVR document editing"]]:
+	for entry in [
+		["Select", "Select objects (Q). Ctrl adds or removes objects. Toggle off to navigate without picking."],
+		["Move", "Move selected scene objects (W)"],
+		["Rotate", "Rotate selected scene objects (E)"],
+	]:
 		var button := _button(_toolbar, "", entry[1], func() -> void: pass)
 		button.name = entry[0]
 		_icon(button, str(entry[0]).to_lower(), entry[1])
-		button.disabled = entry[0] != "Select"
-		if entry[0] == "Select":
-			button.focus_mode = Control.FOCUS_NONE
-			button.toggle_mode = true
-			button.button_pressed = true
-			button.toggled.connect(_set_selection_enabled)
+		button.focus_mode = Control.FOCUS_NONE
+		button.toggle_mode = true
+		button.button_pressed = entry[0] == "Select"
+		_placement_buttons.append(button)
 	var frame_button := _button(_toolbar, "", "Frame selection (F); fit scene when empty", frame_selection)
 	frame_button.name = "Frame"
 	_icon(frame_button, "frame_selection", frame_button.tooltip_text)
@@ -163,7 +171,7 @@ func _build_layout() -> void:
 	_exit_layer.name = "FullscreenExitLayer"
 	_exit_layer.layer = 128
 	_owner.add_child(_exit_layer)
-	_exit_fullscreen = _button(_exit_layer, "", "Exit fullscreen (Esc / F11)", toggle_fullscreen)
+	_exit_fullscreen = _button(_exit_layer, "", "Exit fullscreen (Esc / F11 / Alt+Enter)", toggle_fullscreen)
 	_exit_fullscreen.name = "ExitFullscreen"
 	_exit_fullscreen.theme = _ui_root.theme
 	_icon(_exit_fullscreen, "close", _exit_fullscreen.tooltip_text)
@@ -239,9 +247,9 @@ func _build_toolbar() -> void:
 	_tools_button = _button(_row, "", "Hide / restore all tools (Tab)", toggle_tools)
 	_tools_button.toggle_mode = true
 	_icon(_tools_button, "tools", "Hide / restore all tools (Tab)")
-	_fullscreen_button = _button(_row, "", "Fullscreen (F11)", toggle_fullscreen)
+	_fullscreen_button = _button(_row, "", "Fullscreen (F11 / Alt+Enter)", toggle_fullscreen)
 	_fullscreen_button.toggle_mode = true
-	_icon(_fullscreen_button, "fullscreen", "Fullscreen (F11)")
+	_icon(_fullscreen_button, "fullscreen", "Fullscreen (F11 / Alt+Enter)")
 	# The useful scale helper remains owned by its existing controller.
 	_owner._scale_reference_controller._toggle.hide()
 
@@ -361,6 +369,7 @@ func reset_layout() -> void:
 
 func _layout_changed() -> void:
 	if not _configured: return
+	if _placement_tools != null: _placement_tools.cancel()
 	var width: float = _owner.get_viewport().get_visible_rect().size.x
 	var show_tools: bool = not _preferences.tools_hidden and not _modes.active
 	_ui_root.visible = not _modes.active
@@ -428,15 +437,19 @@ func frame_selection() -> void:
 
 func _input(event: InputEvent) -> void:
 	if not _configured or not event is InputEventKey or not event.pressed or event.echo: return
+	if _placement_tools != null and _placement_tools._drag != null: return
+	var fullscreen_shortcut: bool = event.keycode == KEY_F11 or (
+		event.keycode in [KEY_ENTER, KEY_KP_ENTER] and event.alt_pressed
+		and not event.ctrl_pressed and not event.meta_pressed)
 	if _modes.active:
-		if event.keycode in [KEY_F11,KEY_ESCAPE]: toggle_fullscreen()
+		if fullscreen_shortcut or event.keycode == KEY_ESCAPE: toggle_fullscreen()
 		elif event.keycode == KEY_F and not event.ctrl_pressed and not event.alt_pressed:
 			if event.shift_pressed: _owner._focus_loaded_scene()
 			else: frame_selection()
 		elif event.keycode in [KEY_UP,KEY_DOWN,KEY_LEFT,KEY_RIGHT,KEY_KP_1,KEY_KP_3,KEY_KP_5,KEY_KP_7]: return
 		get_viewport().set_input_as_handled()
 		return
-	if event.keycode not in [KEY_TAB, KEY_F11]: return
+	if event.keycode != KEY_TAB and not fullscreen_shortcut: return
 	var focus := get_viewport().gui_get_focus_owner()
 	if focus is LineEdit or focus is TextEdit: return
 	# Let modal dialogs and child tools own their input first.
@@ -456,6 +469,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if focus is LineEdit or focus is TextEdit: return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
+			KEY_Q, KEY_W, KEY_E:
+				if event.ctrl_pressed or event.alt_pressed or event.meta_pressed or not _toolbar.is_visible_in_tree(): return
+				_placement_tools.set_tool([KEY_Q, KEY_W, KEY_E].find(event.keycode))
 			KEY_F11: toggle_fullscreen()
 			KEY_TAB: toggle_tools()
 			KEY_ESCAPE:
@@ -496,8 +512,12 @@ func pick(position: Vector2, additive: bool = false) -> void:
 	for object_id in _owner._node_index:
 		var node: Node3D = _owner._node_index[object_id]
 		if str(node.get_meta("peraviz_type", "")) not in ["truss", "scene_object", "support"]: continue
-		if not _pick_bounds.has(object_id): _pick_bounds[object_id] = SceneSelection.object_bounds(node)
-		var intersection: Variant = (_pick_bounds[object_id] as AABB).intersects_ray(origin, direction)
+		var placement := node.global_transform
+		var cached: Dictionary = _pick_bounds.get(object_id, {})
+		if cached.get("placement") != placement:
+			cached = {"placement": placement, "bounds": SceneSelection.object_bounds(node)}
+			_pick_bounds[object_id] = cached
+		var intersection: Variant = (cached.bounds as AABB).intersects_ray(origin, direction)
 		if intersection is Vector3 and origin.distance_to(intersection) < nearest:
 			nearest = origin.distance_to(intersection)
 			id = str(object_id)

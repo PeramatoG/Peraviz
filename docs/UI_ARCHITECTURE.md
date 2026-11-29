@@ -122,3 +122,7 @@ Every new UI surface must be assigned to one of these tiers.
 - Enabling advanced/debug views does not permanently pollute default startup state.
 - Every new surface has an explicit User, Advanced, or Debug tier and a clear owning panel, window, controller, or policy.
 - Persistent controls are justified by the core workflow; optional and diagnostic controls remain opt-in.
+
+## Interactive placement
+
+The viewport toolbar owns tool selection. The [transform gizmo controller](interactive-transform-gizmos.md) owns pointer routing after GUI dispatch and shares the existing selection and canonical editing service.

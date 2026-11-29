@@ -92,6 +92,8 @@ Godot applying them at the existing main-thread boundary to the retained
 targets. Their plans and held state remain live through placement; there is no
 worker retirement or routing reinstallation for this operation.
 
+[Interactive transform gizmos](interactive-transform-gizmos.md) use the same canonical placement and MVR coordinate mapping.
+
 ## Extension points
 
 Canonical placement can be requested without Inspector controls with

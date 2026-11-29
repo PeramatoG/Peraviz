@@ -145,6 +145,22 @@ inline Placement rotation(const Axis3 &euler) {
     return out;
 }
 
+// Builds a right-handed world rotation without an Euler round trip.
+inline std::optional<Placement> axis_rotation(Axis3 axis, double radians) {
+    const auto length=std::sqrt(dot(axis,axis));
+    if (!std::isfinite(length) || length<1e-12 || !std::isfinite(radians)) return {};
+    radians=std::remainder(radians,6.2831853071795864769);
+    Placement out;
+    if (std::abs(radians)<1e-10) return out;
+    for (auto &value:axis) value/=length;
+    const auto c=std::cos(radians), s=std::sin(radians);
+    for (int i=0;i<3;++i) {
+        const auto perpendicular=cross(axis,out.columns[i]);
+        for (int j=0;j<3;++j) out.columns[i][j]=(i==j?c:0)+axis[i]*axis[j]*(1-c)+perpendicular[j]*s;
+    }
+    return out;
+}
+
 // Bounds values before they cross the native float presentation boundary.
 inline bool finite_placement(const Placement &m) {
     for (const auto &column : m.columns)

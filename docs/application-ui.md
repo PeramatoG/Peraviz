@@ -27,7 +27,7 @@ View offers 100%, 125% and 150% UI scale, stored in UserPreferences.
 | Open MVR or PVZ | Ctrl+O |
 | Save PVZ | Ctrl+S |
 | Hide / restore tools | Tab, or toolbar icon |
-| Nonexclusive fullscreen | F11, or toolbar icon |
+| Nonexclusive fullscreen | F11, Alt+Enter, or toolbar icon |
 | Leave fullscreen, then hidden tools; otherwise clear selection | Escape |
 | Toggle Select mode | Select icon in the viewport toolbar (enabled by default) |
 | Select (mode enabled) | Left click; Ctrl-click adds/removes |
@@ -70,11 +70,12 @@ for the source references, precise behavior and ownership constraints.
 Text editors and search inputs shield application/camera shortcuts. Child
 windows and popups receive Escape before the main shell. Fullscreen hides the
 entire application UI, FPS and auxiliary windows, leaving only a small exit icon
-at the top right. Escape, F11 or that icon restores the prior window mode,
+at the top right. Escape, F11, Alt+Enter or that icon restores the prior window mode,
 position, size, panel choices and visible tool windows. Transient menus stay
-closed. Camera navigation remains available; hidden UI shortcuts stay inactive.
+closed. Peraviz uses ordinary application window stacking in both modes. Camera
+navigation remains available and hidden UI shortcuts stay inactive.
 The viewport action strip uses matching outlined icons and descriptive tooltips.
-Move and Rotate remain disabled with future-editing tooltips.
+Move and Rotate activate the viewport gizmos. Use Q, W and E to choose Select, Move or Rotate. World or Local axes, pivot and snapping are available on the same toolbar. See [Interactive transform gizmos](interactive-transform-gizmos.md).
 
 Names and Fixture IDs identify objects in normal use. UUIDs are hidden in the
 Inspector and explorer tooltips by default. Tools > Show object UUIDs exposes
