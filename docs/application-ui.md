@@ -93,6 +93,10 @@ and disable this submenu for that run. Existing V-Sync is unchanged. Visual Sett
 Environment, Fake Smoke, Geometry and explicit advanced diagnostics/DMX policy;
 serialized settings and Reset still use their existing project ownership.
 
+DMX mode and patch warnings use one line in the status bar. When an edit
+produces several warnings, choose **View details** to open the grouped report.
+Repeated messages show an occurrence count.
+
 ## Selection and viewport contract
 
 `SceneSelection` is the sole application selection state. Its `ids` contain

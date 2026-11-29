@@ -232,7 +232,7 @@ func refresh_after_mode_edit(payload: Dictionary, affected: Array, target_summar
 	_runtime_generation += 1
 	_receiver_subscription_generation = -1
 	_last_rebuild_reason = "fixture routing edit"
-	_register_compiled_runtime_setup_metadata(payload)
+	_register_compiled_runtime_setup_metadata(payload, _native_setup_summary.get("compile_diagnostics", []))
 	clipped_fixtures = payload.clipped_fixtures
 	_native_setup_summary["target_registry"] = target_summary
 	for uuid: String in affected:
@@ -601,9 +601,9 @@ func _report_native_setup_summary() -> void:
 	# Native setup diagnostics validate all supported control domains per fixture.
 	# Zero DPT is valid for additive-only and other supported selected modes.
 
-func _register_compiled_runtime_setup_metadata(compiled_scene: Dictionary) -> void:
+func _register_compiled_runtime_setup_metadata(compiled_scene: Dictionary, previous_diagnostics: Array = []) -> void:
 	_native_setup_summary = compiled_scene.get("setup_summary", {}).duplicate(true)
-	preload("res://scripts/runtime/import_diagnostics.gd").attach(_native_setup_summary,compiled_scene.get("diagnostics",[]))
+	preload("res://scripts/runtime/import_diagnostics.gd").attach(_native_setup_summary, compiled_scene.get("diagnostics", []), previous_diagnostics)
 
 func _register_native_renderer_manifest(renderer_manifest: Array) -> void:
 	for item in renderer_manifest:

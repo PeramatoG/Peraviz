@@ -16,6 +16,7 @@ enum Severity { INFO, WARNING, ERROR, CRITICAL }
 const TOAST_DURATION_SEC: float = 2.6
 const WARNING_DURATION_SEC: float = 5.2
 const ERROR_DURATION_SEC: float = 7.8
+const MAX_WARNING_DETAILS := 8
 
 var _status_label: Label
 var _topbar_row: HBoxContainer
@@ -25,6 +26,9 @@ var _badge_values: Dictionary = {}
 var _toast_label: Label
 var _toast_timer: Timer
 var _toast_severity: Severity = Severity.INFO
+var _warning_details := PackedStringArray()
+var _warning_dialog: AcceptDialog
+var _warning_report: RichTextLabel
 var _last_dmx_running: bool = false
 var _last_dmx_receiving_signal: bool = false
 var _has_dmx_state: bool = false
@@ -37,6 +41,7 @@ func configure(owner: Node,
 		show_advanced_controls_toggle: CheckButton) -> void:
 	_status_label = status_label
 	_toast_label = toast_label
+	if _toast_label != null: _toast_label.gui_input.connect(_on_toast_input.bind(owner))
 	_topbar_row = topbar_row
 	_ensure_badges(load_button, show_advanced_controls_toggle)
 	_toast_timer = Timer.new()
@@ -118,13 +123,34 @@ func set_render_mode_badge(render_mode_label: String) -> void:
 func show_toast(message: String, is_error: bool = false) -> void:
 	notify(message, Severity.ERROR if is_error else Severity.INFO)
 
-func notify(message: String, severity: Severity = Severity.INFO) -> void:
+func notify_warnings(warnings: Array) -> void:
+	if warnings.is_empty(): return
+	if warnings.size() == 1:
+		notify(warnings[0], Severity.WARNING)
+		return
+	var counts: Dictionary = {}
+	for warning: String in warnings:
+		counts[warning] = int(counts.get(warning, 0)) + 1
+	var messages := counts.keys()
+	messages.sort_custom(func(a: String, b: String) -> bool: return counts[a] > counts[b] if counts[a] != counts[b] else a < b)
+	var report := PackedStringArray()
+	for message: String in messages:
+		report.append("%s (×%d)" % [message, counts[message]] if counts[message] > 1 else message)
+	var details := report.slice(0, MAX_WARNING_DETAILS)
+	if messages.size() > MAX_WARNING_DETAILS:
+		details.append("… %d other warning types" % (messages.size() - MAX_WARNING_DETAILS))
+	notify("%d warnings · View details" % warnings.size(), Severity.WARNING, "\n".join(details), report)
+
+func notify(message: String, severity: Severity = Severity.INFO, details: String = "", report: PackedStringArray = PackedStringArray()) -> void:
 	if _toast_label == null or (_toast_label.visible and severity < _toast_severity):
 		return
 	_toast_severity = severity
 	_toast_label.modulate = Palette.ERROR if severity >= Severity.ERROR else (Palette.AMBER if severity == Severity.WARNING else Palette.TEXT)
-	_toast_label.text = message
-	_toast_label.tooltip_text = message
+	_toast_label.text = message.strip_edges().get_slice("\n", 0)
+	_toast_label.tooltip_text = message if details.is_empty() else details
+	_warning_details = report
+	_toast_label.focus_mode = Control.FOCUS_NONE if report.is_empty() else Control.FOCUS_ALL
+	_toast_label.mouse_default_cursor_shape = Control.CURSOR_ARROW if report.is_empty() else Control.CURSOR_POINTING_HAND
 	_toast_label.visible = true
 	if _toast_timer != null:
 		_toast_timer.stop()
@@ -132,6 +158,22 @@ func notify(message: String, severity: Severity = Severity.INFO) -> void:
 			Severity.INFO: _toast_timer.start(TOAST_DURATION_SEC)
 			Severity.WARNING: _toast_timer.start(WARNING_DURATION_SEC)
 			Severity.ERROR: _toast_timer.start(ERROR_DURATION_SEC)
+
+func _on_toast_input(event: InputEvent, owner: Node) -> void:
+	if _warning_details.is_empty(): return
+	var clicked: bool = event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed
+	if not clicked and not event.is_action_pressed("ui_accept"): return
+	_toast_label.accept_event()
+	if _warning_dialog == null:
+		_warning_dialog = AcceptDialog.new()
+		_warning_dialog.title = "DMX compatibility warnings"
+		_warning_report = RichTextLabel.new()
+		_warning_report.selection_enabled = true
+		_warning_report.custom_minimum_size = Vector2(280, 180)
+		_warning_dialog.add_child(_warning_report)
+		owner.add_child(_warning_dialog)
+	_warning_report.text = "\n\n".join(_warning_details)
+	_warning_dialog.popup_centered_clamped(Vector2i(560, 360))
 
 func clear_critical() -> void:
 	if _toast_severity == Severity.CRITICAL: _on_toast_timeout()

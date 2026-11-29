@@ -105,6 +105,31 @@ func _run() -> void:
 	shell._fps.show()
 	presenter._toast_timer.timeout.emit()
 	test.check(not toast.visible, "The notification hides on timeout")
+	await process_frame
+	await process_frame
+	var footer_height := shell._status_bar.size.y
+	var viewport_height := shell._area.size.y
+	var mode_warnings: Array = []
+	mode_warnings.resize(150)
+	mode_warnings.fill("ChannelSet WheelSlotIndex must identify an existing one-based slot in the linked wheel.")
+	for index in range(20): mode_warnings.append("Compatibility issue %d" % index)
+	presenter.notify_warnings(mode_warnings)
+	await process_frame
+	await process_frame
+	test.check(toast.get_line_count() == 1 and toast.text.begins_with("170 warnings") and toast.tooltip_text.contains("×150")
+		and toast.tooltip_text.get_slice_count("\n") == 9, "Repeated mode warnings use one footer line and a bounded grouped tooltip")
+	test.check(is_equal_approx(shell._status_bar.size.y, footer_height) and is_equal_approx(shell._area.size.y, viewport_height),
+		"Many warnings leave both footer and viewport heights unchanged")
+	test.check(presenter._warning_dialog == null, "Warnings do not open a dialog automatically")
+	var inspect := InputEventMouseButton.new()
+	inspect.button_index = MOUSE_BUTTON_LEFT
+	inspect.pressed = true
+	toast.gui_input.emit(inspect)
+	test.check(presenter._warning_dialog.visible and presenter._warning_report.text.contains("Compatibility issue 19"),
+		"Opening warning details provides the complete grouped report")
+	presenter._warning_dialog.hide()
+	presenter.notify("One error\nMore details", StatusPresenter.Severity.ERROR)
+	test.check(toast.text == "One error" and toast.tooltip_text == "One error\nMore details", "Multiline errors stay on one footer line")
 	root.content_scale_factor = 1.0
 	root.size = Vector2i(1366, 768)
 	await process_frame

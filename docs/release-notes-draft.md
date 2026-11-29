@@ -7,6 +7,7 @@
 - Added an experimental Windows x64 GitHub Actions package pipeline: pinned Godot 4.7.1 Windows export, C++ Release GDExtension build and dependency checks, headless startup smoke test, portable ZIP, and per-user Inno Setup installer. Windows GUI/GPU and installer operation still require manual validation; packages are unsigned.
 
 - Centered notifications in the bottom status bar and shortened DMX patch warnings.
+- Mode changes keep the footer on one line and group repeated warnings. Open the notification to read the full report. Unchanged setup diagnostics from other fixtures stay in the runtime report without repeating in the console on each edit. Invalid GDTF wheel slot links are diagnosed and no longer extend the previous slot's DMX range.
 
 - Added an Inspector GDTF Mode selector for canonical MVR fixtures. Apply rebinds the live DMX runtime, reuses compatible geometry and supports alternative roots. Exact mode names, routed footprints and patch diagnostics come from the referenced GDTF. Mode changes join shared Undo/Redo and persist through PVZ Save and MVR Export.
 - DMX patch and mode edits accept any start channel from 1 to 512. The Inspector warns before applying edits that cross the universe boundary and continues to show a warning in Patch when controls are omitted. Complete controls remain active, and Undo restores the previous routing.

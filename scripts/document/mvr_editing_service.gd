@@ -177,7 +177,7 @@ func _commit_mode(id: String, mode: String, assignments: Array = []) -> bool:
 	mode_warnings = stage.get("warnings", [])
 	_busy = false
 	changed.emit()
-	if not mode_warnings.is_empty(): _message("\n".join(mode_warnings), StatusPresenter.Severity.WARNING)
+	if _owner._status_presenter != null: _owner._status_presenter.notify_warnings(mode_warnings)
 	return true
 
 func history(redo: bool) -> bool:
@@ -247,7 +247,7 @@ func _commit_patch(values: Array, runtime) -> bool:
 		runtime.apply_visual_frame(_owner._dmx_controller._dmx_receiver, _owner, _owner._fixture_light_apply_service, 0.0)
 	_busy = false
 	changed.emit()
-	if not patch_warnings.is_empty(): _message("\n".join(patch_warnings), StatusPresenter.Severity.WARNING)
+	if _owner._status_presenter != null: _owner._status_presenter.notify_warnings(patch_warnings)
 	return committed
 
 func mark_saved() -> void:
