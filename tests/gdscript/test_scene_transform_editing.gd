@@ -6,6 +6,8 @@ const PROP := "908bccfa-04f2-5e6a-8324-3eaf9e134a3f"
 const SUPPORT := "5f600925-821e-541e-8b87-f3750c482eb3"
 
 func run() -> void:
+	root.mode = Window.MODE_WINDOWED
+	root.size = Vector2i(1366, 768)
 	existed = FileAccess.file_exists(prefs_path)
 	saved = FileAccess.get_file_as_bytes(prefs_path) if existed else PackedByteArray()
 	var config := ConfigFile.new()
@@ -44,7 +46,36 @@ func run() -> void:
 	var generation: int = app._dmx_controller._dmx_fixture_runtime._runtime_generation
 	selection.select(PackedStringArray([TRUSS, PROP]))
 	test.check(inspector._inputs[1].text.is_empty(), "Inspector shows a mixed world depth")
-	inspector._inputs[1].text_submitted.emit("-1.25")
+	var input: LineEdit = inspector._inputs[1]
+	var outside := Control.new()
+	outside.position = Vector2(24, 60)
+	outside.size = Vector2(40, 40)
+	outside.mouse_filter = Control.MOUSE_FILTER_STOP
+	var outside_presses: Array[InputEvent] = []
+	outside.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.pressed: outside_presses.append(event))
+	root.add_child(outside)
+	await process_frame
+	input.grab_focus()
+	input.text = "-9.50"
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.position = outside.get_global_rect().get_center()
+	click.pressed = true
+	root.push_input(click, true)
+	click.pressed = false
+	root.push_input(click, true)
+	test.check(not input.has_focus() and input.text.is_empty() and events.is_empty() and not editor.state().dirty,
+		"Clicking a non-focusable area discards the draft without publishing a placement")
+	test.check(outside_presses.size() == 1, "Discarding preserves the original outside click")
+	outside.queue_free()
+	await process_frame
+	input.grab_focus()
+	input.text = "-1.25"
+	var enter := InputEventKey.new()
+	enter.keycode = KEY_ENTER
+	enter.pressed = true
+	root.push_input(enter, true)
 	test.check(events.size() == 1 and events[0].changes.size() == 2 and editor.state().revision == 1, "One Inspector batch publishes one revision")
 	test.check(is_equal_approx(rig_truss.global_position.z, 1.25) and is_equal_approx(prop.global_position.z, 1.25), "MVR Y maps to negative Godot Z")
 	test.check(await editor.history(false) and not editor.state().dirty, "Undo restores absent truss Matrix and the original prop")

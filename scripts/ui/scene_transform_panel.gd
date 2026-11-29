@@ -89,6 +89,18 @@ func _reset(index: int) -> void:
 	if index < _confirmed.size():
 		_inputs[index].text = _confirmed[index]
 
+# A viewport or label click may leave a LineEdit focused. End its draft without consuming the click.
+func _input(event: InputEvent) -> void:
+	if not event is InputEventMouseButton or not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:
+		return
+	var field := get_viewport().gui_get_focus_owner() as LineEdit
+	if field == null or not _inputs.has(field):
+		return
+	var row := field.get_parent() as Control
+	var local_position: Vector2 = row.get_global_transform_with_canvas().affine_inverse() * event.position
+	if not Rect2(Vector2.ZERO, row.size).has_point(local_position):
+		field.release_focus()
+
 func _field_input(event: InputEvent, index: int) -> void:
 	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 		_reset(index)

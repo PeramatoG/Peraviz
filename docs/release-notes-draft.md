@@ -1,5 +1,7 @@
 # Peraviz v0.x.x
 
+- Clicking outside a Transform field discards its draft, including clicks on controls that do not take keyboard focus.
+
 - Fixture placement stays editable when Perastage layer appearance metadata references a scene Layer UUID. Actual duplicate layers and unsafe parent matrices still block edits with a specific diagnostic.
 
 - Added an Inspector for numerical position and rotation of canonical scene objects in world or parent-local MVR coordinates. Selection batches share the existing history and preserve imported dimensions, live DMX and canonical PVZ/MVR persistence. Inspector numeric fields include draft steppers suited to their units.
