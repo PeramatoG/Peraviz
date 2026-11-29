@@ -1,5 +1,7 @@
 extends VBoxContainer
 
+const NumericStepper = preload("res://scripts/ui/numeric_field_stepper.gd")
+
 var _document: RefCounted
 var _uuid: String
 var _current: String
@@ -140,7 +142,7 @@ func _add_assignment(number: int, footprint: int) -> void:
 		input.max_length = 5
 		input.text_changed.connect(func(_text: String) -> void: _validate_drafts())
 		input.focus_exited.connect(func() -> void: _validate_drafts(true))
-		row.add_child(input)
+		NumericStepper.mount(row, input, 1.0, 0, 1.0, 32768.0 if input == universe else 512.0, 1.0)
 	_drafts[number] = {"universe": universe, "address": address, "footprint": footprint}
 
 func _validate_drafts(preview: bool = false) -> Array:

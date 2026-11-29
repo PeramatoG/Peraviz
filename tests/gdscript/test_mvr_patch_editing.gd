@@ -30,6 +30,8 @@ func run() -> void:
 	test.check(panel != null and panel._rows.get_child_count() == 1, "Single fixture exposes just its existing patch row")
 	var inputs: Array = panel._rows.get_child(0).find_children("*", "LineEdit", true, false)
 	test.check(inputs.size() == 2 and inputs[0].text == "1" and inputs[1].text == "1", "Inspector displays authored 1-based universe/address")
+	inputs[0].get_parent().find_child("Increase", true, false).pressed.emit()
+	test.check(inputs[0].text == "2" and not editor.state().dirty, "Universe arrows only change the draft")
 	var warning: Label = panel._rows.get_child(0).get_node("UniverseBoundaryWarning")
 	inputs[1].grab_focus()
 	inputs[1].text = "512"

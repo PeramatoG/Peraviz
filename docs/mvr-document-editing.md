@@ -1,5 +1,7 @@
 # MVR document editing foundation and canonical Patch editor
 
+The same document also owns canonical Matrix edits. See [Scene editing architecture](scene-editing-architecture.md) for UUIDs, math, transactions and placement rendering.
+
 ## Ownership and standards
 
 The scene-owned native `PeravizMvrDocument` owns an immutable disk snapshot of the

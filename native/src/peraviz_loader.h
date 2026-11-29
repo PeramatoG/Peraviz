@@ -15,6 +15,7 @@
 #include "gdtf_runtime/fixture_mode_preparation.h"
 #include <future>
 #include <optional>
+#include <unordered_map>
 
 namespace peraviz::runtime { class PeravizVisualRuntimeCore; }
 
@@ -42,6 +43,7 @@ public:
     Array finish_load_mvr();
     Dictionary get_load_metrics() const;
     Array get_fixtures_patch() const;
+    bool commit_document_transforms(const Ref<PeravizMvrDocument> &document);
     void sync_document_inversions(const Array &values);
     Dictionary document_mode_catalog(const String &uuid);
     bool document_mode_has_potential_overlap(const String &uuid, const String &mode, const Array &assignments = Array());
@@ -93,6 +95,8 @@ private:
     std::optional<peraviz::SceneSetupPreparation> prepared_;
     struct StagedPatch { std::string uuid; peraviz::SceneModel::FixturePatch patch; peraviz::runtime::CompiledRuntimeScene compiled; int offset; peraviz::gdtf_runtime::AutoSpanPolicy policy; };
     std::optional<StagedPatch> staged_patch_;
+    void index_scene_placements();
+    std::unordered_map<std::string, size_t> scene_placements_;
     peraviz::SceneModel last_scene_model_;
     std::map<std::string, peraviz::gdtf_runtime::GdtfModeCatalog> mode_catalogs_;
     const peraviz::gdtf_runtime::GdtfModeCatalog &mode_catalog(const std::string &path);

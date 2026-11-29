@@ -17,16 +17,19 @@ std::string bytes(const std::filesystem::path &p) {
     return {std::istreambuf_iterator<char>(in), {}};
 }
 // Generate public synthetic MVRs with unknown XML, namespace extensions and large repeated resources.
-bool archive(const std::filesystem::path &p, const std::string &body, const std::string &extra = {}) {
+bool archive(const std::filesystem::path &p, const std::string &body, const std::string &extra = {},
+             const std::string &group_matrix = "{1,0,0}{0,1,0}{0,0,1}{1,2,3}",
+             const std::string &additional_layers = {}) {
     peraviz::archive::ZipArchive zip;
     if (!zip.open_create_or_modify(p))
         return false;
     const std::string xml =
         "<?xml version='1.0' encoding='UTF-8'?><GeneralSceneDescription verMajor='1' verMinor='6' "
         "xmlns:x='urn:vendor' x:extra='untouched'><UserData><Data provider='Other'><x:Thing>&amp; "
-        "preserved</x:Thing></Data></UserData><Scene><Layers><Layer uuid='layer'><ChildList><GroupObject "
-        "uuid='group' name='Éclairage'><Matrix>{1,0,0}{0,1,0}{0,0,1}{1,2,3}</Matrix><ChildList>" +
-        body + "</ChildList></GroupObject></ChildList></Layer></Layers></Scene></GeneralSceneDescription>";
+        "preserved</x:Thing></Data><Data provider='Perastage'><PerastageLayerAppearance uuid='33333333-3333-4333-8333-333333333333'/></Data>"
+        "</UserData><Scene><Layers><Layer uuid='33333333-3333-4333-8333-333333333333'><Matrix>{1,0,0}{0,1,0}{0,0,1}{0,0,1000}</Matrix><ChildList><GroupObject "
+        "uuid='44444444-4444-4444-8444-444444444444' name='Éclairage'><Matrix>" + group_matrix + "</Matrix><ChildList>" +
+        body + "</ChildList></GroupObject></ChildList></Layer>" + additional_layers + "</Layers></Scene></GeneralSceneDescription>";
     return zip.write_file("GeneralSceneDescription.xml", xml) &&
            zip.write_file("géométrie.bin", std::string(3 * 1024 * 1024, 'Z')) &&
            zip.write_file("type.gdtf", "immutable GDTF") &&
@@ -42,11 +45,97 @@ std::string fixture(const std::string &id, const std::string &fields = {}) {
            "break='0'>7</Address></Addresses><x:Unknown><![CDATA[<exact>]]></x:Unknown>" +
            fields + "</Fixture>";
 }
+// Exercises shape-preserving canonical placement, atomic history and exact XML restoration.
+bool test_placement(const std::filesystem::path &root) {
+    using namespace peraviz::document;
+    const std::string source_matrix=" {2.0, 0,0}{0.25,3,0}{0,0,-4}{250, 200,300} ";
+    const auto p=root/"placement.mvr";
+    const std::string group="44444444-4444-4444-8444-444444444444";
+    const std::string layer="33333333-3333-4333-8333-333333333333";
+    if (!archive(p,fixture(a,"<Matrix>"+source_matrix+"</Matrix>")+fixture(b))) return false;
+    MvrDocument doc;
+    if (!check(doc.open(p) && doc.object(a) && doc.object(group),"Indexes canonical objects and their group hierarchy")) return false;
+    const auto source=doc.xml();
+    const auto original=doc.object(a)->current.matrix;
+    const auto world=doc.placement(*doc.object(a),true);
+    if (!check(world && world->columns[3]==Axis3{251,202,1303},"World placement composes group and elevation despite a vendor layer reference")) return false;
+    if (!check(!doc.prepare_component({a,layer},false,false,0,1.) && doc.revision()==0 && doc.xml()==source,
+               "Layer and mixed invalid targets reject atomically")) return false;
+    if (!check(!doc.prepare_component({a},false,false,0,std::numeric_limits<double>::infinity()),"Non-finite edits are rejected")) return false;
+    if (!check(doc.prepare_component({a},false,false,0,0.25) && doc.commit() &&
+               doc.revision()==0 && !doc.can_undo() && doc.xml()==source,"A placement no-op preserves revision, history and source")) return false;
+    if (!check(doc.prepare_component({a,b},true,false,2,2.5) && doc.pending().size()==2 && doc.commit() && doc.revision()==1,
+               "A batch makes one revision for two objects")) return false;
+    if (!check(doc.xml().find(" {2.0, 0,0}{0.25,3,0}{0,0,-4}{250,200,1497} ")!=std::string::npos &&
+               doc.placement(*doc.object(b),true)->columns[3][2]==2500,
+               "Translation preserves source basis spelling and inserts optional Matrix for an addressless object")) return false;
+    if (!check(doc.prepare_history(false) && doc.commit() && doc.xml()==source &&
+               !doc.object(b)->current.present && !doc.dirty(),"Undo restores original Matrix representation and absence")) return false;
+    if (!check(doc.prepare_history(true) && doc.commit() && doc.dirty(),"Redo restores both placements")) return false;
+    doc.mark_saved();
+    for (int i=0;i<30;++i) {
+        if (!check(doc.prepare_component({a},false,true,i%3,25.+i) && doc.commit() &&
+                   same_shape(original,doc.object(a)->current.matrix),"Rotation preserves shear, mirroring and dimensions on each axis")) return false;
+    }
+    const auto rev=doc.revision();
+    if (!check(!doc.prepare_transforms({{a,original}},rev-1) && doc.revision()==rev,"Stale external revision is rejected")) return false;
+    const auto relative=doc.relative_transforms({group,a},{1.,2.,3.},{0.,0.,90.},{1.,0.,0.});
+    if (!check(relative && relative->size()==1 && relative->front().uuid==group &&
+               doc.prepare_transforms(*relative,rev) && doc.commit(),"Shared world pivot produces one selected root change")) return false;
+    if (!check(doc.export_mvr(root/"placement-export.mvr"),"Canonical placement exports")) return false;
+    MvrDocument reopened;
+    if (!check(reopened.open(root/"placement-export.mvr") &&
+               reopened.object(a)->current.matrix==doc.object(a)->current.matrix &&
+               reopened.object(b)->current.matrix==doc.object(b)->current.matrix,"Reopen preserves round-trip double placement")) return false;
+    return check(doc.prepare({a},0,true) && doc.commit() && doc.prepare_history(false) && doc.commit() &&
+                 doc.object(a)->current.matrix==reopened.object(a)->current.matrix,"Inversion interleaves with placement without modifying it");
+}
+
+// Proves world editing for rotated/scaled ancestors and guards against non-rigid conjugation.
+bool test_placement_parents(const std::filesystem::path &root) {
+    using namespace peraviz::document;
+    const auto scaled=root/"scaled.mvr";
+    if (!archive(scaled,fixture(a),{},"{0,2,0}{-3,0,0}{0,0,4}{100,200,300}")) return false;
+    MvrDocument doc;
+    if (!check(doc.open(scaled) && doc.prepare_component({a},true,false,0,-2.9) && doc.commit(),
+               "World translation uses the inverse of a rotated nonuniform parent")) return false;
+    const auto &child=*doc.object(a);
+    if (!check(std::abs(child.current.matrix.columns[3][1]-1000)<1e-9 &&
+               std::abs(doc.placement(child,true)->columns[3][0]+2900)<1e-9,
+               "World-to-local conversion preserves untouched coordinates")) return false;
+    const auto revision=doc.revision();
+    if (!check(!doc.prepare_component({a},true,true,2,45) && doc.revision()==revision,
+               "World rotation rejects local shear/size changes under anisotropic ancestors")) return false;
+    if (!check(!doc.prepare_component({a},false,true,2,45),
+               "Local rotation rejects a change to world-space physical dimensions")) return false;
+    if (!check(doc.prepare_component({a},true,true,2,-90) && doc.commit(),
+               "World rotation compatible with parent scaling is allowed")) return false;
+    if (!check(doc.prepare_history(false) && doc.commit() && doc.can_redo() &&
+               doc.prepare_component({a},false,false,2,0.75) && doc.commit() && !doc.can_redo(),
+               "A fresh placement invalidates the redo branch")) return false;
+    const auto singular=root/"singular.mvr";
+    if (!archive(singular,fixture(a),{},"{1,0,0}{0,0,0}{0,0,1}{0,0,0}") || !doc.open(singular)) return false;
+    if (!check(!doc.prepare_component({a},true,false,0,1.) && !doc.can_undo() && !doc.dirty(),
+               "A singular ancestor rejects the transaction")) return false;
+    const auto duplicate_layer=root/"duplicate-layer.mvr";
+    if (!archive(duplicate_layer,fixture(a),{},"{1,0,0}{0,1,0}{0,0,1}{0,0,0}",
+                 "<Layer uuid='33333333-3333-4333-8333-333333333333'/>") || !doc.open(duplicate_layer)) return false;
+    if (!check(!doc.prepare_component({a},true,false,0,1.) &&
+               doc.error().find("duplicated among scene layers")!=std::string::npos && !doc.dirty(),
+               "An actually duplicated scene layer remains rejected with a specific diagnostic")) return false;
+    const auto invalid=root/"invalid-placements.mvr";
+    if (!archive(invalid,fixture(a)+fixture(a)+
+        "<FocusPoint uuid='"+b+"'><Matrix>{1,0,0}{0,1,0}{0,0,1}{0,0,0}</Matrix></FocusPoint>") || !doc.open(invalid)) return false;
+    return check(!doc.prepare_component({a},false,false,0,1.) && !doc.prepare_component({b},false,false,0,1.) &&
+                 !doc.can_undo() && !doc.dirty(),"Ambiguous UUID and unpublished object type cannot be edited");
+}
+
 } // namespace
 // Exercise exact no-op bytes, field-local edits, atomic commands, history and safe exports.
 int main() {
     peraviz::runtime_storage::TemporaryWorkspace workspace("document-test");
     const auto root = workspace.path();
+    if (!test_placement(root) || !test_placement_parents(root)) return 1;
     auto source = root / "source.mvr";
     if (!archive(source,
                  fixture(a) +

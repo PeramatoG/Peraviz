@@ -1,6 +1,13 @@
 extends RefCounted
 
 signal changed
+signal operation_committed(operation: Dictionary)
+
+const TransformValidation = preload("res://scripts/scene_loading/transform_validation.gd")
+
+var _document_identity := ""
+var _preview: Array = []
+var transform_error := ""
 var native: RefCounted
 var context: Dictionary = {}
 var _owner: Node
@@ -31,8 +38,8 @@ func configure(owner: Node, shell: Node) -> void:
 	_shell._row.add_child(edit)
 	_shell._row.move_child(edit, file.get_index()+1)
 	_edit_menu = edit.get_popup()
-	_edit_menu.add_item("Undo MVR edit (Ctrl+Z)", 0)
-	_edit_menu.add_item("Redo MVR edit (Ctrl+Y / Ctrl+Shift+Z)", 1)
+	_edit_menu.add_item("Undo scene edit (Ctrl+Z)", 0)
+	_edit_menu.add_item("Redo scene edit (Ctrl+Y / Ctrl+Shift+Z)", 1)
 	_edit_menu.id_pressed.connect(func(id: int) -> void: history(id == 1))
 	_edit_menu.about_to_popup.connect(_sync_menu)
 	_export_dialog = FileDialog.new()
@@ -63,12 +70,15 @@ func open_scene(path: String, project_context: Dictionary = {}) -> void:
 	retire()
 	if _owner._status_presenter != null: _owner._status_presenter.clear_critical()
 	context = project_context.duplicate(true)
+	_document_identity = Crypto.new().generate_random_bytes(16).hex_encode()
 	if ClassDB.class_exists("PeravizMvrDocument"):
 		native = ClassDB.instantiate("PeravizMvrDocument")
 		if not native.open(ProjectSettings.globalize_path(path)): _message("MVR editing unavailable: " + str(native.state().error))
 	changed.emit()
 
 func retire() -> void:
+	cancel_transform_preview()
+	_document_identity = ""
 	_pending_open = Callable()
 	if _discard_dialog != null: _discard_dialog.hide()
 	native = null
@@ -84,9 +94,100 @@ func fixture(id: String) -> Dictionary:
 func _edit_error() -> String:
 	if native == null: return "No canonical MVR document is open."
 	if _owner._scene_load_failed: return "Reopen the scene before editing its presentation."
-	if _busy or _owner._scene_loading or _owner._dmx_controller.is_rebuilding():
+	if is_busy() or _owner._scene_loading or _owner._dmx_controller.is_rebuilding():
 		return "Wait for the current scene operation to finish."
 	return ""
+
+func object_transform(id: String, world: bool) -> Dictionary:
+	if native == null or _shell.selection.node_for(id) == null:
+		return {"editable": false, "reason": "Select an editable canonical MVR scene object."}
+	return native.object_transform(id, world)
+
+func apply_transform_component(ids: PackedStringArray, world: bool, rotate: bool, axis: int, value: float) -> bool:
+	var error := _edit_error()
+	if not error.is_empty(): return _transform_failure(error)
+	if not native.prepare_transform_component(ids, world, rotate, axis, value):
+		return _transform_failure(str(native.state().error))
+	transform_error = ""
+	return await _commit_pending("local", "Rotate objects" if rotate else "Move objects")
+
+# The caller supplies canonical parent-local matrices and the revision on which they were based.
+func apply_transforms(changes: Array, revision: int, origin: String = "external") -> bool:
+	cancel_transform_preview()
+	var error := _edit_error()
+	if not error.is_empty(): return _transform_failure(error)
+	if not native.prepare_transforms(changes, revision):
+		return _transform_failure(str(native.state().error))
+	transform_error = ""
+	return await _commit_pending(origin, "Set placement")
+
+# Preview uses the same candidate and node validation. Cancellation leaves the document and history untouched.
+func preview_transforms(changes: Array, revision: int) -> bool:
+	cancel_transform_preview()
+	var error := _edit_error()
+	if not error.is_empty(): return _transform_failure(error)
+	if not native.prepare_transforms(changes, revision):
+		return _transform_failure(str(native.state().error))
+	var values: Array = native.pending_values()
+	native.cancel()
+	_preview = _stage_placement_nodes(values)
+	if _preview.size() != values.size(): return _transform_failure("A scene object is unavailable for placement preview.")
+	_set_placement_nodes(_preview, true)
+	return true
+
+func cancel_transform_preview() -> void:
+	_set_placement_nodes(_preview, false)
+	_preview.clear()
+
+func _transform_failure(error: String) -> bool:
+	transform_error = error if not error.is_empty() else "Invalid placement request."
+	_message(transform_error)
+	return false
+
+func _stage_placement_nodes(values: Array) -> Array:
+	var staged: Array = []
+	for row in values:
+		var node: Node3D = _shell.selection.node_for(row.object_uuid)
+		var placement: Transform3D = row.runtime_transform
+		if not is_instance_valid(node) or not node.is_inside_tree() or node.top_level or not placement.is_finite():
+			return []
+		if not TransformValidation.is_basis_valid(placement.basis) or not node.transform.is_equal_approx(row.runtime_before):
+			return []
+		staged.append({"node": node, "before": node.transform, "after": placement})
+	return staged
+
+func _set_placement_nodes(staged: Array, forward: bool) -> void:
+	for entry: Dictionary in staged:
+		if is_instance_valid(entry.node):
+			entry.node.transform = entry.after if forward else entry.before
+
+func _commit_transforms(values: Array) -> bool:
+	if values.is_empty(): return native.commit()
+	var staged := _stage_placement_nodes(values)
+	if staged.size() != values.size():
+		native.cancel()
+		return _transform_failure("A published object is missing or its runtime placement disagrees with the source matrix.")
+	_set_placement_nodes(staged, true)
+	if not _owner._loader.commit_document_transforms(native):
+		_set_placement_nodes(staged, false)
+		native.cancel()
+		return _transform_failure("The native scene could not publish the prepared placement.")
+	return true
+
+# This local commit receipt is separate from any future shared-session sequence.
+func _publish_operation(values: Array, origin: String, description: String, base: int) -> void:
+	var revision: int = native.state().revision
+	if revision == base: return
+	var canonical: Array = []
+	for row: Dictionary in values:
+		var result := row.duplicate()
+		result.erase("runtime_transform")
+		result.erase("runtime_before")
+		canonical.append(result)
+	operation_committed.emit({"scope": "canonical", "document_id": _document_identity,
+		"operation_id": "%s:%d" % [_document_identity, revision], "origin": origin,
+		"base_revision": base, "revision": revision, "description": description, "changes": canonical})
+	changed.emit()
 
 func apply(ids: PackedStringArray, axis: int, value: bool) -> bool:
 	var error := _edit_error()
@@ -155,15 +256,17 @@ func apply_mode(id: String, mode: String, assignments: Array = []) -> bool:
 	_busy = true
 	return await _commit_mode(id, mode, assignments)
 
-func _commit_mode(id: String, mode: String, assignments: Array = []) -> bool:
+func _commit_mode(id: String, mode: String, assignments: Array = [], description: String = "Change DMX mode") -> bool:
 	mode_error = ""
 	mode_warnings.clear()
+	var base: int = native.state().revision
 	var started := Time.get_ticks_usec()
 	var stage: Dictionary = _owner._loader.stage_document_mode(native, id, mode, int(_owner._dmx_controller._dmx_universe_offset_input.value), assignments)
 	_owner._scene_setup_resource_metrics["mode_prepare_ms"] = (Time.get_ticks_usec() - started) / 1000.0
 	if stage.get("unchanged", false):
 		_busy = false
 		return true
+	var values: Array = native.pending_values()
 	if stage.get("ok", false):
 		mode_error = await preload("res://scripts/document/fixture_mode_transaction.gd").install(_owner, native, stage, _owner._scene_load_generation)
 	else:
@@ -176,7 +279,7 @@ func _commit_mode(id: String, mode: String, assignments: Array = []) -> bool:
 		return false
 	mode_warnings = stage.get("warnings", [])
 	_busy = false
-	changed.emit()
+	_publish_operation(values, "local", description, base)
 	if _owner._status_presenter != null: _owner._status_presenter.notify_warnings(mode_warnings)
 	return true
 
@@ -186,15 +289,21 @@ func history(redo: bool) -> bool:
 		_message(error)
 		return false
 	if not native.prepare_history(redo): return false
-	return await _commit_pending()
+	return await _commit_pending("local", "Redo scene edit" if redo else "Undo scene edit")
 
 # The staged native document command is published only after the exclusive runtime boundary succeeds.
-func _commit_pending() -> bool:
+func _commit_pending(origin: String = "local", description: String = "") -> bool:
 	_busy = true
-	if native.pending_mode(): return await _commit_mode("", "")
+	if native.pending_mode(): return await _commit_mode("", "", [], description)
 	var values: Array = native.pending_values()
+	var base: int = native.state().revision
+	if native.pending_transform():
+		var placed := _commit_transforms(values)
+		_busy = false
+		if placed: _publish_operation(values, origin, description, base)
+		return placed
 	var runtime = _owner._dmx_controller._dmx_fixture_runtime
-	if native.pending_patch(): return await _commit_patch(values, runtime)
+	if native.pending_patch(): return await _commit_patch(values, runtime, base, description)
 	var triples := PackedInt32Array()
 	if runtime != null:
 		for row in values:
@@ -213,11 +322,11 @@ func _commit_pending() -> bool:
 		# Poll the existing presentation owner with held native input; no packet or geometry rebuild is required.
 		runtime.apply_visual_frame(_owner._dmx_controller._dmx_receiver,_owner,_owner._fixture_light_apply_service,0.0)
 	_busy = false
-	changed.emit()
+	if committed: _publish_operation(values, origin, description if not description.is_empty() else "Change Pan/Tilt inversion", base)
 	return committed
 
 # Replace routes in place, or install a new renderer layout when clipping changes the available controls.
-func _commit_patch(values: Array, runtime) -> bool:
+func _commit_patch(values: Array, runtime, base: int, description: String) -> bool:
 	var row: Dictionary = values[0]
 	var candidate: Dictionary = _owner._loader.stage_document_patch(row.fixture_uuid, row.addresses, int(_owner._dmx_controller._dmx_universe_offset_input.value), native)
 	var adapter = _owner._fixture_light_apply_service._dense_adapter
@@ -246,7 +355,7 @@ func _commit_patch(values: Array, runtime) -> bool:
 		_owner._fixture_row_provider.set_dmx_state(runtime._bindings, runtime._unbound)
 		runtime.apply_visual_frame(_owner._dmx_controller._dmx_receiver, _owner, _owner._fixture_light_apply_service, 0.0)
 	_busy = false
-	changed.emit()
+	if committed: _publish_operation(values, "local", description if not description.is_empty() else "Change DMX patch", base)
 	if _owner._status_presenter != null: _owner._status_presenter.notify_warnings(patch_warnings)
 	return committed
 
@@ -275,10 +384,10 @@ func _message(text: String, severity: StatusPresenter.Severity = StatusPresenter
 	if _owner._status_presenter != null: _owner._status_presenter.notify(text, severity)
 
 func is_busy() -> bool:
-	return _busy
+	return _busy or not _preview.is_empty()
 
 func guard_open(action: Callable) -> bool:
-	if _busy or _owner._dmx_controller.is_rebuilding():
+	if is_busy() or _owner._dmx_controller.is_rebuilding():
 		_message("Wait for the current scene operation to finish.", StatusPresenter.Severity.WARNING)
 		return false
 	if not state().dirty: return true

@@ -48,6 +48,8 @@ Failures retain the prior project and pending document edits. Reopening imports
 this embedded edited MVR. Existing version-1 PVZ archives and missing optional
 JSON metadata remain supported; the project format version is unchanged.
 
+Canonical placement edits are included as Matrix children in scene.mvr. See [Scene editing architecture](scene-editing-architecture.md).
+
 ### `visual_settings.json`
 
 Peraviz visual settings captured from the current runtime settings where available. The file is a JSON object and is ready for future expansion as additional visual-only project state becomes stable.

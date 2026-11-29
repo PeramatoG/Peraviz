@@ -1,5 +1,7 @@
 extends VBoxContainer
 
+const NumericStepper = preload("res://scripts/ui/numeric_field_stepper.gd")
+
 const Palette = preload("res://scripts/ui/ui_palette.gd")
 
 var _document: RefCounted
@@ -29,6 +31,11 @@ func refresh() -> void:
 	visible = not _selection.ids.is_empty()
 	_message.text = ""
 	if _selection.ids.is_empty(): return
+	for id in _selection.ids:
+		var node := _selection.node_for(id)
+		if node == null or str(node.get_meta("peraviz_type", "")) != "fixture":
+			hide()
+			return
 	if _selection.ids.size() != 1:
 		var first: Array = _document.fixture(_selection.ids[0]).get("addresses", [])
 		var mixed := false
@@ -61,6 +68,7 @@ func _add_row(id: String, entry: Dictionary, enabled: bool, footprint: int, show
 		heading.text = ("MVR break %d · %d slots · Required" % [entry["break"], footprint]) if footprint > 0 else ("MVR break %d · Unused" % entry["break"])
 		if footprint == 0 and enabled:
 			var remove := Button.new()
+			remove.name = "RemoveUnusedBreak"
 			remove.text = "Remove"
 			remove.tooltip_text = "Remove this unused authored break assignment."
 			box.add_child(remove)
@@ -90,7 +98,7 @@ func _add_row(id: String, entry: Dictionary, enabled: bool, footprint: int, show
 		input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		input.editable = enabled
 		input.tooltip_text = "Press Enter to apply. Leaving the field discards unconfirmed changes."
-		column.add_child(input)
+		NumericStepper.mount(column, input, 1.0, 0, 1.0, 32768.0 if field == "universe" else 512.0)
 		input.text_changed.connect(func(value: String) -> void:
 			_message.text = ""
 			if field == "address":
@@ -156,7 +164,7 @@ func _add_missing(id: String, mode: String, footprints: Dictionary) -> void:
 			input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			input.max_length = 5
 			input.text_changed.connect(func(_text: String) -> void: _message.text = "")
-			row.add_child(input)
+			NumericStepper.mount(row, input, 1.0, 0, 1.0, 32768.0 if input == universe else 512.0, 1.0)
 		var warning := _add_boundary_warning(box)
 		var footprint: int = footprints[number]
 		address.text_changed.connect(func(value: String) -> void: _preview_boundary(warning, value, number, footprint))
