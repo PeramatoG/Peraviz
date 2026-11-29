@@ -96,7 +96,10 @@ class MvrDocument {
     bool prepare_component(const std::vector<std::string> &ids, bool world, bool rotate, int axis, double value);
     std::optional<std::vector<TransformRequest>> relative_transforms(const std::vector<std::string> &ids,
         const Axis3 &delta_metres, const Axis3 &angles, const Axis3 &pivot_metres);
-    bool prepare_transforms(const std::vector<TransformRequest> &requests, uint64_t expected_revision);
+    std::vector<const SceneObject *> selection_roots(const std::vector<std::string> &ids);
+    std::optional<std::vector<TransformRequest>> rigid_transforms(const std::vector<std::string> &ids,
+        const Axis3 &delta_metres, const Placement &rotation, const Axis3 &pivot_metres, bool individual);
+    bool prepare_transforms(const std::vector<TransformRequest> &requests, uint64_t expected_revision, bool preview = false);
     bool pending_transform() const { return !pending_.empty() && pending_[0].kind == Change::Kind::Transform; }
     bool commit();
     void cancel();
@@ -129,7 +132,6 @@ class MvrDocument {
     void index_objects(const std::vector<const tinyxml2::XMLElement *> &elements,
                        const tinyxml2::XMLElement *layers, const std::map<std::string, int> &counts);
     std::optional<Placement> parent_placement(const SceneObject &object, std::string *reason = nullptr) const;
-    std::vector<const SceneObject *> selection_roots(const std::vector<std::string> &ids);
     std::optional<XmlEdit> matrix_edit(const SceneObject &object, const MatrixValue &value) const;
     void index_mode(Fixture &fixture, const tinyxml2::XMLElement *node);
     std::vector<XmlEdit> mode_edits(const Fixture &fixture, const ModeValue &state) const;

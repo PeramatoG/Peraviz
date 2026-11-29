@@ -77,6 +77,14 @@ bool test_placement(const std::filesystem::path &root) {
         if (!check(doc.prepare_component({a},false,true,i%3,25.+i) && doc.commit() &&
                    same_shape(original,doc.object(a)->current.matrix),"Rotation preserves shear, mirroring and dimensions on each axis")) return false;
     }
+    const auto turn=axis_rotation({0.,0.,1.},1.57079632679489661923);
+    if (!check(turn && std::abs(turn->columns[0][0])<1e-12 && turn->columns[0][1]>0.999999,
+               "Axis-angle follows right-handed MVR rotation")) return false;
+    const auto own=doc.rigid_transforms({a,b},{},*turn,{},true);
+    if (!check(own && own->size()==2 &&
+               own->at(0).matrix.columns[3]==doc.object(a)->current.matrix.columns[3] &&
+               own->at(1).matrix.columns[3]==doc.object(b)->current.matrix.columns[3],
+               "Individual origins remain fixed during shared-axis rotation")) return false;
     const auto rev=doc.revision();
     if (!check(!doc.prepare_transforms({{a,original}},rev-1) && doc.revision()==rev,"Stale external revision is rejected")) return false;
     const auto relative=doc.relative_transforms({group,a},{1.,2.,3.},{0.,0.,90.},{1.,0.,0.});
