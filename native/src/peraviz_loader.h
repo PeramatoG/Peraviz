@@ -6,6 +6,7 @@
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
+#include <godot_cpp/variant/packed_string_array.hpp>
 #include <godot_cpp/variant/string.hpp>
 #include <godot_cpp/variant/variant.hpp>
 
@@ -65,6 +66,7 @@ public:
     bool set_runtime_table_cell_for_test(const String &table_id, const String &row_uuid, int column_index, const Variant &value);
 
 private:
+    static PackedStringArray serialize_clipped_fixtures(const peraviz::runtime::CompiledRuntimeScene &scene);
     Dictionary serialize_compiled_scene(const peraviz::runtime::CompiledRuntimeScene &scene, int universe_offset,
         const peraviz::presentation::ControlGroupAnalysis &controls,
         const std::vector<peraviz::presentation::RenderEmitterGroup> &groups, bool pack_runtime = true) const;

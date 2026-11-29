@@ -30,11 +30,15 @@ func run() -> void:
 	test.check(panel != null and panel._rows.get_child_count() == 1, "Single fixture exposes just its existing patch row")
 	var inputs: Array = panel._rows.get_child(0).find_children("*", "LineEdit", true, false)
 	test.check(inputs.size() == 2 and inputs[0].text == "1" and inputs[1].text == "1", "Inspector displays authored 1-based universe/address")
+	var warning: Label = panel._rows.get_child(0).get_node("UniverseBoundaryWarning")
 	inputs[1].grab_focus()
-	inputs[1].text = "223"
+	inputs[1].text = "512"
+	inputs[1].text_changed.emit("512")
+	test.check(warning.visible and warning.text.contains("would cross slot 512") and not editor.state().dirty,
+		"An overflow draft warns before applying and leaves the document clean")
 	inputs[0].grab_focus()
 	await process_frame
-	test.check(inputs[1].text == "1" and editor.fixture(ID_A).addresses[0].address == 1 and not editor.state().dirty, "Leaving an unconfirmed field restores its canonical value without a command")
+	test.check(inputs[1].text == "1" and not warning.visible and editor.fixture(ID_A).addresses[0].address == 1 and not editor.state().dirty, "Leaving an unconfirmed field clears the preview and restores its canonical value")
 	inputs[1].grab_focus()
 	inputs[1].text = "513"
 	var enter := InputEventKey.new()
@@ -117,12 +121,19 @@ func run() -> void:
 	test.check(await editor.apply_patch(ID_A, 0, 32768, 512), "Channel 512 at the final Art-Net universe remains editable")
 	test.check(editor.fixture(ID_A).addresses[0].address == 512 and axis(ID_A, true) == null,
 		"The last slot keeps its authored patch and drops unavailable Pan instead of continuing")
+	app.app_shell.selection.select(PackedStringArray([ID_B]))
+	app.app_shell.selection.select(PackedStringArray([ID_A]))
+	warning = panel._rows.get_child(0).get_node("UniverseBoundaryWarning")
+	test.check(warning.visible and warning.text.contains("Controls that do not fit are omitted"),
+		"The installed clipping warning remains visible on reselection")
 	test.check(is_same(fixture_before, app._scene_registry.get_fixture(ID_A))
 		and is_same(other_before, axis(ID_B, true)) and is_equal_approx(other_before.rotation_degrees.y, other_angle),
 		"Clipping keeps physical fixture identity and unrelated playback")
 	test.check(await editor.history(false) and editor.fixture(ID_A).addresses == before and axis(ID_A, true) != null,
 		"Undo restores the full routing layout and exact previous addresses")
+	test.check(not panel._rows.get_child(0).get_node("UniverseBoundaryWarning").visible, "Undo clears the installed warning")
 	test.check(await editor.history(true) and axis(ID_A, true) == null, "Redo restores strict clipping")
+	test.check(panel._rows.get_child(0).get_node("UniverseBoundaryWarning").visible, "Redo restores the installed warning")
 	test.check(await editor.history(false) and editor.fixture(ID_A).addresses == before, "Restore the original patch for serialization checks")
 	test.check(app.app_shell.selection.ids == PackedStringArray([ID_A]), "Selection survives patch commands")
 	app.app_shell.selection.select(PackedStringArray([ID_A, ID_B]))

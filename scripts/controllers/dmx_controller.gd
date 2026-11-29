@@ -106,6 +106,7 @@ func set_auto_span_policy(value: String, rebuild: bool = true) -> void:
 			_dmx_fixture_runtime._receiver_subscription_generation = _dmx_fixture_runtime._runtime_generation
 			_dmx_fixture_runtime.apply_visual_frame(_dmx_receiver, _owner, _owner._fixture_light_apply_service, 0.0)
 	_policy_changing = false
+	_owner._refresh_fixture_inspection_panel()
 
 func get_render_diagnostic_mode() -> String:
 	return _render_diagnostic_mode
@@ -280,6 +281,7 @@ func _on_dmx_universe_offset_changed(_value: float) -> void:
 		_dmx_universe_offset_input.set_value_no_signal(_dmx_fixture_runtime._runtime_universe_offset)
 		return
 	await refresh_fixture_bindings("universe_offset_changed")
+	_owner._refresh_fixture_inspection_panel()
 
 func _on_dmx_unbound_details_toggled(_button_pressed: bool) -> void:
 	_refresh_dmx_unbound_details()

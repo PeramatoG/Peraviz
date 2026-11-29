@@ -108,6 +108,8 @@ func patch_fixture(id: String) -> Dictionary:
 	var result := fixture(id).duplicate(true)
 	var capabilities: Dictionary = _owner._loader.document_patch_info(id)
 	result["breaks"] = capabilities.get("breaks", [])
+	var runtime = _owner._dmx_controller._dmx_fixture_runtime
+	result["clipped"] = runtime != null and runtime.clipped_fixtures.has(id)
 	if not capabilities.get("editable", false):
 		result["patch_editable"] = false
 		result["patch_reason"] = capabilities.get("reason", "Selected GDTF mode is unavailable")
@@ -239,6 +241,7 @@ func _commit_patch(values: Array, runtime) -> bool:
 	patch_error = ""
 	patch_warnings = candidate.get("warnings", [])
 	if not rebind:
+		runtime.clipped_fixtures = candidate.clipped_fixtures
 		runtime._receiver_subscription_generation = -1
 		_owner._fixture_row_provider.set_dmx_state(runtime._bindings, runtime._unbound)
 		runtime.apply_visual_frame(_owner._dmx_controller._dmx_receiver, _owner, _owner._fixture_light_apply_service, 0.0)

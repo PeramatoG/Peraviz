@@ -110,6 +110,7 @@ var _live_gobo_diagnostics_by_fixture: Dictionary = {}
 var _fixture_apply_plans: Dictionary = {}
 var _fixture_output_buffers: Dictionary = {}
 var _native_setup_summary: Dictionary = {}
+var clipped_fixtures := PackedStringArray()
 var _native_live_diagnostics: Dictionary = {}
 var _native_live_diagnostics_logged: bool = false
 var _fixture_time_tick_flags: Dictionary = {}
@@ -140,6 +141,7 @@ func rebuild(universe_offset: int, rebuild_reason: String = "explicit", budget: 
 	_runtime_generation += 1
 	_receiver_subscription_generation = -1
 	_last_rebuild_reason = rebuild_reason
+	clipped_fixtures.clear()
 	_runtime_universe_offset = universe_offset
 	_bindings.clear()
 	_unbound.clear()
@@ -231,6 +233,7 @@ func refresh_after_mode_edit(payload: Dictionary, affected: Array, target_summar
 	_receiver_subscription_generation = -1
 	_last_rebuild_reason = "fixture routing edit"
 	_register_compiled_runtime_setup_metadata(payload)
+	clipped_fixtures = payload.clipped_fixtures
 	_native_setup_summary["target_registry"] = target_summary
 	for uuid: String in affected:
 		if _native_fixture_ids_by_uuid.has(uuid):
@@ -535,6 +538,7 @@ func _register_native_visual_runtime_bindings(budget: SceneLoadBudget = null) ->
 		budget.phase = "native_runtime_install"
 	if _native_visual_runtime.has_method("install_compiled_scene"):
 		_native_visual_runtime.install_compiled_scene(compiled_scene)
+		clipped_fixtures = compiled_scene.get("clipped_fixtures", PackedStringArray())
 	if _sectioned_visual_frame_applier != null and _native_visual_runtime.has_method("get_visual_frame_schema"):
 		_sectioned_visual_frame_applier.install_schema(_native_visual_runtime.get_visual_frame_schema())
 	if budget != null and not await budget.checkpoint(true): return

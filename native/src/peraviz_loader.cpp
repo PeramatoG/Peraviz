@@ -459,6 +459,14 @@ Dictionary PeravizLoader::compile_visual_runtime_scene(int universe_offset) cons
 #endif
 }
 
+// Expose the compiler's installed fallback decisions to the Inspector.
+PackedStringArray PeravizLoader::serialize_clipped_fixtures(const peraviz::runtime::CompiledRuntimeScene &scene) {
+    PackedStringArray ids;
+    for (const auto &uuid : scene.clipped_fixtures)
+        ids.push_back(String::utf8(uuid.c_str()));
+    return ids;
+}
+
 // Project staged and imported native plans through the same renderer contract.
 Dictionary PeravizLoader::serialize_compiled_scene(const peraviz::runtime::CompiledRuntimeScene &scene,
     int universe_offset, const peraviz::presentation::ControlGroupAnalysis &control_analysis,
@@ -468,6 +476,7 @@ Dictionary PeravizLoader::serialize_compiled_scene(const peraviz::runtime::Compi
     PackedInt32Array integers;
     PackedFloat32Array floats;
     out["dmx_auto_span_policy"] = String::utf8(auto_span_policy_.c_str());
+    out["clipped_fixtures"] = serialize_clipped_fixtures(scene);
     const auto contract_start = std::chrono::steady_clock::now();
     // Imports use the versioned transport. A mode edit already owns a staged C++ runtime.
     if (pack_runtime) {

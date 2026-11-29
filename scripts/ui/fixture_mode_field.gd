@@ -112,7 +112,7 @@ func _describe(index: int) -> void:
 		var patch: Dictionary = assigned[number]
 		var last: int = patch.address + entry.footprint - 1
 		if last > 512:
-			_hint.text += "\nBreak %d crosses slot 512. Controls that do not fit are omitted unless Auto Span can continue this mode." % number
+			_hint.text += "\nWarning · MVR break %d crosses slot 512. Controls that do not fit are omitted unless Auto Span can continue this mode." % number
 	var unused := PackedStringArray()
 	for number in assigned:
 		if not required.has(number): unused.append(str(number))
@@ -156,7 +156,7 @@ func _validate_drafts(preview: bool = false) -> Array:
 			return []
 		entries.append({"break": number, "universe": int(u), "address": int(a)})
 		if int(a) + int(row.footprint) - 1 > 512:
-			_hint.text += "\nBreak %d crosses slot 512. Controls that do not fit are omitted unless Auto Span can continue this mode." % number
+			_hint.text += "\nWarning · MVR break %d crosses slot 512. Controls that do not fit are omitted unless Auto Span can continue this mode." % number
 	var overlap := _overlap
 	if preview and not entries.is_empty():
 		if entries != _draft_preview:

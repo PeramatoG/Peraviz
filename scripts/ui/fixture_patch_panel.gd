@@ -1,5 +1,7 @@
 extends VBoxContainer
 
+const Palette = preload("res://scripts/ui/ui_palette.gd")
+
 var _document: RefCounted
 var _selection: SceneSelection
 var _rows := VBoxContainer.new()
@@ -46,11 +48,11 @@ func refresh() -> void:
 	for entry in entries:
 		var number: int = entry["break"]
 		missing.erase(number)
-		_add_row(id, entry, enabled, footprints.get(number, 0), show_breaks or number != 0)
+		_add_row(id, entry, enabled, footprints.get(number, 0), show_breaks or number != 0, info.get("clipped", false))
 	if not missing.is_empty() and info.get("editable", false):
 		_add_missing(id, info.get("dmx_mode", ""), missing)
 
-func _add_row(id: String, entry: Dictionary, enabled: bool, footprint: int, show_break: bool) -> void:
+func _add_row(id: String, entry: Dictionary, enabled: bool, footprint: int, show_break: bool, clipped: bool) -> void:
 	var box := VBoxContainer.new()
 	_rows.add_child(box)
 	var heading := Label.new()
@@ -68,6 +70,12 @@ func _add_row(id: String, entry: Dictionary, enabled: bool, footprint: int, show
 	box.add_child(heading)
 	var row := HBoxContainer.new()
 	box.add_child(row)
+	var warning := _add_boundary_warning(box)
+	var installed: String = ""
+	if clipped and footprint > 0 and int(entry.address) + footprint - 1 > 512:
+		installed = "Warning · MVR break %d crosses slot 512. Controls that do not fit are omitted." % entry["break"]
+	warning.text = installed
+	warning.visible = not installed.is_empty()
 	for field in ["universe", "address"]:
 		var column := VBoxContainer.new()
 		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -83,18 +91,26 @@ func _add_row(id: String, entry: Dictionary, enabled: bool, footprint: int, show
 		input.editable = enabled
 		input.tooltip_text = "Press Enter to apply. Leaving the field discards unconfirmed changes."
 		column.add_child(input)
-		input.text_changed.connect(func(_value: String) -> void: _message.text = "")
-		input.focus_exited.connect(func() -> void: input.text = str(entry[field]))
+		input.text_changed.connect(func(value: String) -> void:
+			_message.text = ""
+			if field == "address":
+				_preview_boundary(warning, value, entry["break"], footprint, int(entry.address), installed))
+		var reset := func() -> void:
+			input.text = str(entry[field])
+			if field == "address":
+				warning.text = installed
+				warning.visible = not installed.is_empty()
+		input.focus_exited.connect(reset)
 		input.gui_input.connect(func(event: InputEvent) -> void:
 			if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
-				input.text = str(entry[field])
+				reset.call()
 				input.accept_event()
 				input.release_focus())
 		input.text_submitted.connect(func(text: String) -> void:
 			# Submit only this field; another field's unconfirmed draft never enters a document command.
 			var raw := text.strip_edges()
 			var maximum := 32768 if field == "universe" else 512
-			input.text = str(entry[field])
+			reset.call()
 			if not raw.is_valid_int() or int(raw) < 1 or int(raw) > maximum:
 				_message.text = "%s must be a whole number from 1 to %d." % [field.capitalize(), maximum]
 				return
@@ -103,6 +119,23 @@ func _add_row(id: String, entry: Dictionary, enabled: bool, footprint: int, show
 			if not await _document.apply_patch(id, int(entry["break"]), universe, address): _message.text = _document.patch_error
 			elif not _document.patch_warnings.is_empty(): _message.text = "\n".join(_document.patch_warnings))
 
+func _add_boundary_warning(parent: VBoxContainer) -> Label:
+	var warning := Label.new()
+	warning.name = "UniverseBoundaryWarning"
+	warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	warning.add_theme_font_size_override("font_size", 12)
+	warning.add_theme_color_override("font_color", Palette.AMBER)
+	warning.hide()
+	parent.add_child(warning)
+	return warning
+
+func _preview_boundary(warning: Label, value: String, number: int, footprint: int, current: int = 0, installed: String = "") -> void:
+	var raw := value.strip_edges()
+	var address := int(raw) if raw.is_valid_int() else 0
+	warning.text = installed
+	if address != current and address >= 1 and address <= 512 and footprint > 0 and address + footprint - 1 > 512:
+		warning.text = "Warning · MVR break %d would cross slot 512. Controls that do not fit are omitted unless Auto Span can continue this mode." % number
+	warning.visible = not warning.text.is_empty()
 
 func _add_missing(id: String, mode: String, footprints: Dictionary) -> void:
 	var inputs: Dictionary = {}
@@ -124,6 +157,9 @@ func _add_missing(id: String, mode: String, footprints: Dictionary) -> void:
 			input.max_length = 5
 			input.text_changed.connect(func(_text: String) -> void: _message.text = "")
 			row.add_child(input)
+		var warning := _add_boundary_warning(box)
+		var footprint: int = footprints[number]
+		address.text_changed.connect(func(value: String) -> void: _preview_boundary(warning, value, number, footprint))
 		inputs[number] = [universe, address]
 	var add := Button.new()
 	add.text = "Add required assignments"

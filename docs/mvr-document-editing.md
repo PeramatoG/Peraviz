@@ -257,7 +257,9 @@ Edits that change only byte routes use the existing routing-only transaction.
 Any start address from 1 to 512 is valid in a valid Art-Net universe. Without an
 eligible Auto Span continuation, only complete controls within the authored
 universe are evaluated. Peraviz omits split multi-byte controls and dependent
-groups without inventing bytes. A patch or mode edit that clips or restores
+groups without inventing bytes. The Inspector warns before applying an address
+or mode that would cross slot 512. Patch keeps the warning visible for breaks
+using the installed clipping fallback. A patch or mode edit that clips or restores
 controls updates the presentation bindings atomically while retaining physical
 geometry. Required-break removal remains rejected if it would invalidate the
 authored patch.

@@ -66,6 +66,7 @@ func configure(selection: SceneSelection, provider: FixtureRowProvider, document
 # The import hook refreshes the selected object only. It never creates fixture rows.
 func refresh(_rows: Array) -> void:
 	if is_node_ready(): _render()
+	if _patch_panel != null: _patch_panel.refresh()
 
 func finish_visible_refresh(budget: SceneLoadBudget) -> bool:
 	return budget.valid()

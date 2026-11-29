@@ -199,6 +199,7 @@ Dictionary PeravizLoader::stage_document_patch(const String &uuid, const Array &
         replacement["rebind"] = true;
         return replacement;
     }
+    out["clipped_fixtures"] = serialize_clipped_fixtures(candidate);
     staged_patch_ = StagedPatch{id, proposed, std::move(candidate), universe_offset, routing.policy};
     out["ok"] = true;
     out["warnings"] = warnings;

@@ -9,7 +9,7 @@
 - Centered notifications in the bottom status bar and shortened DMX patch warnings.
 
 - Added an Inspector GDTF Mode selector for canonical MVR fixtures. Apply rebinds the live DMX runtime, reuses compatible geometry and supports alternative roots. Exact mode names, routed footprints and patch diagnostics come from the referenced GDTF. Mode changes join shared Undo/Redo and persist through PVZ Save and MVR Export.
-- DMX patch and mode edits accept any start channel from 1 to 512. When Auto Span does not apply, controls that need bytes beyond their authored universe are omitted. Complete controls remain active, and Undo restores the previous routing.
+- DMX patch and mode edits accept any start channel from 1 to 512. The Inspector warns before applying edits that cross the universe boundary and continues to show a warning in Patch when controls are omitted. Complete controls remain active, and Undo restores the previous routing.
 - Added inline break assignments for mode changes, with one Apply and one Undo/Redo for the completed patch and mode. The Inspector can select a valid replacement for an absent or unresolved MVR mode and restore the prior unbound state on Undo. A failed renderer rollback attempts a controlled recovery and reports a persistent error if playback must stop.
 - Centralized footer notice severity and timing, retained contextual editing errors, and tracked missing Godot icon import metadata. Normalized the project defaults using pinned Godot serialization while preserving the effective settings and existing user preference storage.
 
