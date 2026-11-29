@@ -29,6 +29,11 @@ func refresh() -> void:
 	visible = not _selection.ids.is_empty()
 	_message.text = ""
 	if _selection.ids.is_empty(): return
+	for id in _selection.ids:
+		var node := _selection.node_for(id)
+		if node == null or str(node.get_meta("peraviz_type", "")) != "fixture":
+			hide()
+			return
 	if _selection.ids.size() != 1:
 		var first: Array = _document.fixture(_selection.ids[0]).get("addresses", [])
 		var mixed := false

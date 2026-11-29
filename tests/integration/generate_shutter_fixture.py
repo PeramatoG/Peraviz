@@ -140,7 +140,7 @@ def generate(path: Path, outputs=4, shared=False, split=False, gobo=False, absen
     if split_universes: addresses += '<Address break="1">3.1</Address><Address break="2">4.1</Address>'
     if ((not shared and not banks) or cell_colors) and not absent:
         for bank in range((outputs-1)//(500//width)+1): addresses += f'<Address break="{bank+1}">{bank+3}.1</Address>'
-    source = '<GeneralSceneDescription verMajor="1" verMinor="6"><Scene><Layers><Layer uuid="layer"><ChildList><Fixture uuid="50000000-0000-0000-0000-000000000001" name="Public Shutter"><Matrix>{1,0,0}{0,1,0}{0,0,1}{0,0,3000}</Matrix><GDTFSpec>public.gdtf</GDTFSpec><GDTFMode>Mode</GDTFMode><Addresses>'+addresses+'</Addresses></Fixture></ChildList></Layer></Layers></Scene></GeneralSceneDescription>'
+    source = '<GeneralSceneDescription verMajor="1" verMinor="6"><Scene><Layers><Layer uuid="51000000-0000-0000-0000-000000000001"><ChildList><Fixture uuid="50000000-0000-0000-0000-000000000001" name="Public Shutter"><Matrix>{1,0,0}{0,1,0}{0,0,1}{0,0,3000}</Matrix><GDTFSpec>public.gdtf</GDTFSpec><GDTFMode>Mode</GDTFMode><Addresses>'+addresses+'</Addresses></Fixture></ChildList></Layer></Layers></Scene></GeneralSceneDescription>'
     if fixtures>1:
         start=source.index('<Fixture '); end=source.index('</Fixture>',start)+len('</Fixture>')
         original=source[start:end]

@@ -111,6 +111,20 @@ func run() -> void:
 	Probe.check(self,baseline,4,1.0)
 	for now in [3.01,3.08,3.11,4.08,8.08]: adapter._native.advance_shutters(adapter._generation,now)
 	Probe.resources(self,baseline)
+	var fixture_uuid := "50000000-0000-0000-0000-000000000001"
+	var selected: PackedStringArray = PackedStringArray([fixture_uuid])
+	var placement: Node3D = app._scene_registry.get_fixture(fixture_uuid)
+	var shaft: MeshInstance3D = baseline[cell_index(0)].beam
+	var shaft_before := shaft.global_transform
+	var local_shaft := placement.global_transform.affine_inverse() * shaft_before
+	var held_shutters: PackedFloat32Array = adapter._native.shutter_values()
+	test.check(await app.app_shell.document.apply_transform_component(selected, true, false, 0, 0.5),
+		"World placement commits while gobo, shutter, reference beams and surfaces are installed")
+	await process_frame
+	test.check(shaft.global_transform != shaft_before and (placement.global_transform.affine_inverse() * shaft.global_transform).is_equal_approx(local_shaft),
+		"Moving a fixture translates the existing beam and optic hierarchy")
+	test.check(held_shutters == adapter._native.shutter_values(), "Placement leaves current shutter presentation held")
+	Probe.resources(self,baseline)
 	test.check(app._active_beam_renderer._resource_revision == revision,"No flash recreates beam/gobo resources")
 	var registry: RefCounted = app._native_target_registry._gobo_resources
 	var target: int = adapter._outputs[cell_index(0)].canonical_id

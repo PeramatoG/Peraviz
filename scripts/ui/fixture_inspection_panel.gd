@@ -10,6 +10,7 @@ var _inversion_box: VBoxContainer
 var _inversion_rows: Array = []
 var _patch_panel: VBoxContainer
 var _mode_field: VBoxContainer
+var _transform_panel: VBoxContainer
 
 func _ready() -> void:
 	build_ui()
@@ -61,6 +62,10 @@ func configure(selection: SceneSelection, provider: FixtureRowProvider, document
 		_details.get_parent().add_child(_mode_field)
 		_details.get_parent().move_child(_mode_field, 1)
 		_mode_field.configure(_document)
+		_transform_panel = preload("res://scripts/ui/scene_transform_panel.gd").new()
+		_details.get_parent().add_child(_transform_panel)
+		_details.get_parent().move_child(_transform_panel, 1)
+		_transform_panel.configure(_document, _selection)
 	_render()
 
 # The import hook refreshes the selected object only. It never creates fixture rows.
@@ -74,11 +79,12 @@ func finish_visible_refresh(budget: SceneLoadBudget) -> bool:
 func _render() -> void:
 	if _details == null: return
 	_render_inversions()
+	_details.size_flags_vertical = Control.SIZE_FILL if _selection != null and _selection.ids.size() > 1 else Control.SIZE_EXPAND_FILL
 	if _mode_field != null: _mode_field.show_fixture("")
-	_details.text = "INSPECTOR\n\nSelect an object in the scene or explorer.\n\nSelect canonical fixtures to edit MVR inversion. Other properties remain read-only."
+	_details.text = "INSPECTOR\n\nSelect an object in the scene or explorer.\n\nSelect a canonical object to edit its placement. Fixtures also expose DMX controls."
 	if _selection == null or _selection.ids.is_empty(): return
 	if _selection.ids.size() > 1:
-		_details.text = "INSPECTOR\n\n%d objects selected\n\nPan/Tilt inversion applies atomically to the complete validated fixture selection. Other properties remain read-only." % _selection.ids.size()
+		_details.text = "INSPECTOR\n\n%d objects selected" % _selection.ids.size()
 		return
 	var id: String = _selection.ids[0]
 	var node := _selection.node_for(id)
@@ -90,7 +96,6 @@ func _render() -> void:
 	if kind == "fixture":
 		if _mode_field != null: _mode_field.show_fixture(id)
 		text += "Fixture ID: %s\n\nFixture / GDTF\n%s\n\nAuthored patch · edit below\nPrimary universe: %s\nPrimary address: %s\n" % [_value(row, "fixture_id"), _value(row, "fixture_type"), _value(row, "universe"), _value(row, "address")]
-	text += "\nTransform · local Godot coordinates\nPosition (m): %s\nRotation (°): %s\nScale: %s\n" % [node.position, node.rotation_degrees, node.scale]
 	if kind == "fixture":
 		var info: Dictionary = _document.fixture(id) if _document != null else {}
 		text += "\nPan/Tilt inversion · MVR\n%s\n\nDiagnostics / compatibility\n%s\n%s" % ["Canonical MVR inversion controls below." if info.get("editable",false) else info.get("reason","Unavailable in this preview."), row.get("binding_status", "—"), row.get("binding_detail", "")]
@@ -104,6 +109,11 @@ func _value(row: Dictionary, key: String) -> String:
 func _render_inversions() -> void:
 	var ids := _selection.ids if _selection != null else PackedStringArray()
 	_inversion_box.visible = not ids.is_empty()
+	for id in ids:
+		var node := _selection.node_for(id)
+		if node == null or str(node.get_meta("peraviz_type", "")) != "fixture":
+			_inversion_box.hide()
+			return
 	var entries: Array = []
 	var reason := ""
 	for id in ids:

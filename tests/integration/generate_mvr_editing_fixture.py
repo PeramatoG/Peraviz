@@ -14,7 +14,7 @@ def fixture_uuid(index: int) -> str:
     return str(uuid.uuid5(uuid.NAMESPACE_DNS, f"peraviz-editing-{index}"))
 
 
-def generate(path: Path, multibreak: bool = False) -> None:
+def generate(path: Path, multibreak: bool = False, transforms: bool = False) -> None:
     preview(path)
     with zipfile.ZipFile(path) as archive:
         resources = {name: archive.read(name) for name in archive.namelist()}
@@ -26,6 +26,16 @@ def generate(path: Path, multibreak: bool = False) -> None:
         xml = xml.replace(f'uuid="preview-{index}"', f'uuid="{fixture_uuid(index)}" x:owner="préservé"')
         xml = xml.replace(f'Universe="1" Address="{1+index*3}"', "")
         xml = xml.replace(f"<FixtureID>{101+index}</FixtureID>", f'<FixtureID>{101+index}</FixtureID><FixtureIDNumeric>{101+index}</FixtureIDNumeric><UnitNumber>{index+1}</UnitNumber><Addresses><Address break="0">{1 if index < 2 else 1+index*3}</Address></Addresses>')
+    if transforms:
+        prop = uuid.uuid5(uuid.NAMESPACE_DNS, "transform-prop")
+        support = uuid.uuid5(uuid.NAMESPACE_DNS, "transform-support")
+        objects = (
+            f'<SceneObject uuid="{prop}" name="Test Prop"><Matrix>{{2,0,0}}{{0.25,1,0}}{{0,0,-1}}{{0,1000,0}}</Matrix>'
+            '<Geometries><Geometry3D fileName="truss.3ds"/></Geometries></SceneObject>'
+            f'<Support uuid="{support}" name="Test Support"><Geometries><Geometry3D fileName="truss.3ds"/></Geometries></Support>'
+        )
+        xml = xml.replace("</Truss>", "</Truss>" + objects, 1)
+        xml = xml.replace("<ChildList><GroupObject", "<Matrix>{1,0,0}{0,1,0}{0,0,1}{0,0,500}</Matrix><ChildList><GroupObject", 1)
     xml = xml.replace("preview.gdtf", "projecteur-é.gdtf")
     xml = xml.replace("</Fixture>", "<!--unrelated child boundary--></Fixture>")
     for name in list(resources):
@@ -51,7 +61,7 @@ def generate(path: Path, multibreak: bool = False) -> None:
             archive.writestr(name, data)
 
 
-def verify(original: Path, exported: Path) -> None:
+def verify(original: Path, exported: Path, transforms: bool = False) -> None:
     with zipfile.ZipFile(original) as before, zipfile.ZipFile(exported) as after:
         assert after.testzip() is None
         assert before.namelist() == after.namelist(), "Archive entry identity/order changed"
@@ -65,13 +75,23 @@ def verify(original: Path, exported: Path) -> None:
             ids = [node.attrib["uuid"] for node in root.iter() if "uuid" in node.attrib]
             assert len(ids) == len(set(ids))
         strip_flags = lambda data: re.sub(rb"<DMXInvert(?:Pan|Tilt)>[^<]*</DMXInvert(?:Pan|Tilt)>", b"", data)
-        assert strip_flags(old) == strip_flags(new), "Unrelated XML bytes changed"
+        if transforms:
+            source, edited = [ET.fromstring(data) for data in (old, new)]
+            allowed = {str(uuid.uuid5(uuid.NAMESPACE_DNS, label)) for label in
+                       ["preview-rig", "preview-truss", "transform-prop", "transform-support", "peraviz-editing-0"]}
+            for root in (source, edited):
+                for node in root.iter():
+                    if node.get("uuid") in allowed and (matrix := node.find("Matrix")) is not None:
+                        node.remove(matrix)
+            assert strip_flags(ET.tostring(source)) == strip_flags(ET.tostring(edited)), "Unrelated XML changed"
+        else:
+            assert strip_flags(old) == strip_flags(new), "Unrelated XML bytes changed"
     print("Independent ZIP, resource hashes and XML preservation checks passed")
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "--verify":
-        verify(Path(sys.argv[2]), Path(sys.argv[3]))
+    if sys.argv[1] in ("--verify", "--verify-transforms"):
+        verify(Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[1] == "--verify-transforms")
     else:
-        generate(Path(sys.argv[1]), "--multibreak" in sys.argv)
+        generate(Path(sys.argv[1]), "--multibreak" in sys.argv, "--transforms" in sys.argv)
         print(" ".join(fixture_uuid(i) for i in range(4)))

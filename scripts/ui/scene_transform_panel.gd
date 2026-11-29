@@ -1,0 +1,109 @@
+extends VBoxContainer
+
+var _document: RefCounted
+var _selection: SceneSelection
+var _space := OptionButton.new()
+var _reason := Label.new()
+var _inputs: Array[LineEdit] = []
+var _confirmed: PackedStringArray = []
+var _coordinates := VBoxContainer.new()
+
+func configure(document: RefCounted, selection: SceneSelection) -> void:
+	_document = document
+	_selection = selection
+	var heading := HBoxContainer.new()
+	add_child(heading)
+	var title := Label.new()
+	title.text = "Transform"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	heading.add_child(title)
+	_space.add_item("World")
+	_space.add_item("Parent local")
+	_space.tooltip_text = "MVR axes. Parent local uses the parent coordinate frame."
+	heading.add_child(_space)
+	add_child(_coordinates)
+	for rotation in [false, true]:
+		var label := Label.new()
+		label.text = "Rotation (°)" if rotation else "Position (m)"
+		_coordinates.add_child(label)
+		var row := HBoxContainer.new()
+		_coordinates.add_child(row)
+		for axis in range(3):
+			var column := VBoxContainer.new()
+			column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_child(column)
+			var axis_label := Label.new()
+			axis_label.text = ["X", "Y", "Z"][axis]
+			column.add_child(axis_label)
+			var field := LineEdit.new()
+			var index := _inputs.size()
+			_inputs.append(field)
+			field.custom_minimum_size.x = 49.0
+			field.max_length = 32
+			field.placeholder_text = "Mixed"
+			field.tooltip_text = "Enter applies. Escape or leaving the field discards the draft."
+			column.add_child(field)
+			field.text_submitted.connect(_submit.bind(index))
+			field.focus_exited.connect(_reset.bind(index))
+			field.gui_input.connect(_field_input.bind(index))
+	_reason.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	add_child(_reason)
+	_space.item_selected.connect(func(_index: int) -> void: refresh())
+	_selection.changed.connect(refresh)
+	_document.changed.connect(refresh)
+	refresh()
+
+func refresh() -> void:
+	visible = not _selection.ids.is_empty()
+	if not visible: return
+	var world := _space.selected == 0
+	var values: Array[PackedFloat64Array] = []
+	_reason.text = ""
+	for id in _selection.ids:
+		var info: Dictionary = _document.object_transform(id, world)
+		if not info.get("editable", false):
+			_reason.text = str(info.get("reason", "Placement unavailable."))
+			break
+		values.append(info.components)
+	_coordinates.visible = _reason.text.is_empty()
+	_reason.visible = not _reason.text.is_empty()
+	if not _coordinates.visible: return
+	_confirmed.clear()
+	for index in range(6):
+		var pattern := "%.3f" if index < 3 else "%.1f"
+		var value := _format_component(pattern, values[0][index], index)
+		for components in values:
+			if _format_component(pattern, components[index], index) != value:
+				value = ""
+				break
+		_confirmed.append(value)
+		_inputs[index].text = value
+
+func _format_component(pattern: String, value: float, index: int) -> String:
+	var precision := 0.0005 if index < 3 else 0.05
+	return pattern % (0.0 if absf(value) < precision else value)
+
+func _reset(index: int) -> void:
+	if index < _confirmed.size():
+		_inputs[index].text = _confirmed[index]
+
+func _field_input(event: InputEvent, index: int) -> void:
+	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		_reset(index)
+		_inputs[index].accept_event()
+		_inputs[index].release_focus()
+
+func _submit(text: String, index: int) -> void:
+	var raw := text.strip_edges()
+	_reason.hide()
+	_reset(index)
+	if raw == _confirmed[index]: return
+	if not raw.is_valid_float() or not is_finite(raw.to_float()):
+		_reason.text = "Enter a finite number."
+		_reason.show()
+		return
+	var committed: bool = await _document.apply_transform_component(
+		_selection.ids, _space.selected == 0, index >= 3, index % 3, raw.to_float())
+	if not committed:
+		_reason.text = _document.transform_error
+		_reason.show()
