@@ -244,10 +244,53 @@ static bool test_shutter_cadence_and_label_sets() {
         if (!verify(near(probe.raw(value).frequency,1+19.0*(value-50)/150),"Explicit physical set endpoints can author a continuous linear rate without a fixture-name exception")) return false;
     return true;
 }
+// Checks numbered Open functions with unlabeled sets and neighboring temporal ranges.
+static bool test_numbered_shutter_labels() {
+    Probe probe;
+    probe.compile(R"xml(
+        <ChannelFunction Name="Closed" Attribute="Shutter1">
+            <ChannelSet Name="Closed" DMXFrom="0/1"/><ChannelSet Name="" DMXFrom="1/1"/>
+        </ChannelFunction>
+        <ChannelFunction Name="Strobe" Attribute="Shutter1Strobe" DMXFrom="2/1" PhysicalFrom="1" PhysicalTo="15"/>
+        <ChannelFunction Name="Open" Attribute="Shutter1" DMXFrom="63/1">
+            <ChannelSet Name="" DMXFrom="63/1"/><ChannelSet Name="Open" DMXFrom="64/1"/>
+        </ChannelFunction>
+        <ChannelFunction Name="Pulse open" Attribute="Shutter1StrobePulseOpen" DMXFrom="65/1" PhysicalFrom="1" PhysicalTo="15"/>
+        <ChannelFunction Name="Open 1" Attribute="Shutter1" DMXFrom="126/1" PhysicalFrom="1" PhysicalTo="1">
+            <ChannelSet Name="" DMXFrom="126/1"/><ChannelSet Name="Open" DMXFrom="127/1"/>
+        </ChannelFunction>
+        <ChannelFunction Name="Pulse close" Attribute="Shutter1StrobePulseClose" DMXFrom="128/1" PhysicalFrom="1" PhysicalTo="15"/>
+        <ChannelFunction Name="Open 2" Attribute="Shutter1" DMXFrom="189/1" PhysicalFrom="1" PhysicalTo="1">
+            <ChannelSet Name="" DMXFrom="189/1"/><ChannelSet Name="Open" DMXFrom="190/1"/>
+        </ChannelFunction>
+        <ChannelFunction Name="Random" Attribute="Shutter1StrobeRandom" DMXFrom="191/1" PhysicalFrom="1" PhysicalTo="15"/>
+        <ChannelFunction Name="Open 3" Attribute="Shutter1" DMXFrom="252/1" PhysicalFrom="1" PhysicalTo="1">
+            <ChannelSet Name="" DMXFrom="252/1"/><ChannelSet Name="Open" DMXFrom="255/1"/>
+        </ChannelFunction>
+    )xml");
+    for (uint32_t raw=0; raw<=255; ++raw) {
+        const auto expected = raw < 2 ? ShutterWave::Closed : raw < 63 ? ShutterWave::Strobe :
+            raw < 65 ? ShutterWave::Open : raw < 126 ? ShutterWave::PulseOpen :
+            raw < 128 ? ShutterWave::Open : raw < 189 ? ShutterWave::PulseClose :
+            raw < 191 ? ShutterWave::Open : raw < 252 ? ShutterWave::RandomStrobe : ShutterWave::Open;
+        const auto state = probe.raw(raw);
+        if (!verify(state.wave == expected && state.status != 2 &&
+                (expected != ShutterWave::Open || near(shutter_envelope(state, 0), 1)), "Every byte selects its authored polarity or waveform"))
+            return false;
+    }
+    for (const auto &diagnostic : probe.scene.diagnostics)
+        if (!verify(diagnostic.code != "PVZ-SHUTTER-SEMANTICS-UNSUPPORTED", "Numbered Open functions have known polarity")) return false;
+    probe.compile(R"xml(<ChannelFunction Name="Open 1" Attribute="Shutter1"><ChannelSet Name="Closed"/></ChannelFunction>)xml");
+    if (!verify(probe.raw(128).wave == ShutterWave::Closed, "An explicit set label takes precedence over its parent")) return false;
+    probe.compile(R"xml(<ChannelFunction Name="Open/Closed 1" Attribute="Shutter1"/>)xml");
+    return verify(probe.raw(128).wave == ShutterWave::Unsupported, "A number never makes an ambiguous polarity label valid");
+}
+
 // Verifies standards defaults, supplied values, inclusive boundaries and ordered resolution through actual GDTF ZIP parsing.
 bool test_shutter_fidelity() {
     if (!test_shutter_repatch()) return false;
-    if (!test_dynamic_shutter_parameters() || !test_shutter_parent_physical() || !test_shutter_cadence_and_label_sets()) return false;
+    if (!test_dynamic_shutter_parameters() || !test_shutter_parent_physical() ||
+        !test_shutter_cadence_and_label_sets() || !test_numbered_shutter_labels()) return false;
     Probe probe;
     probe.compile("<ChannelFunction Attribute=\"Shutter1Strobe\"/>");
     if (!verify(probe.raw(255).wave==ShutterWave::Strobe && near(probe.raw(255).frequency,1),"Omitted physical fields use valid 0/1 defaults")) return false;

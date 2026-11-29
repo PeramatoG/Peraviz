@@ -64,8 +64,11 @@ independently of ChannelSet frequency intervals. Descending intervals are retain
 Duplicate, malformed, unresolved and profiled overrides remain guarded. Zero Hz produces no temporal modulation
 (unmodulated/open presentation policy); negative/unrepresentable Hz never becomes an
 arbitrary flashing rate. Explicit English polarity labels use a normalized, exact
-whitelist (status 1), not a normative universal 0=closed/255=open rule or substring
-matching. Unknown/misleading labels remain diagnosed.
+whitelist (status 1). An unnamed ChannelSet uses its parent function's label,
+including an optional trailing number such as `Open 2`. A named set uses its
+own label. This compatibility rule uses authored names rather than treating
+physical values or DMX endpoints as a universal polarity rule. Ambiguous labels
+remain diagnosed with the function and affected interval.
 
 Split StrobeFrequency/Duration use the existing ModeMaster graph. A ChannelFunction
 master selects its typed mode; channel-wide masters select among the current typed
