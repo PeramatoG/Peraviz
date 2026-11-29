@@ -331,6 +331,7 @@ bool PeravizLoader::commit_document_mode(const Ref<PeravizMvrDocument> &document
         nodes.insert(nodes.end(), std::make_move_iterator(candidate.geometry.nodes.begin()),
                      std::make_move_iterator(candidate.geometry.nodes.end()));
         last_scene_model_.asset_leases.retain(candidate.geometry.cache_lease);
+        index_scene_placements();
     }
     prepared_->compiled = std::move(candidate.compiled);
     prepared_->controls = std::move(candidate.controls);

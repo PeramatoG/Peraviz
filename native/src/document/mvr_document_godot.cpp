@@ -1,5 +1,8 @@
 #include "document/mvr_document_godot.h"
 #include <godot_cpp/core/class_db.hpp>
+#include <godot_cpp/variant/packed_float64_array.hpp>
+#include <godot_cpp/variant/transform3d.hpp>
+#include "coordinate_mapper.h"
 namespace godot {
 namespace {
 // Publish bounded ordered canonical entries without exposing source XML buffers.
@@ -17,6 +20,25 @@ Array patch_rows(const peraviz::document::PatchState &entries) {
     }
     return rows;
 }
+// Publish precise MVR matrices as four ordered triplets.
+PackedFloat64Array matrix_values(const peraviz::document::Placement &m) {
+    PackedFloat64Array out;
+    for (const auto &column : m.columns)
+        for (double value : column) out.push_back(value);
+    return out;
+}
+
+// Use the importer's basis and translation mapping for live presentation.
+Transform3D runtime_transform(const peraviz::document::Placement &m) {
+    Matrix matrix;
+    for (int axis=0; axis<3; ++axis) {
+        matrix.u[axis]=float(m.columns[0][axis]); matrix.v[axis]=float(m.columns[1][axis]);
+        matrix.w[axis]=float(m.columns[2][axis]); matrix.o[axis]=float(m.columns[3][axis]);
+    }
+    const auto mapped=peraviz::coordinate_mapper::to_godot_transform(matrix);
+    const auto vec=[](const peraviz::Vec3 &v) { return Vector3(v.x,v.y,v.z); };
+    return Transform3D(Basis(vec(mapped.basis_x),vec(mapped.basis_y),vec(mapped.basis_z)),vec(mapped.position));
+}
 } // namespace
 
 // Expose bounded document operations; no XML or binary resource buffers cross into Godot.
@@ -27,6 +49,11 @@ void PeravizMvrDocument::_bind_methods() {
     ClassDB::bind_method(D_METHOD("prepare_history", "redo"), &PeravizMvrDocument::prepare_history);
     ClassDB::bind_method(D_METHOD("prepare_patch", "uuid", "break_id", "universe", "address", "operation"),
                          &PeravizMvrDocument::prepare_patch);
+    ClassDB::bind_method(D_METHOD("object_transform","uuid","world"), &PeravizMvrDocument::object_transform);
+    ClassDB::bind_method(D_METHOD("prepare_transform_component","ids","world","rotate","axis","value"), &PeravizMvrDocument::prepare_transform_component);
+    ClassDB::bind_method(D_METHOD("relative_transforms","ids","delta_metres","angles","pivot_metres"), &PeravizMvrDocument::relative_transforms);
+    ClassDB::bind_method(D_METHOD("prepare_transforms","changes","revision"), &PeravizMvrDocument::prepare_transforms);
+    ClassDB::bind_method(D_METHOD("pending_transform"), &PeravizMvrDocument::pending_transform);
     ClassDB::bind_method(D_METHOD("pending_mode"), &PeravizMvrDocument::pending_mode);
     ClassDB::bind_method(D_METHOD("pending_patch"), &PeravizMvrDocument::pending_patch);
     ClassDB::bind_method(D_METHOD("pending_values"), &PeravizMvrDocument::pending_values);
@@ -80,6 +107,78 @@ bool PeravizMvrDocument::prepare_patch(const String &uuid, int break_id, int uni
     return document_.prepare_patch(uuid.utf8().get_data(), break_id, universe, address,
                                    operation.utf8().get_data());
 }
+// Read editable coordinates without round-tripping through Node3D or Euler/scale reconstruction.
+Dictionary PeravizMvrDocument::object_transform(const String &uuid, bool world) const {
+    Dictionary out;
+    out["editable"]=false;
+    const auto *object=document_.object(uuid.utf8().get_data());
+    if (!object || object->layer) {
+        out["reason"]="Select an editable canonical MVR scene object.";
+        return out;
+    }
+    const auto placement=document_.placement(*object,world);
+    const auto frame=placement?peraviz::document::orientation(*placement):std::nullopt;
+    if (!frame) {
+        out["reason"]=String::utf8(object->reason.empty()?"Object or parent matrix is not safely editable.":object->reason.c_str());
+        return out;
+    }
+    out["editable"]=true;
+    out["type"]=String::utf8(object->type.c_str());
+    out["matrix"]=matrix_values(object->current.matrix);
+    PackedFloat64Array components;
+    for (double value:placement->columns[3]) components.push_back(value/1000.0);
+    for (double value:peraviz::document::euler_degrees(*frame)) components.push_back(value);
+    out["components"]=components;
+    return out;
+}
+
+// Stage an absolute component edit for the complete selection.
+bool PeravizMvrDocument::prepare_transform_component(const PackedStringArray &ids,bool world,bool rotate,int axis,double value) {
+    std::vector<std::string> selection;
+    for (int64_t i=0;i<ids.size();++i) selection.emplace_back(ids[i].utf8().get_data());
+    return document_.prepare_component(selection,world,rotate,axis,value);
+}
+
+// Builds candidate matrices for a future shared-pivot interaction.
+Array PeravizMvrDocument::relative_transforms(const PackedStringArray &ids,const PackedFloat64Array &delta,
+        const PackedFloat64Array &angles,const PackedFloat64Array &pivot) {
+    Array out;
+    if (delta.size()!=3 || angles.size()!=3 || pivot.size()!=3) return out;
+    std::vector<std::string> selection;
+    for (int64_t i=0;i<ids.size();++i) selection.emplace_back(ids[i].utf8().get_data());
+    const auto result=document_.relative_transforms(selection,{delta[0],delta[1],delta[2]},
+        {angles[0],angles[1],angles[2]},{pivot[0],pivot[1],pivot[2]});
+    if (!result) return out;
+    for (const auto &change:*result) {
+        Dictionary row;
+        row["object_uuid"]=String::utf8(change.uuid.c_str());
+        row["matrix"]=matrix_values(change.matrix);
+        out.push_back(row);
+    }
+    return out;
+}
+
+// Accept revision-checked matrices from callers that do not own scene nodes.
+bool PeravizMvrDocument::prepare_transforms(const Array &changes,int64_t revision) {
+    std::vector<peraviz::document::TransformRequest> requests;
+    if (changes.size()>100000 || revision<0) { document_.cancel(); return false; }
+    for (int64_t i=0;i<changes.size();++i) {
+        if (changes[i].get_type()!=Variant::DICTIONARY) { document_.cancel(); return false; }
+        const Dictionary row=changes[i];
+        const Variant raw=row.get("matrix",Variant());
+        if (raw.get_type()!=Variant::PACKED_FLOAT64_ARRAY) { document_.cancel(); return false; }
+        const PackedFloat64Array values=raw;
+        if (values.size()!=12) { document_.cancel(); return false; }
+        peraviz::document::TransformRequest request;
+        request.uuid=String(row.get("object_uuid","")).utf8().get_data();
+        for (int j=0;j<12;++j) request.matrix.columns[j/3][j%3]=values[j];
+        requests.push_back(std::move(request));
+    }
+    return document_.prepare_transforms(requests,uint64_t(revision));
+}
+
+// Select the placement transaction for new edits and history.
+bool PeravizMvrDocument::pending_transform() const { return document_.pending_transform(); }
 // Report whether history staged a mode command for the loader transaction.
 bool PeravizMvrDocument::pending_mode() const { return document_.pending_mode(); }
 // Select the patch transaction boundary without interpreting commands in GDScript.
@@ -90,14 +189,38 @@ bool PeravizMvrDocument::prepare_history(bool redo) { return document_.prepare_h
 Array PeravizMvrDocument::pending_values() const {
     Array result;
     for (const auto &change : document_.pending()) {
+        if (change.kind==peraviz::document::Change::Kind::Transform) {
+            const auto *object=document_.object(change.uuid);
+            Dictionary row;
+            row["type"]="set_transform";
+            row["object_uuid"]=String::utf8(change.uuid.c_str());
+            row["previous_matrix"]=matrix_values(change.matrix_before.matrix);
+            row["matrix"]=matrix_values(change.matrix_after.matrix);
+            row["matrix_present"]=change.matrix_after.present;
+            row["previous_matrix_present"]=change.matrix_before.present;
+            row["runtime_before"]=runtime_transform(*document_.presentation_placement(*object,change.matrix_before.matrix));
+            row["runtime_transform"]=runtime_transform(*document_.presentation_placement(*object,change.matrix_after.matrix));
+            result.push_back(row);
+            continue;
+        }
         auto f = document_.fixture(change.uuid);
         auto values = f->current;
         if (change.kind == peraviz::document::Change::Kind::Inversion)
             values[change.axis] = change.after;
         Dictionary row;
         row["fixture_uuid"] = String::utf8(f->uuid.c_str());
+        row["type"] = change.kind==peraviz::document::Change::Kind::Mode?"set_dmx_mode":
+            change.kind==peraviz::document::Change::Kind::Patch?"set_dmx_patch":
+            change.axis?"set_tilt_inversion":"set_pan_inversion";
+        if (change.kind==peraviz::document::Change::Kind::Mode) {
+            row["previous_mode"]=String::utf8(change.mode_before.name.c_str());
+            row["mode"]=String::utf8(change.mode_after.name.c_str());
+            row["mode_present"]=change.mode_after.present;
+            row["previous_mode_present"]=change.mode_before.present;
+        }
         if (change.kind == peraviz::document::Change::Kind::Patch) {
             row["addresses"] = patch_rows(change.patch_after);
+            row["previous_addresses"] = patch_rows(change.patch_before);
             row["patch_break"] = change.patch_break;
         }
         for (int axis = 0; axis < 2; ++axis) {
@@ -110,7 +233,7 @@ Array PeravizMvrDocument::pending_values() const {
     return result;
 }
 // Commit a staged command after its runtime configuration has been accepted.
-bool PeravizMvrDocument::commit() { return !document_.pending_mode() && document_.commit(); }
+bool PeravizMvrDocument::commit() { return !document_.pending_mode() && !document_.pending_transform() && document_.commit(); }
 // Cancel an unapplied command with no history or document changes.
 void PeravizMvrDocument::cancel() { document_.cancel(); }
 // Return the single cached canonical serialization, without copying its binary contents into Godot.
@@ -128,6 +251,7 @@ Dictionary PeravizMvrDocument::state() const {
     Dictionary d;
     d["ready"] = document_.ready();
     d["dirty"] = document_.dirty();
+    d["revision"] = int64_t(document_.revision());
     d["can_undo"] = document_.can_undo();
     d["can_redo"] = document_.can_redo();
     d["error"] = String::utf8(document_.error().c_str());

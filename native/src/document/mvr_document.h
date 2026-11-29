@@ -1,5 +1,6 @@
 #pragma once
 #include "document/mvr_inversion.h"
+#include "document/mvr_transform.h"
 #include "runtime_storage.h"
 #include <array>
 #include <filesystem>
@@ -51,16 +52,27 @@ struct Fixture {
     std::string patch_reason;
     PatchState original_patch, current_patch, saved_patch;
 };
+struct SceneObject {
+    std::string uuid, type, parent, reason;
+    int element = -1, matrix_element = -1;
+    bool layer = false;
+    MatrixValue original, current, saved;
+};
+struct TransformRequest {
+    std::string uuid;
+    Placement matrix;
+};
 struct Change {
     std::string uuid;
     int axis = 0;
     Inversion before, after;
-    enum class Kind { Inversion, Patch, Mode } kind = Kind::Inversion;
+    enum class Kind { Inversion, Patch, Mode, Transform } kind = Kind::Inversion;
     PatchState patch_before, patch_after;
     int patch_break = -1;
     ModeValue mode_before, mode_after;
     bool mode_before_unbound = false, mode_after_unbound = false;
     bool mode_before_geometry = false, mode_after_geometry = true;
+    MatrixValue matrix_before, matrix_after;
 };
 class MvrDocument {
   public:
@@ -78,6 +90,14 @@ class MvrDocument {
                       bool source_geometry = false);
     // Select the runtime transaction for the staged canonical mode command.
     bool pending_mode() const { return !pending_.empty() && pending_[0].kind == Change::Kind::Mode; }
+    const SceneObject *object(const std::string &uuid) const;
+    std::optional<Placement> placement(const SceneObject &object, bool world) const;
+    std::optional<Placement> presentation_placement(const SceneObject &object, const Placement &local) const;
+    bool prepare_component(const std::vector<std::string> &ids, bool world, bool rotate, int axis, double value);
+    std::optional<std::vector<TransformRequest>> relative_transforms(const std::vector<std::string> &ids,
+        const Axis3 &delta_metres, const Axis3 &angles, const Axis3 &pivot_metres);
+    bool prepare_transforms(const std::vector<TransformRequest> &requests, uint64_t expected_revision);
+    bool pending_transform() const { return !pending_.empty() && pending_[0].kind == Change::Kind::Transform; }
     bool commit();
     void cancel();
     std::filesystem::path canonical_archive();
@@ -106,6 +126,11 @@ class MvrDocument {
 
   private:
     bool parse();
+    void index_objects(const std::vector<const tinyxml2::XMLElement *> &elements,
+                       const tinyxml2::XMLElement *layers, const std::map<std::string, int> &counts);
+    std::optional<Placement> parent_placement(const SceneObject &object) const;
+    std::vector<const SceneObject *> selection_roots(const std::vector<std::string> &ids);
+    std::optional<XmlEdit> matrix_edit(const SceneObject &object, const MatrixValue &value) const;
     void index_mode(Fixture &fixture, const tinyxml2::XMLElement *node);
     std::vector<XmlEdit> mode_edits(const Fixture &fixture, const ModeValue &state) const;
     void index_patch(Fixture &fixture, const tinyxml2::XMLElement *node);
@@ -118,6 +143,8 @@ class MvrDocument {
     std::string original_xml_, error_, archive_error_;
     std::vector<ElementSpan> spans_;
     std::map<std::string, Fixture> fixtures_;
+    std::map<std::string, SceneObject> objects_;
+    size_t dirty_count_ = 0;
     std::vector<std::vector<Change>> history_;
     std::vector<Change> pending_;
     size_t cursor_ = 0;

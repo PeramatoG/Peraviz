@@ -112,6 +112,8 @@ bool MvrDocument::open(const std::filesystem::path &source) {
     dirty_ = false;
     archive_snapshot_valid_ = false;
     fixtures_.clear();
+    objects_.clear();
+    dirty_count_ = 0;
     spans_.clear();
     history_.clear();
     pending_.clear();
@@ -261,6 +263,7 @@ bool MvrDocument::parse() {
         if (auto id = elements[i]->Attribute("uuid"))
             ++counts[key(id)];
     }
+    index_objects(elements, layers, counts);
     for (size_t i = 0; i < elements.size(); ++i) {
         auto node = elements[i];
         if (std::string(node->Name()) != "Fixture")
@@ -308,6 +311,238 @@ bool MvrDocument::parse() {
     }
     return true;
 }
+// Indexes published MVR object types and the layer frames folded into their runtime roots.
+void MvrDocument::index_objects(const std::vector<const tinyxml2::XMLElement *> &elements,
+                                const tinyxml2::XMLElement *layers, const std::map<std::string, int> &counts) {
+    std::map<int, std::string> hierarchy;
+    for (size_t i=0; i<elements.size(); ++i) {
+        const auto *node=elements[i];
+        const std::string type=node->Name();
+        const int container=spans_[i].parent;
+        if (container < 0) continue;
+        const bool layer=type=="Layer" && elements[container]==layers;
+        const int parent=spans_[container].parent;
+        const auto owner=hierarchy.find(parent);
+        if (!layer && (spans_[container].name!="ChildList" || owner==hierarchy.end())) continue;
+        if (!layer && type!="Fixture" && type!="Truss" && type!="Support" && type!="SceneObject" && type!="GroupObject")
+            continue;
+        SceneObject object;
+        object.type=type;
+        object.element=int(i);
+        object.layer=layer;
+        object.uuid=node->Attribute("uuid") ? node->Attribute("uuid") : "";
+        if (!layer) object.parent=owner->second;
+        const auto id=key(object.uuid);
+        if (!canonical(object.uuid) || counts.at(id)!=1)
+            object.reason="Missing, invalid or ambiguous canonical UUID in the object hierarchy.";
+        for (int ancestor=int(i); ancestor>=0; ancestor=spans_[ancestor].parent)
+            if (const auto *ns=elements[ancestor]->Attribute("xmlns"); ns && *ns)
+                object.reason="Foreign XML namespace in the object hierarchy.";
+        if (spans_[i].empty && !layer) object.reason="Self-closing objects cannot be edited safely.";
+        if (node->Attribute("Matrix") || node->Attribute("matrix"))
+            object.reason="Legacy Matrix attributes cannot be edited as canonical Matrix children.";
+        for (size_t j=i+1; j<spans_.size() && spans_[j].start < spans_[i].end; ++j) {
+            const auto &field=spans_[j];
+            if (field.parent!=int(i) || key(field.name)!="matrix") continue;
+            if (field.name!="Matrix" || object.matrix_element>=0 || field.empty ||
+                original_xml_.find('<',field.content)<field.close) {
+                object.reason="Matrix field is duplicated, empty or contains XML markup.";
+                break;
+            }
+            object.matrix_element=int(j);
+            auto matrix=read_placement(std::string_view(original_xml_).substr(field.content,field.close-field.content));
+            if (!matrix || !inverse(*matrix)) {
+                object.reason="Matrix is malformed, singular or outside the supported numeric range.";
+                break;
+            }
+            object.original={*matrix,true};
+        }
+        if (layer) {
+            Placement elevation;
+            elevation.columns[3][2]=object.original.matrix.columns[3][2];
+            if (!(object.original.matrix==elevation)) object.reason="MVR Layer matrices support vertical elevation only.";
+        }
+        object.current=object.saved=object.original;
+        // An invalid ancestor remains indexed under an internal key, but cannot be selected.
+        const std::string storage_key=canonical(object.uuid) && counts.at(id)==1 ? id : "#"+std::to_string(i);
+        hierarchy[int(i)]=storage_key;
+        objects_.emplace(storage_key,std::move(object));
+    }
+}
+
+// Resolve source UUIDs independently of display names and generated geometry.
+const SceneObject *MvrDocument::object(const std::string &uuid) const {
+    if (!canonical(uuid)) return nullptr;
+    const auto found=objects_.find(key(uuid));
+    return found==objects_.end()?nullptr:&found->second;
+}
+
+// Compose only the indexed ancestors of the edited object.
+std::optional<Placement> MvrDocument::parent_placement(const SceneObject &object) const {
+    Placement result;
+    for (auto id=object.parent; !id.empty();) {
+        const auto &ancestor=objects_.at(id);
+        if (!ancestor.reason.empty()) return {};
+        result=compose(ancestor.current.matrix,result);
+        id=ancestor.parent;
+    }
+    return finite_placement(result)?std::optional<Placement>(result):std::nullopt;
+}
+
+// Return precise native placement for the requested coordinate space.
+std::optional<Placement> MvrDocument::placement(const SceneObject &object, bool world) const {
+    if (!object.reason.empty()) return {};
+    const auto parent=parent_placement(object);
+    if (!parent || !inverse(*parent)) return {};
+    const auto placed=world?compose(*parent,object.current.matrix):object.current.matrix;
+    return finite_placement(placed)?std::optional<Placement>(placed):std::nullopt;
+}
+
+// Match the importer projection: the layer has no Godot node of its own.
+std::optional<Placement> MvrDocument::presentation_placement(const SceneObject &object, const Placement &local) const {
+    if (object.parent.empty()) return local;
+    const auto &parent=objects_.at(object.parent);
+    return parent.layer?compose(parent.current.matrix,local):local;
+}
+
+// Validate all targets before discarding descendants whose selected ancestors already move them.
+std::vector<const SceneObject *> MvrDocument::selection_roots(const std::vector<std::string> &ids) {
+    std::map<std::string,const SceneObject *> selected;
+    for (const auto &id : ids) {
+        const auto *node=object(id);
+        if (!node || node->layer || !placement(*node,false)) {
+            fail(node && !node->reason.empty()?node->reason:"No editable placement for canonical object "+id+" or its parent.");
+            return {};
+        }
+        selected.emplace(key(id),node);
+    }
+    std::vector<const SceneObject *> roots;
+    for (const auto &[id,node] : selected) {
+        auto ancestor=node->parent;
+        while (!ancestor.empty() && !selected.count(ancestor)) ancestor=objects_.at(ancestor).parent;
+        if (ancestor.empty()) roots.push_back(node);
+    }
+    return roots;
+}
+
+// Stage precise absolute matrices with a local revision precondition and shape preservation.
+bool MvrDocument::prepare_transforms(const std::vector<TransformRequest> &requests, uint64_t expected_revision) {
+    cancel();
+    error_.clear();
+    if (!ready() || expected_revision!=revision_) return fail("Scene revision changed; refresh before applying placement.");
+    if (requests.empty() || requests.size()>100000) return fail("Invalid placement selection.");
+    std::vector<std::string> ids;
+    for (const auto &request : requests) ids.push_back(request.uuid);
+    const auto roots=selection_roots(ids);
+    if (roots.size()!=requests.size()) {
+        if (!error_.empty()) return false;
+        return fail("Matrix batches require unique selection roots.");
+    }
+    for (const auto &request : requests) {
+        const auto &node=*object(request.uuid);
+        const auto &old=node.current.matrix;
+        const auto parent=*parent_placement(node);
+        if (!finite_placement(request.matrix) || !same_shape(old,request.matrix) ||
+            !same_shape(compose(parent,old),compose(parent,request.matrix))) {
+            cancel();
+            return fail("Placement would change physical dimensions, shear or mirroring: "+node.uuid);
+        }
+        if (old==request.matrix) continue;
+        Change change;
+        change.uuid=node.uuid;
+        change.kind=Change::Kind::Transform;
+        change.matrix_before=node.current;
+        change.matrix_after=request.matrix==node.original.matrix?node.original:MatrixValue{request.matrix,true};
+        pending_.push_back(std::move(change));
+    }
+    return validate_pending();
+}
+
+// Computes one world-space rigid group delta without staging or publishing an edit.
+std::optional<std::vector<TransformRequest>> MvrDocument::relative_transforms(
+        const std::vector<std::string> &ids,const Axis3 &delta_metres,const Axis3 &angles,const Axis3 &pivot_metres) {
+    error_.clear();
+    if (!ready() || ids.empty() || ids.size()>100000) { fail("Invalid placement selection."); return {}; }
+    const auto roots=selection_roots(ids);
+    if (roots.empty()) return {};
+    auto delta=rotation(angles);
+    Axis3 pivot{};
+    for (int axis=0;axis<3;++axis) pivot[axis]=pivot_metres[axis]*1000.;
+    const auto turned=transform_vector(delta,pivot);
+    for (int axis=0;axis<3;++axis) delta.columns[3][axis]=delta_metres[axis]*1000.+pivot[axis]-turned[axis];
+    if (!finite_placement(delta)) { fail("Invalid world placement delta."); return {}; }
+    std::vector<TransformRequest> changes;
+    for (const auto *node:roots) {
+        const auto parent=*parent_placement(*node);
+        const auto world=compose(parent,node->current.matrix);
+        auto next=compose(*inverse(parent),compose(delta,world));
+        if (angles==Axis3{}) {
+            for (int axis=0;axis<3;++axis) next.columns[axis]=node->current.matrix.columns[axis];
+        }
+        if (!same_shape(node->current.matrix,next)) {
+            fail("World delta would alter the local basis shape under the scaled parent of "+node->uuid);
+            return {};
+        }
+        changes.push_back({node->uuid,next});
+    }
+    return changes;
+}
+
+// Change a single Inspector component while retaining the complete shape residual.
+bool MvrDocument::prepare_component(const std::vector<std::string> &ids, bool world, bool rotate, int axis, double value) {
+    cancel();
+    error_.clear();
+    if (!ready() || ids.empty() || ids.size()>100000 || axis<0 || axis>=3 || !std::isfinite(value) || std::abs(value)>1e12)
+        return fail("Invalid placement component or selection.");
+    const auto roots=selection_roots(ids);
+    if (roots.empty()) return false;
+    std::vector<TransformRequest> requests;
+    for (const auto *node : roots) {
+        const auto parent=world?*parent_placement(*node):Placement{};
+        const auto old=compose(parent,node->current.matrix);
+        Placement next=node->current.matrix;
+        if (rotate) {
+            const auto frame=orientation(old);
+            if (!frame) return fail("Cannot extract orientation from "+node->uuid);
+            auto angles=euler_degrees(*frame);
+            const double angle=std::remainder(value,360.);
+            if (std::abs(std::remainder(angle-angles[axis],360.))>1e-10) {
+                angles[axis]=angle;
+                const auto turned=compose(compose(rotation(angles),*inverse(*frame)),old);
+                const auto local=compose(*inverse(parent),turned);
+                for (int i=0; i<3; ++i) next.columns[i]=local.columns[i];
+            }
+        } else if (std::abs(old.columns[3][axis]-value*1000.)>1e-9) {
+            auto moved=old;
+            moved.columns[3][axis]=value*1000.;
+            next.columns[3]=compose(*inverse(parent),moved).columns[3];
+        }
+        requests.push_back({node->uuid,next});
+    }
+    return prepare_transforms(requests,revision_);
+}
+
+// Splice Matrix content while retaining original basis bytes for translation-only edits.
+std::optional<XmlEdit> MvrDocument::matrix_edit(const SceneObject &object, const MatrixValue &value) const {
+    if (value==object.original) return {};
+    std::string content;
+    if (object.matrix_element>=0) {
+        const auto &field=spans_[object.matrix_element];
+        const auto source=original_xml_.substr(field.content,field.close-field.content);
+        const auto offset=source.rfind('{');
+        bool same_basis=offset!=std::string::npos;
+        for (int i=0;i<3;++i) same_basis &= object.original.matrix.columns[i]==value.matrix.columns[i];
+        if (same_basis) {
+            const auto end=source.find('}',offset);
+            return XmlEdit{field.content+offset,end-offset+1,write_column(value.matrix.columns[3])};
+        }
+        for (const auto &column:value.matrix.columns) content+=write_column(column);
+        return XmlEdit{field.content,field.close-field.content,std::move(content)};
+    }
+    for (const auto &column:value.matrix.columns) content+=write_column(column);
+    return XmlEdit{spans_[object.element].content,0,"<Matrix>"+content+"</Matrix>"};
+}
+
 // Index the canonical direct children and reject ambiguous or mixed-content declarations.
 void MvrDocument::index_mode(Fixture &f, const tinyxml2::XMLElement *node) {
     auto *child = node->FirstChildElement();
@@ -420,6 +655,14 @@ const Fixture *MvrDocument::fixture(const std::string &uuid) const {
 }
 // Compute byte-size changes from indexed field ranges without copying or reparsing XML.
 int64_t MvrDocument::size_delta(const Change &change) const {
+    if (change.kind==Change::Kind::Transform) {
+        const auto &node=objects_.at(key(change.uuid));
+        const auto delta=[&](const MatrixValue &v) -> int64_t {
+            const auto edit=matrix_edit(node,v);
+            return edit?int64_t(edit->text.size())-int64_t(edit->length):0;
+        };
+        return delta(change.matrix_after)-delta(change.matrix_before);
+    }
     const auto &f = fixtures_.at(key(change.uuid));
     if (change.kind == Change::Kind::Mode) {
         const auto delta = [&](const ModeValue &value) {
@@ -523,6 +766,7 @@ bool MvrDocument::prepare_history(bool redo) {
             std::swap(change.mode_before, change.mode_after);
             std::swap(change.mode_before_unbound, change.mode_after_unbound);
             std::swap(change.mode_before_geometry, change.mode_after_geometry);
+            std::swap(change.matrix_before, change.matrix_after);
         }
     pending_kind_ = redo ? 3 : 2;
     return true;
@@ -544,20 +788,28 @@ bool MvrDocument::commit() {
     else
         ++cursor_;
     for (const auto &change : pending_) {
+        if (change.kind==Change::Kind::Transform) {
+            auto &node=objects_.at(key(change.uuid));
+            dirty_count_-=!(node.current==node.saved);
+            node.current=change.matrix_after;
+            dirty_count_+=!(node.current==node.saved);
+            continue;
+        }
         auto &f = fixtures_.at(key(change.uuid));
+        const auto fixture_dirty=[&] { return f.current!=f.saved || f.current_patch!=f.saved_patch || f.current_mode!=f.saved_mode; };
+        dirty_count_-=fixture_dirty();
         if (change.kind == Change::Kind::Patch)
             f.current_patch = change.patch_after;
         else if (change.kind == Change::Kind::Mode)
             f.current_mode = change.mode_after;
         else
             f.current[change.axis] = change.after;
+        dirty_count_+=fixture_dirty();
     }
     for (const auto &change : pending_)
         serialized_xml_size_ += size_delta(change);
     ++revision_;
-    dirty_ = false;
-    for (const auto &[id, f] : fixtures_)
-        dirty_ |= f.current != f.saved || f.current_patch != f.saved_patch || f.current_mode != f.saved_mode;
+    dirty_ = dirty_count_ != 0;
     cancel();
     return true;
 }
@@ -574,11 +826,15 @@ void MvrDocument::mark_saved() {
         f.saved_patch = f.current_patch;
         f.saved_mode = f.current_mode;
     }
+    for (auto &[id, node] : objects_) node.saved=node.current;
+    dirty_count_=0;
     dirty_ = false;
 }
 // Splice only supported field text or new children; all other source bytes remain untouched.
 std::string MvrDocument::xml() const {
     std::vector<XmlEdit> patches;
+    for (const auto &[id,node] : objects_)
+        if (auto edit=matrix_edit(node,node.current)) patches.push_back(std::move(*edit));
     for (const auto &[id, f] : fixtures_) {
         auto edits = patch_edits(f, f.current_patch);
         patches.insert(patches.end(), edits.begin(), edits.end());

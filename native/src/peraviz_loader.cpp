@@ -1,4 +1,5 @@
 #include "peraviz_loader.h"
+#include "coordinate_mapper.h"
 #include "document/mvr_document_godot.h"
 #include <chrono>
 #include <algorithm>
@@ -135,6 +136,7 @@ namespace godot {
 
 // Registers class methods so they are callable from Godot scripts.
 void PeravizLoader::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("commit_document_transforms", "document"), &PeravizLoader::commit_document_transforms);
     ClassDB::bind_method(D_METHOD("sync_document_inversions","values"), &PeravizLoader::sync_document_inversions);
     ClassDB::bind_method(D_METHOD("stage_document_mode", "document", "uuid", "name", "universe_offset", "assignments"),
                          &PeravizLoader::stage_document_mode, DEFVAL(Array()));
@@ -273,8 +275,62 @@ Array PeravizLoader::load_mvr(const String &path, bool peraviz_debug_baseline,
     return serialize_scene_nodes(peraviz_debug_baseline, peraviz_debug_coords);
 }
 
+// Indexes canonical roots at scene publication and after structural mode rebinds.
+void PeravizLoader::index_scene_placements() {
+    scene_placements_.clear();
+    for (size_t i=0; i<last_scene_model_.nodes.size(); ++i) {
+        const auto &node=last_scene_model_.nodes[i];
+        if (node.gdtf_fixture_uuid.empty()) scene_placements_.emplace(node.node_id,i);
+    }
+}
+
+// Validates all native projections before publishing the staged placement command.
+bool PeravizLoader::commit_document_transforms(const Ref<PeravizMvrDocument> &document) {
+    if (document.is_null() || !document->pending_transform() || preparation_.valid()) return false;
+    struct Update {
+        size_t index;
+        peraviz::SceneTransform transform;
+        std::array<double,6> cells;
+    };
+    const auto as_matrix=[](const peraviz::document::Placement &p) {
+        Matrix m;
+        for (int i=0;i<3;++i) {
+            m.u[i]=float(p.columns[0][i]); m.v[i]=float(p.columns[1][i]);
+            m.w[i]=float(p.columns[2][i]); m.o[i]=float(p.columns[3][i]);
+        }
+        return m;
+    };
+    std::vector<Update> updates;
+    for (const auto &change : document->document_.pending()) {
+        const auto found=scene_placements_.find(change.uuid);
+        const auto *node=document->document_.object(change.uuid);
+        if (found==scene_placements_.end() || !node) return false;
+        const auto prepared=document->document_.presentation_placement(*node,change.matrix_after.matrix);
+        if (!prepared) return false;
+        const auto local=as_matrix(change.matrix_after.matrix);
+        const auto euler=MatrixUtils::MatrixToEuler(local);
+        const auto &origin=change.matrix_after.matrix.columns[3];
+        updates.push_back({found->second, peraviz::coordinate_mapper::to_godot_transform(as_matrix(*prepared)),
+                           {origin[0],origin[1],origin[2],euler[2],euler[1],euler[0]}});
+    }
+    if (!document->document_.commit()) return false;
+    for (const auto &update : updates) {
+        auto &node=last_scene_model_.nodes[update.index];
+        node.local_transform=update.transform;
+        const char *table_name=node.type=="fixture"?"fixtures":node.type=="truss"?"trusses":
+            node.type=="scene_object"?"scene_objects":"";
+        const auto table=last_scene_model_.runtime_tables.find(table_name);
+        if (table==last_scene_model_.runtime_tables.end()) continue;
+        const int first=node.type=="fixture"?10:node.type=="truss"?4:3;
+        for (int axis=0; axis<6; ++axis)
+            table->second.set_cell(node.node_id,first+axis,update.cells[axis]);
+    }
+    return true;
+}
+
 // Serializes instance-local node records only on the main thread after native preparation.
 Array PeravizLoader::serialize_scene_nodes(bool peraviz_debug_baseline, bool peraviz_debug_coords) {
+    index_scene_placements();
     load_metrics_["gdtf_model_detail"] = model_detail_ == peraviz::GdtfModelDetail::Low ? "low" : model_detail_ == peraviz::GdtfModelDetail::High ? "high" : "default";
     const auto &assets = last_scene_model_.asset_metrics;
     load_metrics_["archive_open_index_ms"] = assets.archive_open_index_ms;
