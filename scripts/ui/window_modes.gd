@@ -1,7 +1,7 @@
 extends RefCounted
 
 var _window: Window
-var _previous_mode: int = Window.MODE_WINDOWED
+var _previous_mode: Window.Mode = Window.MODE_WINDOWED
 var _previous_position := Vector2i.ZERO
 var _previous_size := Vector2i.ZERO
 var active: bool = false

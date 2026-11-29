@@ -194,7 +194,7 @@ func install(loader: Node, service: RefCounted, registry: RefCounted, budget: Sc
 	_loader = loader
 	_trace = service._performance_trace_enabled
 	_mode = service._render_diagnostic_mode
-	_render_isolation = service._render_isolation
+	_render_isolation = service.render_isolation
 	_diagnostic_open_surface_lights = service._diagnostic_open_surface_lights
 	for key in MUTATION_COUNTERS: _totals[key] = 0
 	# Weak ownership avoids a service -> adapter -> service reference cycle.

@@ -177,8 +177,8 @@ func _finish_click(point: Vector2) -> void:
 		var direction := hit_direction(point)
 		if direction != Vector3.ZERO: _activate(direction)
 		elif _drag_compass and _compass_start != Vector3.ZERO:
-			var snapped := _nearest_direction(_compass_start,true)
-			_turn_compass(snapped)
+			var compass_direction := _nearest_direction(_compass_start,true)
+			_turn_compass(compass_direction)
 	elif _pressed and _dragged and _snap and not _drag_compass:
 		var direction := Vector3(sin(camera.target_yaw)*cos(camera.target_pitch),sin(camera.target_pitch),cos(camera.target_yaw)*cos(camera.target_pitch))
 		var nearest := _nearest_direction(direction)

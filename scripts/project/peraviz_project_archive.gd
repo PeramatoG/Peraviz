@@ -69,10 +69,10 @@ func save_project(project_path: String, source_mvr_path: String, peraviz_version
 	if verified.open(staged_path) != OK:
 		DirAccess.remove_absolute(staged_path)
 		return _error("Staged PVZ validation failed.")
-	var hash := HashingContext.new()
-	hash.start(HashingContext.HASH_SHA256)
-	hash.update(verified.read_file(SCENE_MVR_PATH))
-	var exact: bool = hash.finish().hex_encode() == canonical_hash
+	var archive_hash := HashingContext.new()
+	archive_hash.start(HashingContext.HASH_SHA256)
+	archive_hash.update(verified.read_file(SCENE_MVR_PATH))
+	var exact: bool = archive_hash.finish().hex_encode() == canonical_hash
 	verified.close()
 	if not exact:
 		DirAccess.remove_absolute(staged_path)
