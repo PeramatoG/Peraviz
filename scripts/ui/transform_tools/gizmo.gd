@@ -5,6 +5,7 @@ const AXIS_COLORS := [Color("#ef585e"), Color("#55d487"), Color("#609dff")]
 const SCREEN_SIZE := 92.0
 const SEGMENTS := 64
 var _handles: Dictionary = {}
+var _screen_rings: Dictionary = {}
 var _center := Vector2.ZERO
 var _offset := Vector2.ZERO
 var _hot := -1
@@ -31,6 +32,7 @@ func update_projection(camera: Camera3D, pivot: Vector3, axes: Basis, rotating: 
 	_rotation = rotating
 	_offset = get_global_transform_with_canvas().origin
 	_handles.clear()
+	_screen_rings.clear()
 	_project_handles()
 	queue_redraw()
 
@@ -44,7 +46,20 @@ func _project_handles() -> void:
 	var facing: Vector3 = Drag.view_direction(_camera, _pivot)
 	for axis in range(3):
 		if _rotation:
-			if absf(facing.dot(_axes[axis])) < 0.12: continue
+			var alignment := facing.dot(_axes[axis])
+			if absf(alignment) < 0.16:
+				# Retain a narrow, pickable ellipse when the plane is nearly edge-on.
+				var tangent := _axes[axis].cross(facing).normalized()
+				var direction := (_camera.unproject_position(_pivot + tangent * span) - _center).normalized()
+				if direction.is_zero_approx(): continue
+				var side := -1.0 if alignment <= 0.0 else 1.0
+				var shape := Transform2D(direction * SCREEN_SIZE, direction.orthogonal() * side * 14.0, _center)
+				var ellipse := PackedVector2Array()
+				for i in range(SEGMENTS + 1):
+					ellipse.append(shape * Vector2.from_angle(TAU * float(i) / SEGMENTS))
+				_screen_rings[axis] = shape
+				_handles[axis] = ellipse
+				continue
 			var a: Vector3 = _axes[(axis + 1) % 3]
 			var b: Vector3 = _axes[(axis + 2) % 3]
 			var ring := PackedVector2Array()
@@ -79,6 +94,9 @@ func _project_handles() -> void:
 func _in_depth(point: Vector3) -> bool:
 	var depth := -_camera.to_local(point).z
 	return depth > _camera.near and depth < _camera.far
+
+func screen_ring(handle: int) -> Transform2D:
+	return _screen_rings.get(handle, Transform2D.IDENTITY)
 
 func pick(cursor: Vector2) -> int:
 	if not visible or not _clip.has_point(cursor): return -1
@@ -123,7 +141,8 @@ func _draw() -> void:
 			draw_polyline(points, outline, 3.0, true)
 			draw_polyline(points, color, 1.15, true)
 		else:
-			draw_polyline(points, outline, 6.0, true)
+			var stroke := outline if _rotation else Color(color.darkened(0.55), 0.85)
+			draw_polyline(points, stroke, 6.0 if _rotation else 4.5, true)
 			draw_polyline(points, color, 3.0, true)
 			if not _rotation:
 				var tip := points[1]
@@ -131,13 +150,13 @@ func _draw() -> void:
 				var base := tip - direction * 11.0
 				draw_colored_polygon(PackedVector2Array([tip, base + direction.orthogonal() * 4.5, base - direction.orthogonal() * 4.5]), color)
 				var tag := tip + direction * 12.0
-				draw_string_outline(get_theme_default_font(), tag, ["X","Y","Z"][key], 0, -1, 13, 4, outline)
-				draw_string(get_theme_default_font(), tag, ["X","Y","Z"][key], 0, -1, 13, color)
+				draw_string_outline(get_theme_default_font(), tag, ["X","Y","Z"][key], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 2, stroke)
+				draw_string(get_theme_default_font(), tag, ["X","Y","Z"][key], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, color)
 	if not _readout.is_empty():
 		var font := get_theme_default_font()
-		var width := font.get_string_size(_readout, 0, -1, 13).x + 16.0
+		var width := font.get_string_size(_readout, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 16.0
 		var anchor := _center - _offset + Vector2(14, 25)
 		anchor.x = clampf(anchor.x, _clip.position.x - _offset.x, maxf(_clip.position.x - _offset.x, _clip.end.x - _offset.x - width))
 		anchor.y = minf(anchor.y, _clip.end.y - _offset.y - 25.0)
 		draw_rect(Rect2(anchor, Vector2(width, 25)), Color(0.06, 0.07, 0.10, 0.94))
-		draw_string(font, anchor + Vector2(8, 17), _readout, 0, -1, 13, Color.WHITE)
+		draw_string(font, anchor + Vector2(8, 17), _readout, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.WHITE)

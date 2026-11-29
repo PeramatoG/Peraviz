@@ -37,11 +37,11 @@ var _angle := 0.0
 var _applied := false
 var _notice := ""
 
-func configure(shell: Node, owner: Node3D, document: RefCounted, selection: SceneSelection,
+func configure(shell: Node, scene_owner: Node3D, document: RefCounted, selection: SceneSelection,
 		preferences: UserPreferences, buttons: Array[Button]) -> void:
 	_shell = shell
-	_owner = owner
-	_camera = owner.camera
+	_owner = scene_owner
+	_camera = scene_owner.camera
 	_document = document
 	_selection = selection
 	_preferences = preferences
@@ -80,14 +80,14 @@ func _add_settings(toolbar: Control) -> void:
 	_settings = HBoxContainer.new()
 	toolbar.add_child(_settings)
 	var orientation := OptionButton.new()
-	for name in ["World", "Local"]: orientation.add_item(name)
+	for option in ["World", "Local"]: orientation.add_item(option)
 	orientation.tooltip_text = "Manipulation axes. Local follows the active object's authored orientation."
 	_settings.add_child(orientation)
 	orientation.item_selected.connect(func(index: int) -> void:
 		_local = index == 1
 		_refresh_frame())
 	var pivot := OptionButton.new()
-	for name in ["Selection center", "Active object", "Individual origins"]: pivot.add_item(name)
+	for option in ["Selection center", "Active object", "Individual origins"]: pivot.add_item(option)
 	pivot.tooltip_text = "Rotation pivot"
 	_settings.add_child(pivot)
 	pivot.item_selected.connect(func(index: int) -> void:
@@ -118,9 +118,9 @@ func _add_settings(toolbar: Control) -> void:
 	custom.add_child(fields)
 	var inputs: Array[LineEdit] = []
 	for title in ["Move increment (m)", "Rotate increment (°)"]:
-		var name := Label.new()
-		name.text = title
-		fields.add_child(name)
+		var caption := Label.new()
+		caption.text = title
+		fields.add_child(caption)
 		var input := LineEdit.new()
 		inputs.append(input)
 		fields.add_child(input)
@@ -231,7 +231,7 @@ func try_begin(event: InputEventMouseButton) -> bool:
 	var handle: int = _overlay.pick(event.position)
 	if handle < 0: return false
 	var session = Drag.new()
-	if not session.begin(_camera, _pivot, _axes, handle, _tool == Tool.ROTATE, event.position):
+	if not session.begin(_camera, _pivot, _axes, handle, _tool == Tool.ROTATE, event.position, _overlay.screen_ring(handle)):
 		return false
 	_camera.set_placement_navigation_locked(true)
 	_drag = session

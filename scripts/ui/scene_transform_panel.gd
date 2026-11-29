@@ -24,9 +24,9 @@ func configure(document: RefCounted, selection: SceneSelection) -> void:
 	_space.tooltip_text = "MVR axes. Parent local uses the parent coordinate frame."
 	heading.add_child(_space)
 	add_child(_coordinates)
-	for rotation in [false, true]:
+	for is_rotation in [false, true]:
 		var label := Label.new()
-		label.text = "Rotation (°)" if rotation else "Position (m)"
+		label.text = "Rotation (°)" if is_rotation else "Position (m)"
 		_coordinates.add_child(label)
 		var row := HBoxContainer.new()
 		_coordinates.add_child(row)
@@ -44,7 +44,7 @@ func configure(document: RefCounted, selection: SceneSelection) -> void:
 			field.max_length = 32
 			field.placeholder_text = "Mixed"
 			field.tooltip_text = "Enter applies. Use the arrows to adjust an entered value. Escape or leaving discards the draft."
-			NumericStepper.mount(column, field, 1.0 if rotation else 0.01, 1 if rotation else 3, -1e12, 1e12)
+			NumericStepper.mount(column, field, 1.0 if is_rotation else 0.01, 1 if is_rotation else 3, -1e12, 1e12)
 			field.text_submitted.connect(_submit.bind(index))
 			field.focus_exited.connect(_reset.bind(index))
 			field.gui_input.connect(_field_input.bind(index))

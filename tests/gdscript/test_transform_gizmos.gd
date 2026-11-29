@@ -102,6 +102,7 @@ func run() -> void:
 	test.check(await editor.history(true), "Redo restores the gizmo move")
 	await check_ring(tools, camera, node)
 	await check_constraints(tools, camera, editor, node)
+	await check_edge_on_ring(tools, camera, editor, node)
 	selection.select(PackedStringArray([GROUP, ID_A]))
 	test.check(tools._ids == PackedStringArray([GROUP]) and selection.active_id() == ID_A, "A selected child follows its selected root")
 	selection.select(PackedStringArray([GROUP, PROP]))
@@ -216,6 +217,40 @@ func check_constraints(tools, camera, editor: RefCounted, node: Node3D) -> void:
 	tools._settings.get_child(0).item_selected.emit(1)
 	test.check(not tools._axes.x.is_equal_approx(frame.x), "Local axes follow the rotated authored orientation")
 	tools._settings.get_child(0).item_selected.emit(0)
+
+func check_edge_on_ring(tools, camera, editor: RefCounted, node: Node3D) -> void:
+	camera.set_view_direction(Vector3.RIGHT)
+	camera.current_yaw = camera.target_yaw
+	camera.current_pitch = camera.target_pitch
+	camera.current_roll = camera.target_roll
+	camera._update_camera_transform()
+	key(KEY_E)
+	await process_frame
+	tools._project()
+	var handles: Dictionary = tools._overlay._handles
+	test.check(handles.size() == 3 and tools._overlay._screen_rings.size() == 2,
+		"Axis-aligned orthographic view still shows all rotation rings")
+	var ring: PackedVector2Array = handles.get(2, PackedVector2Array())
+	if ring.is_empty(): return
+	var index := 0
+	while index < ring.size() and tools._overlay.pick(ring[index]) != 2:
+		index += 1
+	test.check(index < ring.size(), "The edge-on ring exposes a pickable segment")
+	if index >= ring.size(): return
+	var before := node.transform
+	var revision: int = editor.state().revision
+	mouse(ring[index], true)
+	test.check(tools._drag != null, "The edge-on ring accepts a drag")
+	if tools._drag == null: return
+	for step in range(1, 73):
+		motion(ring[posmod(index - step, ring.size() - 1)], false)
+	test.check(tools._drag.angle < -TAU, "Screen-space rotation accumulates a signed full turn")
+	await process_frame
+	await process_frame
+	test.check(node.transform != before, "The edge-on ring previews the canonical rotation")
+	key(KEY_ESCAPE)
+	test.check(node.transform == before and editor.state().revision == revision,
+		"Cancel restores the edge-on rotation without advancing history")
 
 func key(code: Key) -> void:
 	var event := InputEventKey.new()

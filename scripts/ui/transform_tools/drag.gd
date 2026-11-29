@@ -9,21 +9,32 @@ var handle: int
 var rotating: bool
 var start: Vector3
 var previous_direction: Vector3
+var _screen_to_ring := Transform2D.IDENTITY
+var _screen_rotation := false
+var _previous_screen_direction: Vector2
 var _has_direction := false
 var _screen_pivot: Vector2
 var angle := 0.0
 var delta := Vector3.ZERO
 
-func begin(view: Camera3D, point: Vector3, frame: Basis, index: int, rotate: bool, cursor: Vector2) -> bool:
+func begin(view: Camera3D, point: Vector3, frame: Basis, index: int, rotate: bool, cursor: Vector2,
+		screen_ring: Transform2D = Transform2D.IDENTITY) -> bool:
 	camera = view
 	pivot = point
 	axes = frame
 	handle = index
 	rotating = rotate
+	_screen_pivot = camera.unproject_position(pivot)
 	var facing := view_direction(view, point)
 	normal = -view.global_basis.z.normalized()
 	if rotate:
 		normal = axes[index]
+		if screen_ring != Transform2D.IDENTITY:
+			_screen_rotation = true
+			_screen_to_ring = screen_ring.affine_inverse()
+			_previous_screen_direction = (_screen_to_ring * cursor).normalized()
+			_has_direction = not _previous_screen_direction.is_zero_approx()
+			return _has_direction
 	elif handle < 3:
 		var axis := axes[index]
 		normal = (facing - axis * facing.dot(axis)).normalized()
@@ -33,7 +44,6 @@ func begin(view: Camera3D, point: Vector3, frame: Basis, index: int, rotate: boo
 	if hit == null: return false
 	start = hit
 	previous_direction = (start - pivot).normalized()
-	_screen_pivot = camera.unproject_position(pivot)
 	_has_direction = not previous_direction.is_zero_approx()
 	return not rotating or _has_direction
 
@@ -44,6 +54,12 @@ func sample(cursor: Vector2) -> bool:
 	if rotating and cursor.distance_squared_to(_screen_pivot) < 49.0:
 		_has_direction = false
 		return false
+	if _screen_rotation:
+		var ring_direction := (_screen_to_ring * cursor).normalized()
+		if _has_direction: angle += _previous_screen_direction.angle_to(ring_direction)
+		_previous_screen_direction = ring_direction
+		_has_direction = true
+		return true
 	var hit: Variant = _hit(cursor)
 	if hit == null: return false
 	var point: Vector3 = hit

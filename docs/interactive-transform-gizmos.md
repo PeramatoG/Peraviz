@@ -36,7 +36,9 @@ signed rotation accumulation, and the canvas overlay owns projection, draw
 commands and picking. The overlay projects a bounded set of lines, plane
 polygons and ring samples at an approximately 92-pixel radius. A viewport
 change invalidates cached projections. Screen distances and polygons determine
-the winning handle. Degenerate or near-clipped handles are omitted. Canvas
+the winning handle. Rotation rings viewed nearly edge-on have a minimum screen
+width and use the displayed ellipse to interpret pointer angles. Handles that
+cannot be projected safely near the camera clip plane are omitted. Canvas
 drawing stays outside the 3D model, physics, light transport, renderer targets,
 scene bounds and archive.
 
@@ -129,7 +131,12 @@ with viewport sizes of 1440 × 900 and 1280 × 800. The Forward+ graphical attem
 fell back to Compatibility because the available Vulkan ICD did not expose the
 Xlib surface extension. Hardware-specific optics, pixel output during an active
 gobo or strobe, and Windows presentation require separate graphical validation.
+The selection tint was also checked on a MegaPointe in perspective and
+orthographic views. Its small depth bias keeps the tint aligned with the
+original surface through the camera changes.
 
 ![Move in perspective with an X-axis drag, plane handles and snap feedback](images/application-ui/gizmo-move.png)
 
 ![Rotate in orthographic view with a mixed selection and Local axes around the active object](images/application-ui/gizmo-rotate.png)
+
+![All three rotation rings in an axis-aligned orthographic view](images/application-ui/gizmo-rotate-edge-on.png)
