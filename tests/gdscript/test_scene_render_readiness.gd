@@ -4,7 +4,9 @@ const TestCase = preload("res://tests/gdscript/headless_test_case.gd")
 const Readiness = preload("res://scripts/scene_loading/scene_render_readiness.gd")
 const Budget = preload("res://scripts/scene_loading/scene_load_budget.gd")
 var test = TestCase.new()
-var _binding_transaction_frames: int = 0
+var _binding_preparation_frames: int = 0
+var _aggregate_commit_frames: int = 0
+var _binding_stayed_hidden: bool = true
 
 class LostDraws extends RefCounted:
 	@warning_ignore("unused_signal")
@@ -60,12 +62,15 @@ func _run() -> void:
 		for child in app.get_children():
 			if child.get_script() == preload("res://scripts/scene_loading/scene_loading_overlay.gd"):
 				if child._phase_label.text in ["Preparing renderer bindings…", "Preparing lights and lenses…", "Binding lighting resources…", "Preparing shared materials…", "Preparing combined beams…", "Installing fixture controls…"]:
-					_binding_transaction_frames += 1
+					_binding_preparation_frames += 1
+					_binding_stayed_hidden = _binding_stayed_hidden and not app.proxies_root.visible
+				if child._phase_label.text == "Preparing combined beams…":
+					_aggregate_commit_frames += 1
 	process_frame.connect(observe_binding)
 	var result: Dictionary = await app._load_mvr_scene(path, "mvr", false)
 	process_frame.disconnect(observe_binding)
-	# Only the two explicit feedback turns and the post-commit checkpoint yield.
-	test.check(_binding_transaction_frames <= 4, "Renderer resources commit without yielding intermediate grouping/material state")
+	test.check(_binding_preparation_frames > 0 and _binding_stayed_hidden, "Preparation yields only while scene geometry is hidden")
+	test.check(_aggregate_commit_frames == 1, "The final aggregate and material transaction remains within one main-thread turn")
 	var metrics: Dictionary = result.get("load_metrics", {})
 	test.check(result.get("ok", false) and not app._scene_loading and not app._scene_load_failed, "Normal graphical scene readiness completes")
 	test.check(metrics.get("physical_outputs", 0) == 51 and metrics.get("aggregate_shaft_resources", 0) == 1 and metrics.get("final_render_rows", 0) == 2, "Readiness preserves aggregate and physical bindings")

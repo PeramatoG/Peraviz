@@ -478,8 +478,8 @@ Those phases now have distinct captions and inspector/preferences/resource marke
 Compared with main, renderer binding had gained yields between individual material
 creation, Control Group sharing, aggregate binding and final native RID installation.
 Those intermediate configurations can reach graphics preparation before replacement.
-Binding now runs in one main-thread transaction as on main, preserving the same
-resources and groups. The one-fixture graphical probe completed that transaction
+Binding was initially consolidated into one main-thread transaction to preserve
+resource publication order. The one-fixture graphical probe completed that transaction
 in about 63–90 ms; this is not a Windows prediction. Larger transactions remain a
 responsiveness tradeoff, recorded as `renderer_binding_transaction_ms`; no hard
 8 ms cap is claimed. Hidden inspectors allocate zero row Labels (rather than 656
