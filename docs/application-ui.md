@@ -74,7 +74,7 @@ at the top right. Escape, F11 or that icon restores the prior window mode,
 position, size, panel choices and visible tool windows. Transient menus stay
 closed. Camera navigation remains available; hidden UI shortcuts stay inactive.
 The viewport action strip uses matching outlined icons and descriptive tooltips.
-Move and Rotate remain disabled with future-editing tooltips.
+Move and Rotate activate the viewport gizmos. Use Q, W and E to choose Select, Move or Rotate. World or Local axes, pivot and snapping are available on the same toolbar. See [Interactive transform gizmos](interactive-transform-gizmos.md).
 
 Names and Fixture IDs identify objects in normal use. UUIDs are hidden in the
 Inspector and explorer tooltips by default. Tools > Show object UUIDs exposes

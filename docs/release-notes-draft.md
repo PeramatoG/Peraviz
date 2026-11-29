@@ -1,5 +1,7 @@
 # Peraviz v0.x.x
 
+- Added interactive Move and Rotate gizmos with world or object-local axes, selection pivots and configurable snapping. Preview preserves live DMX and release creates one canonical Undo step.
+
 - Clicking outside a Transform field discards its draft, including clicks on controls that do not take keyboard focus.
 
 - Fixture placement stays editable when Perastage layer appearance metadata references a scene Layer UUID. Actual duplicate layers and unsafe parent matrices still block edits with a specific diagnostic.
