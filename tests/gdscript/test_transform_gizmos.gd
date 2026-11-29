@@ -43,7 +43,11 @@ func run() -> void:
 	test.check(app._dmx_controller.start_dmx(), "Art-Net starts for gizmo verification")
 	udp.connect_to_host("127.0.0.1", 6454)
 	await send_dmx()
+	if OS.get_environment("PERAVIZ_NATIVE_EVALUATION") == "parallel":
+		test.check(app._fixture_light_apply_service._dense_adapter._native.get_sizes().native_async_active,
+			"Gizmo placement runs with active asynchronous presentation")
 	var held := pan.transform
+	var resource_ids := source_materials()
 	var generation: int = app._dmx_controller._dmx_fixture_runtime._runtime_generation
 	var receipts: Array = []
 	editor.operation_committed.connect(func(receipt: Dictionary) -> void: receipts.append(receipt))
@@ -92,7 +96,8 @@ func run() -> void:
 	test.check(is_equal_approx(node.global_position.x, original_global.x + 0.35), "Move keeps the selected world-axis total")
 	await poll()
 	test.check(pan.transform.is_equal_approx(held)
-		and app._dmx_controller._dmx_fixture_runtime._runtime_generation == generation, "Held Pan and DMX generation survive gizmo placement")
+		and app._dmx_controller._dmx_fixture_runtime._runtime_generation == generation
+		and source_materials() == resource_ids, "Held Pan, DMX generation and render resources survive gizmo placement")
 	test.check(await editor.history(false) and node.transform == initial, "Undo restores the gizmo placement")
 	test.check(await editor.history(true), "Redo restores the gizmo move")
 	await check_ring(tools, camera, node)

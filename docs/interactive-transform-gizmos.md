@@ -108,17 +108,18 @@ These measurements exclude drawing and archive commits.
 | ~100 | One fixture | Off | 17 / 102 | 29 / 148 |
 | ~1,000 | One fixture | Off | 17 / 125 | 29 / 88 |
 | ~5,000 | One fixture | Off | 17 / 250 | 29 / 174 |
-| ~5,000 | One fixture | On | 17 / 106 | 30 / 100 |
-| ~5,000 | Two roots | On | 29 / 155 | 57 / 246 |
-| ~5,000 | Group | On | 15 / 94 | 29 / 95 |
-| ~5,000 | Rotate | On | 17 / 87 | 29 / 75 |
-| ~5,000 | Stationary | On | 17 / 93 | 29 / 70 |
-| ~5,000 | Snapped | On | 17 / 120 | 29 / 91 |
+| ~5,000 | One fixture | On | 17 / 172 | 30 / 121 |
+| ~5,000 | Two roots | On | 28 / 179 | 54 / 132 |
+| ~5,000 | Group | On | 15 / 149 | 30 / 123 |
+| ~5,000 | Rotate | On | 17 / 132 | 30 / 106 |
+| ~5,000 | Stationary | On | 17 / 108 | 29 / 101 |
+| ~5,000 | Snapped | On | 17 / 113 | 30 / 97 |
 
 The probe submits every sample directly to the service. Interactive input
 skips planning and validation when the effective snapped delta repeats.
 The service also skips repeated root writes. The document revision and DMX
-runtime generation stayed constant across all measured preview cases.
+runtime generation stayed constant across all measured preview cases. The
+live probe observed 65 Pan updates from loopback packets across its six cases.
 
 ### Graphical checks
 
