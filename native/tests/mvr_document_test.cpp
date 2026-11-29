@@ -18,16 +18,18 @@ std::string bytes(const std::filesystem::path &p) {
 }
 // Generate public synthetic MVRs with unknown XML, namespace extensions and large repeated resources.
 bool archive(const std::filesystem::path &p, const std::string &body, const std::string &extra = {},
-             const std::string &group_matrix = "{1,0,0}{0,1,0}{0,0,1}{1,2,3}") {
+             const std::string &group_matrix = "{1,0,0}{0,1,0}{0,0,1}{1,2,3}",
+             const std::string &additional_layers = {}) {
     peraviz::archive::ZipArchive zip;
     if (!zip.open_create_or_modify(p))
         return false;
     const std::string xml =
         "<?xml version='1.0' encoding='UTF-8'?><GeneralSceneDescription verMajor='1' verMinor='6' "
         "xmlns:x='urn:vendor' x:extra='untouched'><UserData><Data provider='Other'><x:Thing>&amp; "
-        "preserved</x:Thing></Data></UserData><Scene><Layers><Layer uuid='33333333-3333-4333-8333-333333333333'><Matrix>{1,0,0}{0,1,0}{0,0,1}{0,0,1000}</Matrix><ChildList><GroupObject "
+        "preserved</x:Thing></Data><Data provider='Perastage'><PerastageLayerAppearance uuid='33333333-3333-4333-8333-333333333333'/></Data>"
+        "</UserData><Scene><Layers><Layer uuid='33333333-3333-4333-8333-333333333333'><Matrix>{1,0,0}{0,1,0}{0,0,1}{0,0,1000}</Matrix><ChildList><GroupObject "
         "uuid='44444444-4444-4444-8444-444444444444' name='Éclairage'><Matrix>" + group_matrix + "</Matrix><ChildList>" +
-        body + "</ChildList></GroupObject></ChildList></Layer></Layers></Scene></GeneralSceneDescription>";
+        body + "</ChildList></GroupObject></ChildList></Layer>" + additional_layers + "</Layers></Scene></GeneralSceneDescription>";
     return zip.write_file("GeneralSceneDescription.xml", xml) &&
            zip.write_file("géométrie.bin", std::string(3 * 1024 * 1024, 'Z')) &&
            zip.write_file("type.gdtf", "immutable GDTF") &&
@@ -56,7 +58,7 @@ bool test_placement(const std::filesystem::path &root) {
     const auto source=doc.xml();
     const auto original=doc.object(a)->current.matrix;
     const auto world=doc.placement(*doc.object(a),true);
-    if (!check(world && world->columns[3]==Axis3{251,202,1303},"World placement composes group and elevation")) return false;
+    if (!check(world && world->columns[3]==Axis3{251,202,1303},"World placement composes group and elevation despite a vendor layer reference")) return false;
     if (!check(!doc.prepare_component({a,layer},false,false,0,1.) && doc.revision()==0 && doc.xml()==source,
                "Layer and mixed invalid targets reject atomically")) return false;
     if (!check(!doc.prepare_component({a},false,false,0,std::numeric_limits<double>::infinity()),"Non-finite edits are rejected")) return false;
@@ -115,6 +117,12 @@ bool test_placement_parents(const std::filesystem::path &root) {
     if (!archive(singular,fixture(a),{},"{1,0,0}{0,0,0}{0,0,1}{0,0,0}") || !doc.open(singular)) return false;
     if (!check(!doc.prepare_component({a},true,false,0,1.) && !doc.can_undo() && !doc.dirty(),
                "A singular ancestor rejects the transaction")) return false;
+    const auto duplicate_layer=root/"duplicate-layer.mvr";
+    if (!archive(duplicate_layer,fixture(a),{},"{1,0,0}{0,1,0}{0,0,1}{0,0,0}",
+                 "<Layer uuid='33333333-3333-4333-8333-333333333333'/>") || !doc.open(duplicate_layer)) return false;
+    if (!check(!doc.prepare_component({a},true,false,0,1.) &&
+               doc.error().find("duplicated among scene layers")!=std::string::npos && !doc.dirty(),
+               "An actually duplicated scene layer remains rejected with a specific diagnostic")) return false;
     const auto invalid=root/"invalid-placements.mvr";
     if (!archive(invalid,fixture(a)+fixture(a)+
         "<FocusPoint uuid='"+b+"'><Matrix>{1,0,0}{0,1,0}{0,0,1}{0,0,0}</Matrix></FocusPoint>") || !doc.open(invalid)) return false;

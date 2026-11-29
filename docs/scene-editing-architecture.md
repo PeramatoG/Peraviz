@@ -21,6 +21,9 @@ types without published placement nodes, including FocusPoint and VideoScreen,
 remain unavailable. Generated GDTF geometry, unsupported paths and ambiguous or
 invalid UUIDs do not participate in the placement index as editable targets.
 Ambiguity in a target's parent chain blocks the operation.
+Layer UUIDs are checked against the canonical Layers collection. A vendor
+metadata reference to the same UUID, such as Perastage's layer appearance
+record, does not define another scene Layer.
 
 The supported XML profile is the existing unprefixed MVR 1.0–1.6 profile with
 a canonical Scene and Layers collection. The MVR 1.6 Matrix consists of three

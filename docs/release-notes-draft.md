@@ -1,5 +1,7 @@
 # Peraviz v0.x.x
 
+- Fixture placement stays editable when Perastage layer appearance metadata references a scene Layer UUID. Actual duplicate layers and unsafe parent matrices still block edits with a specific diagnostic.
+
 - Added an Inspector for numerical position and rotation of canonical scene objects in world or parent-local MVR coordinates. Selection batches share the existing history and preserve imported dimensions, live DMX and canonical PVZ/MVR persistence. Inspector numeric fields include draft steppers suited to their units.
 
 - Prepared optional NDI reception licensing and packaging documentation, including a linking exception available for explicit rights-holder adoption, a non-operative EULA template and release prerequisites. Restored the full MIT notice for original UI icons. Windows core packages now stage the repository license notices and reject known NDI payloads. No NDI runtime, functionality or blanket license change is included.

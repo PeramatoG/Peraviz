@@ -91,7 +91,7 @@ class MvrDocument {
     // Select the runtime transaction for the staged canonical mode command.
     bool pending_mode() const { return !pending_.empty() && pending_[0].kind == Change::Kind::Mode; }
     const SceneObject *object(const std::string &uuid) const;
-    std::optional<Placement> placement(const SceneObject &object, bool world) const;
+    std::optional<Placement> placement(const SceneObject &object, bool world, std::string *reason = nullptr) const;
     std::optional<Placement> presentation_placement(const SceneObject &object, const Placement &local) const;
     bool prepare_component(const std::vector<std::string> &ids, bool world, bool rotate, int axis, double value);
     std::optional<std::vector<TransformRequest>> relative_transforms(const std::vector<std::string> &ids,
@@ -128,7 +128,7 @@ class MvrDocument {
     bool parse();
     void index_objects(const std::vector<const tinyxml2::XMLElement *> &elements,
                        const tinyxml2::XMLElement *layers, const std::map<std::string, int> &counts);
-    std::optional<Placement> parent_placement(const SceneObject &object) const;
+    std::optional<Placement> parent_placement(const SceneObject &object, std::string *reason = nullptr) const;
     std::vector<const SceneObject *> selection_roots(const std::vector<std::string> &ids);
     std::optional<XmlEdit> matrix_edit(const SceneObject &object, const MatrixValue &value) const;
     void index_mode(Fixture &fixture, const tinyxml2::XMLElement *node);

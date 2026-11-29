@@ -116,10 +116,11 @@ Dictionary PeravizMvrDocument::object_transform(const String &uuid, bool world) 
         out["reason"]="Select an editable canonical MVR scene object.";
         return out;
     }
-    const auto placement=document_.placement(*object,world);
+    std::string reason;
+    const auto placement=document_.placement(*object,world,&reason);
     const auto frame=placement?peraviz::document::orientation(*placement):std::nullopt;
     if (!frame) {
-        out["reason"]=String::utf8(object->reason.empty()?"Object or parent matrix is not safely editable.":object->reason.c_str());
+        out["reason"]=String::utf8(reason.empty()?"Cannot extract an orientation from the composed matrix.":reason.c_str());
         return out;
     }
     out["editable"]=true;

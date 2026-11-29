@@ -27,6 +27,8 @@ def generate(path: Path, multibreak: bool = False, transforms: bool = False) -> 
         xml = xml.replace(f'Universe="1" Address="{1+index*3}"', "")
         xml = xml.replace(f"<FixtureID>{101+index}</FixtureID>", f'<FixtureID>{101+index}</FixtureID><FixtureIDNumeric>{101+index}</FixtureIDNumeric><UnitNumber>{index+1}</UnitNumber><Addresses><Address break="0">{1 if index < 2 else 1+index*3}</Address></Addresses>')
     if transforms:
+        layer = uuid.uuid5(uuid.NAMESPACE_DNS, "preview-layer")
+        xml = xml.replace("</UserData>", f'<Data provider="Perastage"><PerastageLayerAppearance uuid="{layer}"/></Data></UserData>')
         prop = uuid.uuid5(uuid.NAMESPACE_DNS, "transform-prop")
         support = uuid.uuid5(uuid.NAMESPACE_DNS, "transform-support")
         objects = (
@@ -72,7 +74,8 @@ def verify(original: Path, exported: Path, transforms: bool = False) -> None:
         new = after.read("GeneralSceneDescription.xml")
         for data in [old, new]:
             root = ET.fromstring(data)
-            ids = [node.attrib["uuid"] for node in root.iter() if "uuid" in node.attrib]
+            identity_root = root.find("Scene") if transforms else root
+            ids = [node.attrib["uuid"] for node in identity_root.iter() if "uuid" in node.attrib]
             assert len(ids) == len(set(ids))
         strip_flags = lambda data: re.sub(rb"<DMXInvert(?:Pan|Tilt)>[^<]*</DMXInvert(?:Pan|Tilt)>", b"", data)
         if transforms:

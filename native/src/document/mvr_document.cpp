@@ -315,6 +315,10 @@ bool MvrDocument::parse() {
 void MvrDocument::index_objects(const std::vector<const tinyxml2::XMLElement *> &elements,
                                 const tinyxml2::XMLElement *layers, const std::map<std::string, int> &counts) {
     std::map<int, std::string> hierarchy;
+    // Layer frames belong to the canonical hierarchy. Vendor appearance records may reference their UUIDs.
+    std::map<std::string, int> layer_counts;
+    for (auto *node=layers->FirstChildElement("Layer"); node; node=node->NextSiblingElement("Layer"))
+        if (const auto *uuid=node->Attribute("uuid")) ++layer_counts[key(uuid)];
     for (size_t i=0; i<elements.size(); ++i) {
         const auto *node=elements[i];
         const std::string type=node->Name();
@@ -333,8 +337,11 @@ void MvrDocument::index_objects(const std::vector<const tinyxml2::XMLElement *> 
         object.uuid=node->Attribute("uuid") ? node->Attribute("uuid") : "";
         if (!layer) object.parent=owner->second;
         const auto id=key(object.uuid);
-        if (!canonical(object.uuid) || counts.at(id)!=1)
-            object.reason="Missing, invalid or ambiguous canonical UUID in the object hierarchy.";
+        const auto &identities=layer?layer_counts:counts;
+        const bool unique=canonical(object.uuid) && identities.at(id)==1;
+        if (!unique)
+            object.reason=layer?"Layer UUID is missing, invalid or duplicated among scene layers.":
+                "Missing, invalid or ambiguous canonical object UUID.";
         for (int ancestor=int(i); ancestor>=0; ancestor=spans_[ancestor].parent)
             if (const auto *ns=elements[ancestor]->Attribute("xmlns"); ns && *ns)
                 object.reason="Foreign XML namespace in the object hierarchy.";
@@ -363,8 +370,8 @@ void MvrDocument::index_objects(const std::vector<const tinyxml2::XMLElement *> 
             if (!(object.original.matrix==elevation)) object.reason="MVR Layer matrices support vertical elevation only.";
         }
         object.current=object.saved=object.original;
-        // An invalid ancestor remains indexed under an internal key, but cannot be selected.
-        const std::string storage_key=canonical(object.uuid) && counts.at(id)==1 ? id : "#"+std::to_string(i);
+        // Layer frames and invalid ancestors use lexical keys distinct from editable object UUIDs.
+        const std::string storage_key=unique && !layer?id:"#"+std::to_string(i);
         hierarchy[int(i)]=storage_key;
         objects_.emplace(storage_key,std::move(object));
     }
@@ -378,24 +385,38 @@ const SceneObject *MvrDocument::object(const std::string &uuid) const {
 }
 
 // Compose only the indexed ancestors of the edited object.
-std::optional<Placement> MvrDocument::parent_placement(const SceneObject &object) const {
+std::optional<Placement> MvrDocument::parent_placement(const SceneObject &object, std::string *reason) const {
     Placement result;
     for (auto id=object.parent; !id.empty();) {
         const auto &ancestor=objects_.at(id);
-        if (!ancestor.reason.empty()) return {};
+        if (!ancestor.reason.empty()) {
+            if (reason) *reason=ancestor.type+" "+ancestor.uuid+": "+ancestor.reason;
+            return {};
+        }
         result=compose(ancestor.current.matrix,result);
         id=ancestor.parent;
     }
-    return finite_placement(result)?std::optional<Placement>(result):std::nullopt;
+    if (finite_placement(result)) return result;
+    if (reason) *reason="Composed parent placement exceeds the supported numeric range.";
+    return {};
 }
 
 // Return precise native placement for the requested coordinate space.
-std::optional<Placement> MvrDocument::placement(const SceneObject &object, bool world) const {
-    if (!object.reason.empty()) return {};
-    const auto parent=parent_placement(object);
-    if (!parent || !inverse(*parent)) return {};
+std::optional<Placement> MvrDocument::placement(const SceneObject &object, bool world, std::string *reason) const {
+    if (!object.reason.empty()) {
+        if (reason) *reason=object.reason;
+        return {};
+    }
+    const auto parent=parent_placement(object,reason);
+    if (!parent) return {};
+    if (!inverse(*parent)) {
+        if (reason) *reason="Composed parent matrix is singular or ill-conditioned.";
+        return {};
+    }
     const auto placed=world?compose(*parent,object.current.matrix):object.current.matrix;
-    return finite_placement(placed)?std::optional<Placement>(placed):std::nullopt;
+    if (finite_placement(placed)) return placed;
+    if (reason) *reason="Object placement exceeds the supported numeric range.";
+    return {};
 }
 
 // Match the importer projection: the layer has no Godot node of its own.
@@ -410,8 +431,9 @@ std::vector<const SceneObject *> MvrDocument::selection_roots(const std::vector<
     std::map<std::string,const SceneObject *> selected;
     for (const auto &id : ids) {
         const auto *node=object(id);
-        if (!node || node->layer || !placement(*node,false)) {
-            fail(node && !node->reason.empty()?node->reason:"No editable placement for canonical object "+id+" or its parent.");
+        std::string reason;
+        if (!node || !placement(*node,false,&reason)) {
+            fail(reason.empty()?"No editable placement for canonical object "+id+".":std::move(reason));
             return {};
         }
         selected.emplace(key(id),node);
