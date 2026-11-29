@@ -1,5 +1,7 @@
 extends VBoxContainer
 
+const NumericStepper = preload("res://scripts/ui/numeric_field_stepper.gd")
+
 var _document: RefCounted
 var _selection: SceneSelection
 var _space := OptionButton.new()
@@ -41,8 +43,8 @@ func configure(document: RefCounted, selection: SceneSelection) -> void:
 			field.custom_minimum_size.x = 49.0
 			field.max_length = 32
 			field.placeholder_text = "Mixed"
-			field.tooltip_text = "Enter applies. Escape or leaving the field discards the draft."
-			column.add_child(field)
+			field.tooltip_text = "Enter applies. Use the arrows to adjust an entered value. Escape or leaving discards the draft."
+			NumericStepper.mount(column, field, 1.0 if rotation else 0.01, 1 if rotation else 3, -1e12, 1e12)
 			field.text_submitted.connect(_submit.bind(index))
 			field.focus_exited.connect(_reset.bind(index))
 			field.gui_input.connect(_field_input.bind(index))

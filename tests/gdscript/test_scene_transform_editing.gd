@@ -50,6 +50,13 @@ func run() -> void:
 	test.check(await editor.history(false) and not editor.state().dirty, "Undo restores absent truss Matrix and the original prop")
 	test.check(await editor.history(true) and editor.state().dirty, "Redo restores the batch")
 	selection.select(PackedStringArray([PROP]))
+	var position: LineEdit = inspector._inputs[0]
+	var angle: LineEdit = inspector._inputs[5]
+	var before_steps: int = editor.state().revision
+	position.get_parent().find_child("Increase", true, false).pressed.emit()
+	test.check(position.text == "0.010" and editor.state().revision == before_steps, "Position arrows draft a centimetre without committing")
+	angle.get_parent().find_child("Decrease", true, false).pressed.emit()
+	test.check(angle.text == "-1.0" and editor.state().revision == before_steps, "Rotation arrows draft a degree without committing")
 	var basis: Basis = prop.basis
 	test.check(await editor.apply_transform_component(selection.ids, false, true, 2, 30.0), "Rotate a mirrored and sheared static prop")
 	test.check(prop.basis.determinant() < 0.0 and is_equal_approx(basis.x.length(), prop.basis.x.length())
@@ -82,6 +89,9 @@ func run() -> void:
 	test.check(app._dmx_controller.start_dmx(), "Start the production Art-Net receiver")
 	udp.connect_to_host("127.0.0.1", 6454)
 	await send_dmx()
+	if OS.get_environment("PERAVIZ_NATIVE_EVALUATION") == "parallel":
+		test.check(app._fixture_light_apply_service._dense_adapter._native.get_sizes().native_async_active,
+			"Placement runs with active asynchronous presentation")
 	var held := fixture_pan.transform
 	var resource_ids := source_materials()
 	selection.select(PackedStringArray([ID_A]))

@@ -206,7 +206,7 @@ func run() -> void:
 	test.check(await editor.history(false), "Restore the original mode and addresses")
 	app._dmx_controller.stop_dmx()
 	var patch_panel: VBoxContainer = app._fixture_inspection_panel._patch_panel
-	var remove := patch_panel._rows.find_children("*", "Button", true, false).front() as Button
+	var remove := patch_panel._rows.find_child("RemoveUnusedBreak", true, false) as Button
 	test.check(remove.text == "Remove", "The patch Inspector offers removal of the unused break")
 	remove.pressed.emit()
 	test.check(editor.fixture(ID_A).addresses.size() == 1 and editor.history(false)
