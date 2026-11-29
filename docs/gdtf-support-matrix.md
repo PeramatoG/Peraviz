@@ -169,6 +169,10 @@ withholds complex patches; only compiled native routing drives production playba
 Nonstandard scalar MVR addresses remain a compatibility fallback only when standard
 Addresses is absent. Parser-only legacy definitions without geometry trees retain
 existing identities; this does not establish geometry validity.
+An explicit blank GDTF `DMXChannel.Offset` is accepted as the addressless default
+(`None`) for compatibility with exporters. These channels consume no physical
+slots. Malformed physical offsets still withhold the affected fixture's DMX
+bindings and identify the declaration and geometry in the diagnostic.
 
 Perastage's [address reader](https://github.com/PeramatoG/Perastage/blob/78a70c2d467e4147ce3a5f25935638b73ccd237a/mvr/mvr_fixture_addresses.cpp)
 and patch tests informed entry retention/duplicate rejection; no editor/rendering

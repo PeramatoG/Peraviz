@@ -508,7 +508,7 @@ CompiledGdtfFixtureType compile_mode(const std::string &gdtf_path, tinyxml2::XML
     fixture.gdtf_files_opened = 1;
     fixture.selected_modes_found = 1;
     const auto &dmx_mode_name = fixture.dmx_mode_name;
-    const auto patch_issue = validate_channel_addresses(selected_mode);
+    const auto patch_issue = dmx::validate_channel_addresses(selected_mode);
     if (!patch_issue.empty()) {
         fixture.dmx_patch_supported = false;
         fixture.diagnostics.push_back({"PVZ-GDTF-DMX-PATCH-UNSUPPORTED","error",patch_issue,dmx_mode_name});

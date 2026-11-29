@@ -87,7 +87,8 @@ AutoSpanPlan plan_auto_span(const std::vector<SceneModel::FixturePatch> &patches
             } else for (const auto &entry:patch.addresses) {
                 if (entry.universe>0) unknown_universes.insert(entry.universe); else globally_unknown=true;
             }
-            if (!type.dmx_patch_supported) diagnostic("PVZ-AUTO-SPAN-UNSUPPORTED","Auto Span unsupported: unresolved source semantics; existing compilation guards retained.",patch.fixture_uuid,true);
+            if (!type.dmx_patch_supported)
+                diagnostic("PVZ-AUTO-SPAN-UNSUPPORTED","Auto Span was skipped because native DMX routing could not be compiled.",patch.fixture_uuid,false);
             continue;
         }
         const bool forced=options.auto_span_fixture_uuids.count(patch.fixture_uuid)>0;

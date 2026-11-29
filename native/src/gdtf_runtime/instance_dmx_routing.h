@@ -16,31 +16,6 @@ struct DmxGeometryRoute {
     int reference_depth = 0;
 };
 
-// Validates physical byte declarations before the permissive legacy offset reader sees them.
-inline std::string validate_channel_addresses(tinyxml2::XMLElement *mode) {
-    for (auto *channel : dmx::collect_elements_by_name(mode,"dmxchannel")) {
-        const char *raw=dmx::patch_attribute(channel,"Offset","offset");
-        if (!raw || dmx::trim_ascii(raw)=="None") continue;
-        std::string offsets=raw;
-        size_t start=0;
-        std::set<int> seen;
-        do {
-            const auto end=offsets.find(',',start);
-            int value=0;
-            if (!dmx::patch_number(offsets.substr(start,end-start),value,1) || value>512 || !seen.insert(value).second)
-                return "Invalid ordered DMXChannel Offset declaration.";
-            if (end==std::string::npos) break;
-            start=end+1;
-        } while (true);
-        if (seen.size()>4) return "DMXChannel source widths above 32 bits are unsupported.";
-        const char *source_break=dmx::patch_attribute(channel,"DMXBreak","dmxbreak");
-        int number=1;
-        if (source_break && std::string(source_break)!="Overwrite" && !dmx::patch_number(source_break,number,1))
-            return "Invalid DMXChannel DMXBreak declaration.";
-    }
-    return {};
-}
-
 // Expands only semantic routing, preserving the importer's source/reference path spelling.
 inline std::string expand_instance_dmx_routes(CompiledGdtfFixtureType &fixture, tinyxml2::XMLElement *root,
                                                tinyxml2::XMLElement *mode) {
