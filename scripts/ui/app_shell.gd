@@ -171,7 +171,7 @@ func _build_layout() -> void:
 	_exit_layer.name = "FullscreenExitLayer"
 	_exit_layer.layer = 128
 	_owner.add_child(_exit_layer)
-	_exit_fullscreen = _button(_exit_layer, "", "Exit fullscreen (Esc / F11)", toggle_fullscreen)
+	_exit_fullscreen = _button(_exit_layer, "", "Exit fullscreen (Esc / F11 / Alt+Enter)", toggle_fullscreen)
 	_exit_fullscreen.name = "ExitFullscreen"
 	_exit_fullscreen.theme = _ui_root.theme
 	_icon(_exit_fullscreen, "close", _exit_fullscreen.tooltip_text)
@@ -247,9 +247,9 @@ func _build_toolbar() -> void:
 	_tools_button = _button(_row, "", "Hide / restore all tools (Tab)", toggle_tools)
 	_tools_button.toggle_mode = true
 	_icon(_tools_button, "tools", "Hide / restore all tools (Tab)")
-	_fullscreen_button = _button(_row, "", "Fullscreen (F11)", toggle_fullscreen)
+	_fullscreen_button = _button(_row, "", "Fullscreen (F11 / Alt+Enter)", toggle_fullscreen)
 	_fullscreen_button.toggle_mode = true
-	_icon(_fullscreen_button, "fullscreen", "Fullscreen (F11)")
+	_icon(_fullscreen_button, "fullscreen", "Fullscreen (F11 / Alt+Enter)")
 	# The useful scale helper remains owned by its existing controller.
 	_owner._scale_reference_controller._toggle.hide()
 
@@ -438,15 +438,18 @@ func frame_selection() -> void:
 func _input(event: InputEvent) -> void:
 	if not _configured or not event is InputEventKey or not event.pressed or event.echo: return
 	if _placement_tools != null and _placement_tools._drag != null: return
+	var fullscreen_shortcut: bool = event.keycode == KEY_F11 or (
+		event.keycode in [KEY_ENTER, KEY_KP_ENTER] and event.alt_pressed
+		and not event.ctrl_pressed and not event.meta_pressed)
 	if _modes.active:
-		if event.keycode in [KEY_F11,KEY_ESCAPE]: toggle_fullscreen()
+		if fullscreen_shortcut or event.keycode == KEY_ESCAPE: toggle_fullscreen()
 		elif event.keycode == KEY_F and not event.ctrl_pressed and not event.alt_pressed:
 			if event.shift_pressed: _owner._focus_loaded_scene()
 			else: frame_selection()
 		elif event.keycode in [KEY_UP,KEY_DOWN,KEY_LEFT,KEY_RIGHT,KEY_KP_1,KEY_KP_3,KEY_KP_5,KEY_KP_7]: return
 		get_viewport().set_input_as_handled()
 		return
-	if event.keycode not in [KEY_TAB, KEY_F11]: return
+	if event.keycode != KEY_TAB and not fullscreen_shortcut: return
 	var focus := get_viewport().gui_get_focus_owner()
 	if focus is LineEdit or focus is TextEdit: return
 	# Let modal dialogs and child tools own their input first.

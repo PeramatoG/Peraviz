@@ -41,7 +41,6 @@ func _ready() -> void:
 	window.size = SPLASH_SIZE
 	window.borderless = true
 	window.unresizable = true
-	window.always_on_top = true
 	# Borderless is independent of transparency. Keep the native swapchain opaque
 	# from process startup; enabling per-pixel transparency causes sky leakage.
 	window.transparent = false
