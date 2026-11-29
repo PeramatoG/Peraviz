@@ -1,7 +1,9 @@
 # Peraviz v0.x.x
 
 - Added interactive Move and Rotate gizmos with world or object-local axes, selection pivots and configurable snapping. Preview preserves live DMX and release creates one canonical Undo step.
-- Kept rotation rings usable in edge-on views, softened Move arrow borders, and corrected selection tint flicker on fixture surfaces.
+- Added flat rotation bands with clickable surfaces, softened Move arrow borders, and corrected selection tint flicker on fixture surfaces.
+- Added Alt+Enter for nonexclusive fullscreen and restored ordinary window stacking during startup and viewing.
+- Kept scene-loading feedback responsive between lighting targets, gobo images, and texture preparation batches.
 
 - Clicking outside a Transform field discards its draft, including clicks on controls that do not take keyboard focus.
 

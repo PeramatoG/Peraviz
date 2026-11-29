@@ -88,8 +88,9 @@ func clear_renderer_targets(keep_physical: bool = false) -> void:
 	_renderer_generation += 1
 	if not keep_physical: _gobo_resources.clear_renderer_targets()
 
-func install_gobo_assets(asset_rows: Array) -> void:
-	_gobo_resources.install_or_update_assets(asset_rows)
+func install_gobo_assets(asset_rows: Array, budget: SceneLoadBudget = null) -> void:
+	await _gobo_resources.install_or_update_assets(asset_rows, budget)
+	if budget != null and not budget.valid(): return
 	_gobo_resources.rehydrate_renderer_state(_beam_output_records_by_id)
 
 func apply_gobo_selection(beam_target_id: int, wheel_id: int, wheel_instance_index: int, slot_index: int, asset_id: int, selection_mode: int) -> Dictionary:

@@ -6,9 +6,12 @@ var app: Node
 var loading_frames: int = 0
 var cancel_after: int = -1
 var cancel_during_render: bool = false
+var cancel_during_phase: String = ""
 var rejected_overlap: bool = false
 var observed_phases: Dictionary = {}
 var rendering_kept_gated: bool = true
+var binding_frames: int = 0
+var binding_kept_hidden: bool = true
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -19,6 +22,12 @@ func _heartbeat() -> void:
 	for child in app.get_children():
 		if child.get_script() == preload("res://scripts/scene_loading/scene_loading_overlay.gd"):
 			observed_phases[child._phase_label.text] = true
+			if child._phase_label.text == "Preparing lights and lenses…":
+				binding_frames += 1
+				binding_kept_hidden = binding_kept_hidden and not app.proxies_root.visible
+			if child._phase_label.text == cancel_during_phase:
+				cancel_during_phase = ""
+				app._clear_scene()
 			if child._phase_label.text == "Activating scene visuals…":
 				rendering_kept_gated = rendering_kept_gated and app._scene_loading and child.get_child(0).color.a == 1.0
 				if cancel_during_render:
@@ -119,6 +128,7 @@ func _run() -> void:
 	test.check(result["load_metrics"]["physical_outputs"] == 1020 and result["load_metrics"]["final_render_rows"] == 40, "Physical projected and emission-only outputs survive normal aggregate binding")
 	test.check(app.proxies_root.visible and not app._scene_loading, "Ready scene becomes visible only after registration")
 	test.check(observed_phases.size() >= 3 and observed_phases.has("Activating scene visuals…"), "Loading feedback names changing setup and graphics phases")
+	test.check(binding_frames > 1 and binding_kept_hidden, "Lighting target preparation yields to feedback while scene resources stay hidden")
 	test.check(rendering_kept_gated and result["load_metrics"]["first_render_ms"] > 0, "Rendering prepares behind modal feedback before DMX readiness")
 	test.check(result["load_metrics"]["max_event_loop_gap_ms"] > 0, "Telemetry includes complete render/event-loop intervals")
 	var registry: RefCounted = app._native_target_registry
@@ -134,6 +144,11 @@ func _run() -> void:
 	cancel_after = 5
 	result = await app._load_mvr_scene(path, "mvr", false)
 	test.check(not result.get("ok", true) and app._node_index.is_empty(), "Cancellation drains CPU preparation and retires partial targets")
+	for caption in ["Preparing lights and lenses…", "Binding lighting resources…"]:
+		cancel_during_phase = caption
+		result = await app._load_mvr_scene(path, "mvr", false)
+		test.check(cancel_during_phase.is_empty() and not result.get("ok", true) and not app._scene_loading
+			and app._node_index.is_empty(), "Cancellation during lighting preparation retires partial targets and releases the import gate")
 	cancel_during_render = true
 	result = await app._load_mvr_scene(path, "mvr", false)
 	test.check(not result.get("ok", true) and not app._scene_loading and app._node_index.is_empty(), "Cancellation during initial rendering retires partial resources and releases loading gate")
