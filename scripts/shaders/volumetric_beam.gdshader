@@ -19,6 +19,7 @@ instance uniform float topology_far_radius = 1.0;
 instance uniform bool use_normalized_gobo_topology = false;
 instance uniform float longitudinal_falloff = 1.0;
 instance uniform float haze_density = 0.22;
+global uniform float peraviz_appearance_shaft_density;
 // x = resolved exponent, y = coefficient, zw = rectangle half extents (or zero).
 instance uniform vec4 profile_parameters = vec4(8.0, 2.606038, 0.0, 0.0);
 
@@ -112,7 +113,8 @@ void fragment() {
 	float decay = exp2(-0.07934823 * strength * d) / (1.0 + 0.015 * strength * d * d);
 	float tail = (1.0 - smoothstep(0.72, 0.98, d / cone_height)) * (1.0 - smoothstep(0.72, 0.98, optical_position.y / cone_height));
 	if (!has_gobo_energy) { topology_gain = sqrt(max(1.0 - radius * radius, 0.0)); }
-	float density = radial * decay * tail * max(haze_density, 0.0) * intensity_response * 0.8 * gobo_transmission * topology_gain;
+	float medium_density = peraviz_appearance_shaft_density >= 0.0 ? peraviz_appearance_shaft_density : haze_density;
+	float density = radial * decay * tail * max(medium_density, 0.0) * intensity_response * 0.8 * gobo_transmission * topology_gain;
 	if (peraviz_fake_smoke_enabled) {
 		float modulation = 1.0;
 		if (peraviz_fake_smoke_shape.y > 0.0) {

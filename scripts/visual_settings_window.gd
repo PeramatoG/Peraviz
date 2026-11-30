@@ -219,6 +219,25 @@ func _ready() -> void:
 	_build_ui()
 	_apply_settings_to_controls()
 
+var _appearance: RefCounted
+var _displayed_haze := ""
+
+func bind_appearance(appearance: RefCounted, clock: DayNightEnvironmentController) -> void:
+	_appearance = appearance
+	_appearance.changed.connect(_sync_appearance)
+	clock.ambient_changed.connect(func() -> void:
+		if visible: _environment_panel.sync_appearance(_appearance.profile, _appearance.ambient()))
+	_sync_appearance()
+
+func _sync_appearance() -> void:
+	if _appearance == null or _environment_panel == null: return
+	_environment_panel.sync_appearance(_appearance.profile, _appearance.ambient())
+	var key: String = _appearance.haze_key()
+	if _displayed_haze != key and not _displayed_haze.is_empty():
+		_renderer_panel.sync_haze_value(_displayed_haze, _settings[_displayed_haze])
+	if not key.is_empty(): _renderer_panel.sync_haze_value(key, _appearance.haze_value(key))
+	_displayed_haze = key
+
 func configure(initial_settings: Dictionary) -> void:
 	initial_settings = VisualSettingsMigration.migrate(initial_settings)
 	if initial_settings.is_empty():
@@ -236,6 +255,7 @@ func set_ui_visibility_policy(policy_script: Variant) -> void:
 		_debug_panel.visible = _is_debug_visible()
 
 func popup_settings() -> void:
+	_sync_appearance()
 	popup_centered()
 	grab_focus()
 
@@ -334,6 +354,7 @@ func _apply_settings_to_controls() -> void:
 	_applying_controls = false
 	_apply_mode_to_panels()
 	_sync_quick_preset_selection()
+	_sync_appearance()
 
 func _sync_quick_preset_selection() -> void:
 	if _backend_status != null:
@@ -406,6 +427,14 @@ func _apply_quick_preset(preset_name: String) -> void:
 
 func _on_panel_setting_changed(key: String, value: Variant) -> void:
 	if _applying_controls: return
+	if _appearance != null:
+		if key == "appearance_ambient":
+			_appearance.set_ambient(float(value))
+			return
+		if key == _appearance.haze_key() and _appearance.has_haze_override():
+			var profiles := preload("res://scripts/rendering/appearance_profiles.gd")
+			_appearance.set_haze(float(value) / profiles.haze_max(key))
+			return
 	_settings[key] = value
 	_sync_quick_preset_selection()
 	_emit_settings_changed()

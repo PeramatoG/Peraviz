@@ -6,6 +6,7 @@ class_name EnvironmentSettingsPanel
 signal setting_changed(key: String, value: Variant)
 
 const BASIC_KEYS := {
+	"appearance_ambient": true,
 	"environment_enabled": true,
 	"environment_current_preset": true,
 	"environment_time_of_day": true,
@@ -15,6 +16,7 @@ const BASIC_KEYS := {
 	"environment_night_light_intensity": true,
 }
 
+var _appearance_note: Label
 var _controls: Dictionary = {}
 var _value_labels: Dictionary = {}
 var _advanced_rows: Array[Control] = []
@@ -25,6 +27,10 @@ func _ready() -> void:
 
 func _build_ui() -> void:
 	add_theme_constant_override("separation", 10)
+	_add_slider_row("Effective ambient light", "appearance_ambient", 0.0, 1.0, 0.01)
+	_appearance_note = Label.new()
+	_appearance_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	add_child(_appearance_note)
 	_add_toggle_row("Enable environment controller", "environment_enabled")
 	_add_toggle_row("Use continuous cycle", "environment_use_continuous_cycle")
 	_add_option_row("Environment preset", "environment_current_preset", ["Dawn", "Day", "Dusk", "Night", "BlackoutNight"])
@@ -40,6 +46,11 @@ func _build_ui() -> void:
 	_add_slider_row("Ambient night energy", "environment_ambient_energy_night", 0.0, 0.1, 0.001)
 	_add_slider_row("Horizon warmth", "environment_horizon_warmth", 0.0, 1.0, 0.01)
 	_add_slider_row("Horizon intensity", "environment_horizon_intensity", 0.0, 2.0, 0.01)
+
+func sync_appearance(profile: String, ambient: float) -> void:
+	(_controls["appearance_ambient"] as HSlider).set_value_no_signal(ambient)
+	_update_value_labels()
+	_appearance_note.text = "Day/night settings apply in Peraviz Standard." if profile == "standard" else "Fixed appearance is active. Day/night edits are saved for Peraviz Standard."
 
 func set_advanced_mode(enabled: bool) -> void:
 	for row in _advanced_rows:

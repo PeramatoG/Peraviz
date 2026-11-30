@@ -154,6 +154,12 @@ func _build_layout() -> void:
 	var fit_button := _button(_toolbar, "", "Fit entire scene (Shift+F / double middle-click)", fit_visible_scene)
 	fit_button.name = "Fit"
 	_icon(fit_button, "fit_scene", fit_button.tooltip_text)
+	var appearance_button := _button(_toolbar, "", "Visual appearance", func() -> void: pass)
+	appearance_button.name = "Appearance"
+	_icon(appearance_button, "lightbulb", "Visual appearance")
+	var appearance_popup := preload("res://scripts/ui/visual/appearance_popup.gd").new()
+	appearance_button.add_child(appearance_popup)
+	appearance_popup.configure(_owner._appearance, appearance_button, _owner._open_visual_settings_window)
 	_highlight = preload("res://scripts/ui/selection_highlight.gd").new()
 	add_child(_highlight)
 	_highlight.configure(selection)
@@ -390,7 +396,7 @@ func toggle_fullscreen() -> void:
 func _hide_fullscreen_window(window: Window) -> void:
 	if not is_instance_valid(window) or not window.visible: return
 	# Menus are transient interactions; restore tool/dialog windows, not open menus.
-	if not window is PopupMenu: _fullscreen_windows.append(weakref(window))
+	if not window is Popup: _fullscreen_windows.append(weakref(window))
 	window.hide()
 
 func reset_layout() -> void:

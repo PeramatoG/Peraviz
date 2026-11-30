@@ -21,6 +21,40 @@ static func environment_changed(changes: Dictionary) -> bool:
 		if str(key).begins_with("environment_") or key in ENVIRONMENT or key == "beam_presentation": return true
 	return false
 
+static func apply_environment(loader: Node, changes: Dictionary, initialize: bool) -> void:
+	var settings: Dictionary = loader._visual_settings
+	var defaults: Dictionary = loader._visual_environment_baseline
+	var world: WorldEnvironment = loader.world_environment
+	if world != null and world.environment != null:
+		var environment: Environment = world.environment
+		if initialize or changes.has("bloom_multiplier"):
+			var bloom: float = settings.bloom_multiplier
+			environment.glow_enabled = bloom > 0.001
+			environment.glow_bloom = defaults.glow_bloom * bloom
+			environment.glow_intensity = defaults.glow_intensity * bloom
+			environment.glow_strength = defaults.glow_strength * bloom
+		if initialize or changes.has("ambient_fog_density"):
+			environment.fog_enabled = settings.ambient_fog_density > 0.0001
+			if environment.fog_enabled: environment.fog_density = settings.ambient_fog_density
+		if initialize or changes.has("beam_presentation") or changes.has("volumetric_fog_density"):
+			environment.volumetric_fog_enabled = settings.volumetric_fog_density > 0.0001 or int(settings.beam_presentation) in [0, 2]
+			environment.volumetric_fog_density = maxf(settings.volumetric_fog_density, 0.0)
+		if initialize or changes.has("volumetric_fog_length"):
+			environment.volumetric_fog_length = clampf(settings.volumetric_fog_length, 1.0, 500.0)
+	var clock: DayNightEnvironmentController = loader.day_night_environment_controller
+	if clock != null:
+		if initialize or changes.has("background_color"): clock.set_project_background(settings.background_color)
+		if initialize or changes.keys().any(func(key: String) -> bool: return key.begins_with("environment_")):
+			clock.apply_project_settings(settings, changes, initialize)
+	if loader._shared_haze_controller == null: loader._shared_haze_controller = SharedHazeController.new()
+	if initialize or changes.has("beam_presentation") or changes.has("shared_haze_density") or changes.has("shared_haze_margin"):
+		update_shared_haze(loader)
+
+static func update_shared_haze(loader: Node) -> void:
+	var settings: Dictionary = loader._visual_settings
+	loader._shared_haze_controller.update(loader, loader._loaded_bounds, loader._has_loaded_bounds and int(settings.beam_presentation) in [0, 2], settings)
+	loader._appearance.apply_haze()
+
 static func structural(changes: Dictionary) -> bool:
 	for key in changes:
 		if key not in ATMOSPHERE.KEYS and key not in GAINS and key not in PROFILES and key not in ENVIRONMENT and not str(key).begins_with("environment_"): return true

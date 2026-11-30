@@ -40,7 +40,7 @@ func _build_ui() -> void:
 	_add_slider_row("Bloom", "bloom_multiplier", 0.0, 3.0, 0.01)
 	_add_slider_row("Ambient fog density", "ambient_fog_density", 0.0, 0.05, 0.001)
 	_add_slider_row("Volumetric fog density", "volumetric_fog_density", 0.0, 0.01, 0.0001)
-	_add_slider_row("Shared haze density", "shared_haze_density", 0.0, 0.05, 0.0005)
+	_add_slider_row("Shared haze density", "shared_haze_density", 0.0, 0.08, 0.0005)
 	_add_slider_row("Shared haze margin", "shared_haze_margin", 0.0, 30.0, 0.5)
 	_add_slider_row("Volumetric fog length", "volumetric_fog_length", 1.0, 200.0, 1.0)
 	_add_slider_row("Volumetric fog fade", "volumetric_fog_fade", 0.0, 0.2, 0.005)
@@ -49,6 +49,10 @@ func _build_ui() -> void:
 	_add_option_row("Footprint backend", "footprint_backend", ["Custom (Forward+ opaque surfaces)", "Native (gobo-only diagnostic/reference)"], ["custom", "native"])
 	_add_slider_row("Footprint maximum range (m)", "footprint_max_range", 1.0, 200.0, 1.0)
 	_add_color_row("Background color", "background_color")
+
+func sync_haze_value(key: String, value: float) -> void:
+	(_controls[key] as HSlider).set_value_no_signal(value)
+	_update_value_labels()
 
 func set_advanced_mode(enabled: bool) -> void:
 	for row in _advanced_rows:

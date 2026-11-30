@@ -13,6 +13,14 @@ static func migrate(settings: Dictionary) -> Dictionary:
 # partial live updates never introduce defaults or change the backend.
 static func migrate_saved(settings: Dictionary) -> Dictionary:
 	var result := migrate(settings)
+	var profiles := preload("res://scripts/rendering/appearance_profiles.gd")
+	if result.has("appearance"): result["appearance"] = profiles.read_saved(result.appearance)
+	if not result.has("environment_ambient_energy_day"):
+		var ambient: Variant = profiles.finite_value(result.get("ambient_multiplier"), 1.0)
+		if ambient != null: result["environment_ambient_energy_day"] = ambient
+	for key in ["environment_ambient_energy_day", "environment_ambient_energy_night", profiles.SHAFT_HAZE, profiles.SHARED_HAZE, "volumetric_fog_density", "beam_haze_density"]:
+		if result.has(key) and (typeof(result[key]) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(result[key]))):
+			result.erase(key)
 	if not result.has("footprint_multiplier"): result["footprint_multiplier"] = 0.6
 	if not result.has("footprint_softness"): result["footprint_softness"] = 0.10
 	if not result.has("footprint_backend"): result["footprint_backend"] = "custom"
