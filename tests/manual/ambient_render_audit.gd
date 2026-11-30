@@ -206,7 +206,12 @@ func run() -> void:
 func _send_dmx(frame: int) -> void:
 	if _audit_dmx == null: return
 	var packet := PackedByteArray([65,114,116,45,78,101,116,0,0,80,0,14,0,0,0,0,2,0])
+	var pattern := PackedStringArray()
+	if options.has("dmx-pattern"): pattern = str(options["dmx-pattern"]).split(",", false)
 	for slot in range(512):
+		if not pattern.is_empty():
+			packet.append(clampi(int(pattern[slot % pattern.size()]), 0, 255))
+			continue
 		match slot % 3:
 			0: packet.append(clampi(int(options.get("dmx", 160)), 0, 255))
 			1: packet.append((64 + 3 * frame) % 256)
