@@ -19,7 +19,9 @@ var _area: Control
 var _cube: Control
 var _highlight: Node
 var _toolbar: HFlowContainer
-var _row: HBoxContainer
+var _row: HFlowContainer
+var _toolbar_menus: HBoxContainer
+var _receiver_button: Button
 var _left_button: Button
 var _right_button: Button
 var _tools_button: Button
@@ -35,6 +37,7 @@ var _view: PopupMenu
 var _windows: Array[Window] = []
 var _modes = preload("res://scripts/ui/window_modes.gd").new()
 var _project_label: Label
+var _dirty_marker: Label
 var _pick_bounds: Dictionary = {}
 var _configured: bool = false
 var _activation_bounds_dirty := false
@@ -111,7 +114,7 @@ func _build_layout() -> void:
 	_outer.add_child(_left)
 	explorer = SceneExplorer.new()
 	_left.add_child(explorer)
-	explorer.configure(selection)
+	explorer.configure(selection, _preferences)
 	_inner = HSplitContainer.new()
 	_inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_inner.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -194,20 +197,34 @@ func _build_toolbar() -> void:
 	_icon(_left_button, "explorer", "Toggle Scene Explorer")
 	var identity := Label.new()
 	identity.text = "PERAVIZ"
-	_row.add_child(identity)
-	_row.move_child(identity, 0)
+	_row.add_theme_constant_override("h_separation", 12)
+	var project := _toolbar_group("ProjectIdentity", 0)
+	project.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	project.add_child(identity)
 	_project_label = Label.new()
 	_project_label.text = "Untitled"
 	_project_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_project_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_project_label.custom_minimum_size.x = 60
-	_row.add_child(_project_label)
-	_row.move_child(_project_label, 1)
+	_project_label.custom_minimum_size.x = 96
+	_project_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	project.add_child(_project_label)
+	_dirty_marker = Label.new()
+	_dirty_marker.text = "*"
+	_dirty_marker.mouse_filter = Control.MOUSE_FILTER_PASS
+	_dirty_marker.tooltip_text = "Unsaved project changes"
+	_dirty_marker.modulate = preload("res://scripts/ui/ui_palette.gd").AMBER
+	_dirty_marker.hide()
+	project.add_child(_dirty_marker)
+	project.move_child(_dirty_marker, 1)
+	var files := _toolbar_group("FileActions", 1)
+	_owner.load_button.reparent(files)
+	_owner.save_project_button.reparent(files)
 	_icon(_owner.load_button, "open", "Open MVR or PVZ (Ctrl+O)")
 	_icon(_owner.save_project_button, "save", "Save Peraviz project (Ctrl+S)")
 	_icon(_owner.visual_settings_button, "settings", "Visual settings")
 	var view_menu: MenuButton = _row.get_node("ViewMenu")
-	_row.move_child(view_menu, _owner.save_project_button.get_index() + 1)
+	_toolbar_menus = _toolbar_group("Menus", 2)
+	view_menu.reparent(_toolbar_menus)
 	_view = view_menu.get_popup()
 	_view.add_separator()
 	for index in range(5):
@@ -219,8 +236,7 @@ func _build_toolbar() -> void:
 	_view.about_to_popup.connect(_sync_view)
 	var tools := MenuButton.new()
 	tools.text = "Tools"
-	_row.add_child(tools)
-	_row.move_child(tools, view_menu.get_index() + 1)
+	_toolbar_menus.add_child(tools)
 	for label in ["DMX connection…", "DMX technical monitor…", "MVR-xchange…", "Diagnostics…"]: tools.get_popup().add_item(label)
 	tools.get_popup().add_check_item("Show object UUIDs", 4)
 	tools.get_popup().set_item_checked(4, _preferences.show_object_uuids)
@@ -240,23 +256,35 @@ func _build_toolbar() -> void:
 				explorer.set_technical_identity(_preferences.show_object_uuids)
 				_save()
 	)
-	var dmx := _button(_row, "Art-Net", "Start / stop Art-Net reception", func() -> void:
+	var dmx := _toolbar_group("DmxControls", 3)
+	_receiver_button = _button(dmx, "Art-Net", "Start / stop Art-Net reception", func() -> void:
 		if _owner._dmx_controller.is_dmx_enabled(): _owner._dmx_controller.stop_dmx()
 		else: _owner._dmx_controller.start_dmx())
-	dmx.name = "ArtNetToggle"
-	dmx.toggle_mode = true
-	_row.move_child(dmx, tools.get_index() + 1)
-	_right_button = _button(_row, "", "Toggle Inspector", toggle_inspector)
+	_receiver_button.name = "ArtNetToggle"
+	_receiver_button.toggle_mode = true
+	_row.get_node("StatusBadges").reparent(dmx)
+	_row.move_child(_owner.visual_settings_button, 4)
+	var workspace := _toolbar_group("WorkspaceControls", 5)
+	_left_button.reparent(workspace)
+	_right_button = _button(workspace, "", "Toggle Inspector", toggle_inspector)
 	_right_button.toggle_mode = true
 	_icon(_right_button, "inspector", "Toggle Inspector")
-	_tools_button = _button(_row, "", "Hide / restore all tools (Tab)", toggle_tools)
+	_tools_button = _button(workspace, "", "Hide / restore all tools (Tab)", toggle_tools)
 	_tools_button.toggle_mode = true
 	_icon(_tools_button, "tools", "Hide / restore all tools (Tab)")
-	_fullscreen_button = _button(_row, "", "Fullscreen (F11 / Alt+Enter)", toggle_fullscreen)
+	_fullscreen_button = _button(workspace, "", "Fullscreen (F11 / Alt+Enter)", toggle_fullscreen)
 	_fullscreen_button.toggle_mode = true
 	_icon(_fullscreen_button, "fullscreen", "Fullscreen (F11 / Alt+Enter)")
 	# The useful scale helper remains owned by its existing controller.
 	_owner._scale_reference_controller._toggle.hide()
+
+func _toolbar_group(group_name: String, index: int) -> HBoxContainer:
+	var group := HBoxContainer.new()
+	group.name = group_name
+	group.add_theme_constant_override("separation", 4)
+	_row.add_child(group)
+	_row.move_child(group, index)
+	return group
 
 func _tool_window(title_text: String, control: Control) -> Window:
 	var window := Window.new()
@@ -300,8 +328,9 @@ func publish_scene(project_path: String = "") -> void:
 	set_project_name(project_path if not project_path.is_empty() else _owner._loaded_mvr_path)
 
 func set_project_name(path: String) -> void:
-	_project_label.text = (path.get_file() if not path.is_empty() else "Untitled") + (" *" if document != null and document.state().dirty else "")
+	_project_label.text = path.get_file() if not path.is_empty() else "Untitled"
 	_project_label.tooltip_text = path
+	_dirty_marker.visible = document != null and document.state().dirty
 
 func retire_scene() -> void:
 	if document != null: document.retire()

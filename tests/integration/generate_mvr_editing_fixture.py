@@ -14,7 +14,7 @@ def fixture_uuid(index: int) -> str:
     return str(uuid.uuid5(uuid.NAMESPACE_DNS, f"peraviz-editing-{index}"))
 
 
-def generate(path: Path, multibreak: bool = False, transforms: bool = False) -> None:
+def generate(path: Path, multibreak: bool = False, transforms: bool = False, explorer: bool = False) -> None:
     preview(path)
     with zipfile.ZipFile(path) as archive:
         resources = {name: archive.read(name) for name in archive.namelist()}
@@ -26,7 +26,7 @@ def generate(path: Path, multibreak: bool = False, transforms: bool = False) -> 
         xml = xml.replace(f'uuid="preview-{index}"', f'uuid="{fixture_uuid(index)}" x:owner="préservé"')
         xml = xml.replace(f'Universe="1" Address="{1+index*3}"', "")
         xml = xml.replace(f"<FixtureID>{101+index}</FixtureID>", f'<FixtureID>{101+index}</FixtureID><FixtureIDNumeric>{101+index}</FixtureIDNumeric><UnitNumber>{index+1}</UnitNumber><Addresses><Address break="0">{1 if index < 2 else 1+index*3}</Address></Addresses>')
-    if transforms:
+    if transforms or explorer:
         layer = uuid.uuid5(uuid.NAMESPACE_DNS, "preview-layer")
         xml = xml.replace("</UserData>", f'<Data provider="Perastage"><PerastageLayerAppearance uuid="{layer}"/></Data></UserData>')
         prop = uuid.uuid5(uuid.NAMESPACE_DNS, "transform-prop")
@@ -38,6 +38,28 @@ def generate(path: Path, multibreak: bool = False, transforms: bool = False) -> 
         )
         xml = xml.replace("</Truss>", "</Truss>" + objects, 1)
         xml = xml.replace("<ChildList><GroupObject", "<Matrix>{1,0,0}{0,1,0}{0,0,1}{0,0,500}</Matrix><ChildList><GroupObject", 1)
+    if explorer:
+        xml = xml.replace(f'<Layer uuid="{layer}">', f'<Layer uuid="{layer}" name="Stage">', 1)
+        for index, (name, fixture_id) in enumerate([("Quantum 10", "2"), ("Quantum 2", "10"), ("Quantum 2", "10"), ("Quantum 11", "A2")]):
+            xml = re.sub(r'(<Fixture uuid="' + fixture_uuid(index) + r'"[^>]* name=")[^"]*',
+                         lambda m: m[1] + name, xml, count=1)
+            xml = xml.replace(f"<FixtureID>{101+index}</FixtureID>", f"<FixtureID>{fixture_id}</FixtureID>")
+        truss = uuid.uuid5(uuid.NAMESPACE_DNS, "preview-truss")
+        xml = xml.replace("Test Prop", "Geometry3D")
+        xml = xml.replace("</UserData>", f'<Data provider="Perastage"><TrussInfo uuid="{truss}"/>'
+                          f'<Instance uuid="{truss}"/><HoistInfo uuid="{support}"/>'
+                          f'<Fixture uuid="{fixture_uuid(0)}"/></Data></UserData>')
+        nested = uuid.uuid5(uuid.NAMESPACE_DNS, "explorer-nested")
+        xml = xml.replace("<Truss ", f'<GroupObject uuid="{nested}" name="Nested Group"><ChildList><Truss ', 1)
+        xml = xml.replace("</Support>", "</Support></ChildList></GroupObject>", 1)
+        layer_one = uuid.uuid5(uuid.NAMESPACE_DNS, "explorer-layer-one")
+        layer_two = uuid.uuid5(uuid.NAMESPACE_DNS, "explorer-layer-two")
+        layer_dup = uuid.uuid5(uuid.NAMESPACE_DNS, "explorer-layer-duplicate")
+        legacy = uuid.uuid5(uuid.NAMESPACE_DNS, "explorer-legacy")
+        xml = xml.replace("</Layers>", f'<Layer name="Duplicate" uuid="{layer_one}"/>'
+                          f'<Layer name="Duplicate" uuid="{layer_two}"><ChildList><truss name="Legacy Truss" uuid="{legacy}"/>'
+                          f'</ChildList></Layer><Layer name="" uuid="{layer_dup}"/>'
+                          f'<Layer name="" uuid="{str(layer_dup).upper()}"/></Layers>')
     xml = xml.replace("preview.gdtf", "projecteur-é.gdtf")
     xml = xml.replace("</Fixture>", "<!--unrelated child boundary--></Fixture>")
     for name in list(resources):
@@ -96,5 +118,5 @@ if __name__ == "__main__":
     if sys.argv[1] in ("--verify", "--verify-transforms"):
         verify(Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[1] == "--verify-transforms")
     else:
-        generate(Path(sys.argv[1]), "--multibreak" in sys.argv, "--transforms" in sys.argv)
+        generate(Path(sys.argv[1]), "--multibreak" in sys.argv, "--transforms" in sys.argv, "--explorer" in sys.argv)
         print(" ".join(fixture_uuid(i) for i in range(4)))

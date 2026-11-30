@@ -19,7 +19,7 @@ const ERROR_DURATION_SEC: float = 7.8
 const MAX_WARNING_DETAILS := 8
 
 var _status_label: Label
-var _topbar_row: HBoxContainer
+var _topbar_row: Control
 var _badge_row: HBoxContainer
 var _badge_labels: Dictionary = {}
 var _badge_values: Dictionary = {}
@@ -36,7 +36,7 @@ var _has_dmx_state: bool = false
 func configure(owner: Node,
 		status_label: Label,
 		toast_label: Label,
-		topbar_row: HBoxContainer,
+		topbar_row: Control,
 		load_button: Button,
 		show_advanced_controls_toggle: CheckButton) -> void:
 	_status_label = status_label
@@ -202,9 +202,6 @@ func _ensure_badges(load_button: Button, show_advanced_controls_toggle: CheckBut
 	_badge_row.alignment = BoxContainer.ALIGNMENT_END
 	_badge_row.add_theme_constant_override("separation", 6)
 
-	var top_spacer: Control = _topbar_row.get_node_or_null("TopSpacer") as Control
-	if top_spacer != null:
-		_topbar_row.move_child(top_spacer, _topbar_row.get_child_count() - 1)
 	_topbar_row.add_child(_badge_row)
 
 	_create_badge("DMX")
@@ -221,8 +218,8 @@ func _create_badge(name: String) -> void:
 	badge.name = "%sBadge" % name.replace(" ", "")
 	badge.text = "%s: --" % name
 	badge.clip_text = true
-	badge.custom_minimum_size = Vector2(112, 0)
-	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	badge.custom_minimum_size = Vector2(89, 0)
+	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	badge.add_theme_font_size_override("font_size", 11)
 	badge.modulate = Palette.MUTED
 	_badge_row.add_child(badge)

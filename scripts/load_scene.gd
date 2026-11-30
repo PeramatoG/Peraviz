@@ -38,7 +38,7 @@ extends Node3D
 @onready var load_button: Button = $UIRoot/RootVBox/TopBar/TopBarMargin/TopBarRow/LoadButton
 @onready var save_project_button: Button = $UIRoot/RootVBox/TopBar/TopBarMargin/TopBarRow/SaveProjectButton
 @onready var dmx_controls_mount: VBoxContainer = $UIRoot/RootVBox/ContentRow/SidePanel/SidePanelMargin/ModulesVBox/User/DMXControlsMount
-@onready var topbar_row: HBoxContainer = $UIRoot/RootVBox/TopBar/TopBarMargin/TopBarRow
+@onready var topbar_row: HFlowContainer = $UIRoot/RootVBox/TopBar/TopBarMargin/TopBarRow
 
 var _scale_reference_controller
 
@@ -2977,7 +2977,7 @@ func _on_dmx_status_changed(running: bool, receiving_signal: bool) -> void:
 	if _status_presenter == null:
 		return
 	_status_presenter.set_dmx_badge(running, receiving_signal)
-	var button := topbar_row.get_node_or_null("ArtNetToggle") as Button
+	var button := app_shell._receiver_button
 	if button != null: button.set_pressed_no_signal(running)
 
 func _on_dmx_start_failed(error_message: String) -> void:

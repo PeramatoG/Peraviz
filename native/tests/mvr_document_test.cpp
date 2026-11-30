@@ -138,12 +138,32 @@ bool test_placement_parents(const std::filesystem::path &root) {
                  !doc.can_undo() && !doc.dirty(),"Ambiguous UUID and unpublished object type cannot be edited");
 }
 
+// Count authored definitions across types while leaving extension references outside the identity domain.
+bool test_scene_projection(const std::filesystem::path &root) {
+    const auto path=root/"scene-projection.mvr";
+    const std::string truss="55555555-5555-4555-8555-555555555555";
+    const std::string objects=fixture(a,"<FixtureID>F-10</FixtureID>")+fixture(b)+
+        "<Truss uuid='"+truss+"' name='Geometry3D'><UserData><Data provider='Perastage'><TrussInfo uuid='"+truss+
+        "'/><Fixture uuid='"+a+"'/></Data></UserData></Truss><Support uuid='"+b+"'/>"
+        "<truss uuid='66666666-6666-4666-8666-666666666666'/>";
+    MvrDocument doc;
+    if (!archive(path,objects) || !doc.open(path)) return false;
+    const auto rows=doc.scene_objects();
+    if (!check(rows.size()==7 && rows[2]->type=="Fixture" && rows[2]->fixture_id=="F-10" &&
+               rows[2]->parent_element==rows[1]->element,"Projection exposes authored identity, fixture ID and parent in source order")) return false;
+    if (!check(rows[4]->name=="Geometry3D" && rows[4]->activation_identity &&
+               doc.prepare({a},0,true),"References in vendor metadata preserve truss and fixture eligibility")) return false;
+    return check(!rows[3]->activation_identity && !rows[5]->activation_identity &&
+                 !rows[6]->activation_identity && !doc.object(b) && !doc.prepare({b},0,true),
+                 "Real cross-type duplicates and legacy spellings remain read-only");
+}
+
 } // namespace
 // Exercise exact no-op bytes, field-local edits, atomic commands, history and safe exports.
 int main() {
     peraviz::runtime_storage::TemporaryWorkspace workspace("document-test");
     const auto root = workspace.path();
-    if (!test_placement(root) || !test_placement_parents(root)) return 1;
+    if (!test_placement(root) || !test_placement_parents(root) || !test_scene_projection(root)) return 1;
     auto source = root / "source.mvr";
     if (!archive(source,
                  fixture(a) +

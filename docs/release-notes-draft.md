@@ -1,5 +1,6 @@
 # Peraviz v0.x.x
 
+- Scene Explorer now offers By Type and authored Hierarchy views, natural Name and Fixture ID sorting, contextual search, and Layer and category activation. UUID references in vendor metadata no longer disqualify valid scene objects. The toolbar keeps workspace toggles together and wraps at narrower widths.
 - Added project-local fixture and scenery activation in the Explorer and Inspector, with PVZ persistence, shared Undo/Redo, and fresh Art-Net after reactivation.
 - Added interactive Move and Rotate gizmos with world or object-local axes, selection pivots and configurable snapping. Preview preserves live DMX and release creates one canonical Undo step.
 - Added flat rotation bands with clickable surfaces, softened Move arrow borders, and corrected selection tint flicker on fixture surfaces.
@@ -140,6 +141,7 @@
 Changes since the previous Peraviz release.
 
 ## Highlights
+
 
 - Added native compact-source Render Emitter Groups: compatible multi-emitter heads retain physical lenses and exact DMX state while rendering one Vector Prism shaft. Aggregates mix independent pixel colors in linear light, keep static origins, use incremental native accumulation and publish renderer-sized payloads. Exact wheel/gobo ownership and one startup summary expose conservative fallbacks; separated cells, bars, divergent emitters and different mechanical lineages remain individual. Shared Control Groups are retained. The owner confirmed approximately 40 FPS with active Color after PR #105 (previously approximately 23 FPS); setup changes do not claim an additional Windows playback gain.
 

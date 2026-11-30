@@ -8,9 +8,18 @@ shows Enabled, Disabled, mixed selection, or inherited disablement.
 The project stores explicit disablements under canonical scene UUIDs. Effective
 activation also follows the authored ancestor chain. A child's explicit choice
 survives toggling a group. The source index recognizes Fixtures, Trusses,
-SceneObjects, Supports and GroupObjects. Folded Layer ancestry participates in
-the projection. The runtime Explorer currently offers controls on published
-objects with a node. Generated GDTF geometry has no activation control.
+SceneObjects, Supports, GroupObjects and Layers. In Hierarchy, a valid authored
+Layer can suspend all its descendants through its UUID. A Layer requires no
+Node3D. Generated GDTF geometry stays under its authored owner.
+
+By Type categories act on all eligible members, including members outside the
+current search result. When every eligible member is explicitly enabled,
+the eye disables the entire category. If any member is explicitly disabled,
+the eye enables the category's members. The tooltip reports how many are
+effectively active. The operation preserves explicit Layer and group preferences
+unless the category directly targets those groups. Bulk activation creates one
+ordinary project history entry. The Explorer shows a disabled control with a
+reason for ambiguous, invalid or compatibility-only objects.
 
 Disabled objects remain selectable from the Explorer. Viewport picks, visible
 selection bounds and highlights exclude hidden geometry. A graphical transform

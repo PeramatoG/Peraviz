@@ -53,9 +53,9 @@ struct Fixture {
     PatchState original_patch, current_patch, saved_patch;
 };
 struct SceneObject {
-    std::string uuid, type, parent, reason;
-    int element = -1, matrix_element = -1;
-    bool layer = false, activation_identity = false;
+    std::string uuid, type, parent, reason, name, fixture_id, activation_reason;
+    int element = -1, parent_element = -1, matrix_element = -1;
+    bool layer = false, activation_identity = false, unique_uuid = false;
     MatrixValue original, current, saved;
 };
 struct TransformRequest {
@@ -104,6 +104,7 @@ class MvrDocument {
     bool pending_transform() const { return !pending_.empty() && pending_[0].kind == Change::Kind::Transform; }
     bool prepare_activation(const std::vector<Change> &changes);
     std::vector<std::pair<std::string, std::string>> activation_hierarchy() const;
+    std::vector<const SceneObject *> scene_objects() const;
     bool pending_activation() const { return !pending_.empty() && pending_[0].kind == Change::Kind::Activation; }
     bool commit();
     void cancel();
@@ -134,7 +135,7 @@ class MvrDocument {
   private:
     bool parse();
     void index_objects(const std::vector<const tinyxml2::XMLElement *> &elements,
-                       const tinyxml2::XMLElement *layers, const std::map<std::string, int> &counts);
+                       const tinyxml2::XMLElement *layers);
     std::optional<Placement> parent_placement(const SceneObject &object, std::string *reason = nullptr) const;
     std::optional<XmlEdit> matrix_edit(const SceneObject &object, const MatrixValue &value) const;
     void index_mode(Fixture &fixture, const tinyxml2::XMLElement *node);
