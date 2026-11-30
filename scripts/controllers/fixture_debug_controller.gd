@@ -348,6 +348,8 @@ func _update_selected_fixture_value(key: String, value: float) -> void:
 	_apply_selected_fixture_controls("control_%s" % key)
 
 func _apply_selected_fixture_controls(reason: String) -> void:
+	if _owner.app_shell != null and _owner.app_shell._configured and not _owner.app_shell.document.activation.state.effective_enabled(_selected_fixture_uuid):
+		return
 	if _selected_fixture_uuid.is_empty() or not _scene_registry.has_fixture(_selected_fixture_uuid):
 		return
 	var values: Dictionary = _get_selected_fixture_values()

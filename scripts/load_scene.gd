@@ -1724,7 +1724,6 @@ func _is_manual_fixture_test_enabled() -> bool:
 	return manual_fixture_toggle.button_pressed
 
 func _apply_fixture_controls_from_debug(fixture_uuid: String, values: Dictionary, reason: String) -> void:
-	if app_shell != null and app_shell._configured and not app_shell.document.activation.state.effective_enabled(fixture_uuid): return
 	var pan: float = float(values.get("pan", 0.0))
 	var tilt: float = float(values.get("tilt", 0.0))
 	var dimmer: float = float(values.get("dimmer", 100.0))
@@ -2892,9 +2891,6 @@ func _expand_loaded_bounds(mesh_instance: MeshInstance3D) -> void:
 	_loaded_bounds = _loaded_bounds.merge(world_bounds)
 
 func _focus_loaded_scene() -> void:
-	if app_shell != null and app_shell._activation_bounds_dirty:
-		app_shell._activation_bounds_dirty = false
-		_rebuild_loaded_bounds()
 	if not _has_loaded_bounds:
 		return
 

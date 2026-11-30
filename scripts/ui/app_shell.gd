@@ -148,7 +148,7 @@ func _build_layout() -> void:
 	var frame_button := _button(_toolbar, "", "Frame selection (F); fit scene when empty", frame_selection)
 	frame_button.name = "Frame"
 	_icon(frame_button, "frame_selection", frame_button.tooltip_text)
-	var fit_button := _button(_toolbar, "", "Fit entire scene (Shift+F / double middle-click)", _owner._focus_loaded_scene)
+	var fit_button := _button(_toolbar, "", "Fit entire scene (Shift+F / double middle-click)", fit_visible_scene)
 	fit_button.name = "Fit"
 	_icon(fit_button, "fit_scene", fit_button.tooltip_text)
 	_highlight = preload("res://scripts/ui/selection_highlight.gd").new()
@@ -163,9 +163,9 @@ func _build_layout() -> void:
 	_cube.offset_right = -10
 	_cube.offset_bottom = 170
 	_cube.configure(_owner.camera,selection,_preferences)
-	_cube.home_requested.connect(_owner._focus_loaded_scene)
-	_cube.fit_requested.connect(_owner._focus_loaded_scene)
-	_owner.camera.fit_scene_requested.connect(_owner._focus_loaded_scene)
+	_cube.home_requested.connect(fit_visible_scene)
+	_cube.fit_requested.connect(fit_visible_scene)
+	_owner.camera.fit_scene_requested.connect(fit_visible_scene)
 	_status_bar = _owner.get_node("UIRoot/RootVBox/StatusBar")
 	_fps = _status_bar.get_node("StatusRow/Diagnostics/FpsOverlay")
 	_owner.camera.navigation_area = _area
@@ -437,8 +437,14 @@ func _view_action(id: int) -> void:
 func _set_selection_enabled(enabled: bool) -> void:
 	_owner.camera.set_selection_enabled(enabled)
 
+func fit_visible_scene() -> void:
+	if _activation_bounds_dirty:
+		_activation_bounds_dirty = false
+		_owner._rebuild_loaded_bounds()
+	_owner._focus_loaded_scene()
+
 func frame_selection() -> void:
-	if selection.ids.is_empty(): _owner._focus_loaded_scene()
+	if selection.ids.is_empty(): fit_visible_scene()
 	elif selection.has_visible_selection(): _owner.camera.focus_on_aabb(selection.bounds())
 
 func _input(event: InputEvent) -> void:
@@ -450,7 +456,7 @@ func _input(event: InputEvent) -> void:
 	if _modes.active:
 		if fullscreen_shortcut or event.keycode == KEY_ESCAPE: toggle_fullscreen()
 		elif event.keycode == KEY_F and not event.ctrl_pressed and not event.alt_pressed:
-			if event.shift_pressed: _owner._focus_loaded_scene()
+			if event.shift_pressed: fit_visible_scene()
 			else: frame_selection()
 		elif event.keycode in [KEY_UP,KEY_DOWN,KEY_LEFT,KEY_RIGHT,KEY_KP_1,KEY_KP_3,KEY_KP_5,KEY_KP_7]: return
 		get_viewport().set_input_as_handled()
@@ -485,7 +491,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				elif _preferences.tools_hidden: toggle_tools()
 				else: selection.clear()
 			KEY_F:
-				if event.shift_pressed: _owner._focus_loaded_scene()
+				if event.shift_pressed: fit_visible_scene()
 				else: frame_selection()
 			KEY_Z:
 				if not event.ctrl_pressed: return
