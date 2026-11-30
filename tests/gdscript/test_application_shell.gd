@@ -79,7 +79,7 @@ func _run() -> void:
 		"Runtime layout and preference changes preserve project.godot bytes")
 	presenter._toast_timer.stop()
 	test.check(toast.modulate == preload("res://scripts/ui/ui_palette.gd").AMBER and toast.tooltip_text == long_warning, "Warnings stay amber and overflow retains the full message")
-	for resolution in [Vector2i(1366, 768), Vector2i(1920, 1080), Vector2i(2560, 1440)]:
+	for resolution in [Vector2i(960, 720), Vector2i(1366, 768), Vector2i(1920, 1080), Vector2i(2560, 1440)]:
 		for scale in [1.0, 1.25, 1.5]:
 			root.size = resolution
 			root.content_scale_factor = scale
@@ -135,7 +135,14 @@ func _run() -> void:
 	await process_frame
 	await process_frame
 	test.check(app._dmx_controller.start_dmx(), "Art-Net starts from the existing production controller")
-	var receiver_button: Button = shell._row.get_node("ArtNetToggle")
+	var receiver_button: Button = shell._receiver_button
+	var workspace: Node = shell._left_button.get_parent()
+	test.check(workspace.get_children() == [shell._left_button, shell._right_button, shell._tools_button, shell._fullscreen_button],
+		"Workspace controls keep panel toggles adjacent")
+	test.check(receiver_button.get_parent() == app._status_presenter._badge_row.get_parent(),
+		"Art-Net toggle and receiver status stay in one group")
+	test.check(shell._toolbar_menus.get_children().map(func(control: MenuButton) -> String: return control.text)
+		== ["File", "Edit", "View", "Tools"], "Menus keep document and view order")
 	test.check(receiver_button.button_pressed, "Toolbar reflects running receiver")
 	app._on_dmx_status_changed(true, false)
 	test.check(app._status_presenter._badge_labels["DMX"].text.contains("Listening") and app._status_presenter._badge_labels["DMX"].modulate == preload("res://scripts/ui/ui_palette.gd").AMBER, "Running without packets is amber Listening")
@@ -164,6 +171,7 @@ func _run() -> void:
 	app._node_index["fixture-uuid"] = fixture
 	app._scene_registry.register_fixture("fixture-uuid", fixture)
 	shell.publish_scene()
+	shell.explorer.set_mode(1)
 	test.check(shell.explorer._items["fixture-uuid"].get_parent() == shell.explorer._items["group-uuid"], "Explorer preserves imported hierarchy")
 	shell.selection.select(PackedStringArray(["fixture-uuid"]))
 	test.check(shell.explorer._items["fixture-uuid"].is_selected(0), "Application selection synchronizes explorer")

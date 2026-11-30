@@ -6,7 +6,7 @@ var _owner: Node3D
 var _toggle: CheckButton
 var _cube: MeshInstance3D
 
-func configure(owner: Node3D, topbar_row: HBoxContainer, load_button: Button) -> void:
+func configure(owner: Node3D, topbar_row: Control, load_button: Button) -> void:
 	_owner = owner
 	if topbar_row == null or _toggle != null:
 		return

@@ -50,3 +50,6 @@ func fixtures(effective: Dictionary) -> Dictionary:
 			var uuid := str(node.get_meta("peraviz_fixture_uuid", id))
 			changes[uuid] = effective[id]
 	return changes
+
+func notify_changed(ids: PackedStringArray) -> void:
+	changed.emit(ids)

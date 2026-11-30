@@ -14,7 +14,8 @@ func publish(nodes: Dictionary) -> void:
 	_node_ids.clear()
 	for id in nodes:
 		var node: Node = nodes[id]
-		if is_instance_valid(node): _node_ids[node.get_instance_id()] = str(id)
+		if is_instance_valid(node) and (not node.has_meta("peraviz_type") or preload("res://scripts/ui/scene_explorer_projection.gd").runtime_type(node) != ""):
+			_node_ids[node.get_instance_id()] = str(id)
 
 func clear() -> void:
 	ids = PackedStringArray()

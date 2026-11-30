@@ -41,6 +41,8 @@ var fixture_casing_lod: bool = true
 var fps_limit: int = 60
 var show_fps: bool = false
 var inspector_open: bool = true
+var explorer_hierarchy := false
+var explorer_sort_by_id := false
 var explorer_width: int = 270
 var inspector_width: int = 320
 var navigation_projection: String = "hybrid"
@@ -87,6 +89,8 @@ func load_from_disk() -> void:
 	show_fps = bool(config.get_value(SETTINGS_SECTION, "show_fps", false))
 	sidebar_open = bool(config.get_value(SETTINGS_SECTION, KEY_SIDEBAR_OPEN, DEFAULT_SIDEBAR_OPEN))
 	inspector_open = bool(config.get_value(SETTINGS_SECTION, "inspector_open", true))
+	explorer_hierarchy = bool(config.get_value(SETTINGS_SECTION, "explorer_hierarchy", false))
+	explorer_sort_by_id = bool(config.get_value(SETTINGS_SECTION, "explorer_sort_by_id", false))
 	explorer_width = clampi(int(config.get_value(SETTINGS_SECTION, "explorer_width", 270)), 180, 800)
 	inspector_width = clampi(int(config.get_value(SETTINGS_SECTION, "inspector_width", 320)), 240, 800)
 	navigation_projection = str(config.get_value(SETTINGS_SECTION, "navigation_projection", "hybrid"))
@@ -123,7 +127,7 @@ func save_to_disk() -> void:
 	config.set_value(SETTINGS_SECTION,"fixture_casing_lod",fixture_casing_lod)
 	config.set_value(SETTINGS_SECTION, "show_fps", show_fps)
 	config.set_value(SETTINGS_SECTION, "fps_limit", fps_limit)
-	for key in ["inspector_open", "explorer_width", "inspector_width", "tools_hidden", "ui_scale", "show_object_uuids", "navigation_projection", "navigation_snap", "navigation_compass", "navigation_fit", "transform_snap", "transform_move_step", "transform_rotate_step"]:
+	for key in ["inspector_open", "explorer_hierarchy", "explorer_sort_by_id", "explorer_width", "inspector_width", "tools_hidden", "ui_scale", "show_object_uuids", "navigation_projection", "navigation_snap", "navigation_compass", "navigation_fit", "transform_snap", "transform_move_step", "transform_rotate_step"]:
 		config.set_value(SETTINGS_SECTION, key, get(key))
 	config.set_value(SETTINGS_SECTION, KEY_SIDEBAR_OPEN, sidebar_open)
 	config.set_value(SETTINGS_SECTION, KEY_ADVANCED_MODE, advanced_mode)
@@ -151,6 +155,8 @@ func set_module_visible(module_name: StringName, visible: bool) -> void:
 
 func _apply_defaults() -> void:
 	inspector_open = true
+	explorer_hierarchy = false
+	explorer_sort_by_id = false
 	explorer_width = 270
 	inspector_width = 320
 	navigation_projection = "hybrid"

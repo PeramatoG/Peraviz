@@ -125,7 +125,7 @@ theme_override_constants/margin_top = 6
 theme_override_constants/margin_right = 8
 theme_override_constants/margin_bottom = 6
 
-[node name="TopBarRow" type="HBoxContainer" parent="UIRoot/RootVBox/TopBar/TopBarMargin"]
+[node name="TopBarRow" type="HFlowContainer" parent="UIRoot/RootVBox/TopBar/TopBarMargin"]
 layout_mode = 2
 
 [node name="SidePanelToggleButton" type="Button" parent="UIRoot/RootVBox/TopBar/TopBarMargin/TopBarRow"]
@@ -152,11 +152,6 @@ text = "Visual settings"
 [node name="ShowAdvancedControlsToggle" type="CheckButton" parent="UIRoot/RootVBox/TopBar/TopBarMargin/TopBarRow"]
 layout_mode = 2
 text = "Show advanced controls"
-
-[node name="TopSpacer" type="Control" parent="UIRoot/RootVBox/TopBar/TopBarMargin/TopBarRow"]
-layout_mode = 2
-size_flags_horizontal = 3
-mouse_filter = 2
 
 [node name="ContentRow" type="HBoxContainer" parent="UIRoot/RootVBox"]
 layout_mode = 2

@@ -30,15 +30,15 @@ func configure(owner: Node, shell: Node) -> void:
 	_shell = shell
 	var file := MenuButton.new()
 	file.text = "File"
-	_shell._row.add_child(file)
-	_shell._row.move_child(file, _shell._row.get_node("ViewMenu").get_index())
+	_shell._toolbar_menus.add_child(file)
+	_shell._toolbar_menus.move_child(file, 0)
 	file.get_popup().add_item("Export MVR…", 0)
 	file.get_popup().id_pressed.connect(func(_id: int) -> void: export_dialog())
 	file.get_popup().about_to_popup.connect(func() -> void: file.get_popup().set_item_disabled(0, native == null or not native.state().ready or _owner._scene_loading))
 	var edit := MenuButton.new()
 	edit.text = "Edit"
-	_shell._row.add_child(edit)
-	_shell._row.move_child(edit, file.get_index()+1)
+	_shell._toolbar_menus.add_child(edit)
+	_shell._toolbar_menus.move_child(edit, 1)
 	_edit_menu = edit.get_popup()
 	_edit_menu.add_item("Undo scene edit (Ctrl+Z)", 0)
 	_edit_menu.add_item("Redo scene edit (Ctrl+Y / Ctrl+Shift+Z)", 1)
@@ -149,7 +149,7 @@ func _commit_activation(rows: Array, description: String) -> bool:
 	var affected := PackedStringArray(effective.keys())
 	for row: Dictionary in rows:
 		if not effective.has(row.object_uuid): affected.append(row.object_uuid)
-	activation.changed.emit(affected)
+	activation.notify_changed(affected)
 	_shell._highlight._refresh()
 	project_operation_committed.emit({"scope": "project", "description": description,
 		"operation_id": "%s:project:%d" % [_document_identity, activation.state.revision],
