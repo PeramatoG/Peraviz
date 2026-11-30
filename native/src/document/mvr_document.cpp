@@ -801,7 +801,7 @@ bool MvrDocument::validate_pending() {
 std::vector<std::pair<std::string,std::string>> MvrDocument::activation_hierarchy() const {
     std::vector<std::pair<std::string,std::string>> hierarchy;
     std::map<std::string,size_t> counts;
-    for (const auto &[id,node]:objects_) if (node.activation_identity) ++counts[key(node.uuid)];
+    for (const auto &[id,node]:objects_) if (canonical(node.uuid)) ++counts[key(node.uuid)];
     for (const auto &[id,node]:objects_) {
         if (!node.activation_identity || counts.at(key(node.uuid))!=1) continue;
         std::string parent;

@@ -67,6 +67,9 @@ func run() -> void:
 	await poll()
 	test.check(pan.transform.is_equal_approx(original_pan) and other_pan.transform.is_equal_approx(other_received),
 		"Restored housing waits without replaying held input")
+	await app._dmx_controller.refresh_fixture_bindings("activation_regression")
+	await poll()
+	test.check(pan.transform.is_equal_approx(original_pan), "Same-scene runtime rebuild keeps the fixture waiting for fresh input")
 	await send_dmx()
 	test.check(pan.transform.is_equal_approx(received), "Fresh unchanged sequence-zero ArtDmx initializes activation")
 	test.check(await editor.history(true) and not fixture.visible, "Redo suspends the fixture again")

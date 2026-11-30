@@ -25,7 +25,7 @@ protected:
 
 public:
     ~PeravizVisualRuntime();
-    void clear();
+    void clear(bool preserve_activation = false);
     void install_compiled_scene(const Dictionary &packed_scene);
     bool replace_mode_plan(std::shared_ptr<peraviz::runtime::PeravizVisualRuntimeCore> next,
                            const peraviz::runtime::CompiledRuntimeScene &scene, int32_t fixture_id,
@@ -57,6 +57,7 @@ private:
 
     uint64_t publish_activation_interests();
     Ref<PeravizDmxReceiver> activation_receiver_;
+    std::vector<std::pair<int32_t,bool>> activation_resume_;
     bool watching_fresh_ = false;
     bool performance_trace_enabled_ = false;
     Array shutter_metadata_;

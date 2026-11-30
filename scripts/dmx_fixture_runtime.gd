@@ -138,7 +138,7 @@ func configure(native_scene_loader, scene_registry: SceneRegistry, renderer_targ
 	if _native_visual_runtime != null and _native_visual_runtime.has_method("get_visual_frame_schema"):
 		_sectioned_visual_frame_applier.install_schema(_native_visual_runtime.get_visual_frame_schema())
 
-func rebuild(universe_offset: int, rebuild_reason: String = "explicit", budget: SceneLoadBudget = null) -> Dictionary:
+func rebuild(universe_offset: int, rebuild_reason: String = "explicit", budget: SceneLoadBudget = null, preserve_activation: bool = false) -> Dictionary:
 	_runtime_generation += 1
 	_receiver_subscription_generation = -1
 	_last_rebuild_reason = rebuild_reason
@@ -153,7 +153,7 @@ func rebuild(universe_offset: int, rebuild_reason: String = "explicit", budget: 
 	_last_visual_frame_size = 0
 	_last_visual_mask_counts.clear()
 	if _native_visual_runtime != null:
-		_native_visual_runtime.clear()
+		_native_visual_runtime.clear(preserve_activation)
 	_native_fixture_ids_by_uuid.clear()
 	_compiled_fixture_ids.clear()
 	_native_fixture_uuids_by_id.clear()

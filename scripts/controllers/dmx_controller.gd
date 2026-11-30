@@ -239,9 +239,10 @@ func refresh_fixture_bindings(rebuild_reason: String = "explicit_fixture_binding
 	if _dmx_fixture_runtime == null or _dmx_universe_offset_input == null:
 		return {}
 	_rebuild_active = true
-	var summary: Dictionary = await _dmx_fixture_runtime.rebuild(int(_dmx_universe_offset_input.value), rebuild_reason, budget)
+	var preserve_activation: bool = _owner.app_shell != null and _owner.app_shell._configured and not _owner._scene_loading
+	var summary: Dictionary = await _dmx_fixture_runtime.rebuild(int(_dmx_universe_offset_input.value), rebuild_reason, budget, preserve_activation)
 	_fixture_binding_summary = summary
-	if _owner.app_shell != null and _owner.app_shell._configured and not _owner._scene_loading and not _owner.app_shell.document.reinstall_runtime_activation():
+	if preserve_activation and not _owner.app_shell.document.reinstall_runtime_activation():
 		_owner._scene_load_failed = true
 		stop_dmx()
 		_rebuild_active = false
