@@ -126,6 +126,23 @@ Every new UI surface must be assigned to one of these tiers.
 - Every new surface has an explicit User, Advanced, or Debug tier and a clear owning panel, window, controller, or policy.
 - Persistent controls are justified by the core workflow; optional and diagnostic controls remain opt-in.
 
+## Explorer and toolbar ownership
+
+The native document exposes read-only scene declarations with authored names,
+source UUID spelling, parent links, Fixture ID text and activation diagnostics.
+Explorer projection joins eligible declarations to published nodes by normalized
+UUID and semantic type, and builds type and parent indexes once per publication.
+Each organization has an independent session expansion state. Cached search
+text is independent of the current TreeItems. Search and selection reuse the
+items, and activation updates affected rows and aggregate category counts.
+Compatibility-only previews show supported runtime roots with a diagnostic
+when a canonical declaration is unavailable.
+
+Categories have presentation keys and act on their eligible members through the
+existing project command. No Layer or category creates a runtime placeholder.
+The workspace HFlow groups existing controls and the receiver badge. The
+document service continues to own File and Edit actions.
+
 ## Interactive placement
 
 The viewport toolbar owns tool selection. The [transform gizmo controller](interactive-transform-gizmos.md) owns pointer routing after GUI dispatch and shares the existing selection and canonical editing service.

@@ -172,3 +172,62 @@ git diff --check
 The four synthetic-scene captures above are refreshed for these changes. Native
 runtime code is unchanged. Windows fullscreen/window-manager behavior still
 requires the manual checklist above; these captures use Linux Compatibility.
+
+## Scene Explorer and workspace refinement
+
+This pass used Peraviz `12273f6` as its baseline. The Explorer previously
+derived rows from reconstructed Godot nodes. Its exclusions admitted
+`model_part`, including imported model and symbol instances. The new
+document projection admits authored objects and Layers. The terminology,
+natural name ordering and UUID-based Layer membership follow the Perastage
+reference at `7d840f0`. That implementation treats empty or duplicate names as
+labels under distinct Layer UUIDs. Peraviz retains its Tree presentation and
+source-preserving read-only handling for ambiguous identities.
+[Perastage Layer identity](https://github.com/PeramatoG/Perastage/blob/7d840f0a14d5ea725d330d5248f1d3df547ff4c5/docs/developer/layer_identity.md)
+
+### Attached project and automated tests
+
+The supplied `test.pvz` contains 25 trusses with UUID references in
+`TrussInfo` and `Instance` records and 18 supports referenced by `HoistInfo`.
+The original editor counted those references as duplicate object declarations.
+The corrected index gives **25/25 trusses** and **18/18 supports** an enabled
+activation control. The Linux graphic application disabled and undid one of
+each while the canonical revision stayed at zero. Genuine cross-type
+declaration collisions and noncanonical spellings retain diagnostics.
+
+All **18 native CTests** and **73 GDScript regressions** passed with pinned
+Godot 4.7.1. The native test distinguishes references from declarations and
+checks the read-only projection fields. GDScript exercises category and Layer
+activation, nested membership, inherited state, search and expansion
+restoration, shared Undo, fixture ID ordering, and one notification per
+successful operation. Shell tests cover 960×720 through 2560×1440 at 100%, 125%
+and 150% scale. PR3's loopback Art-Net regression still checks fresh
+unchanged-value reactivation. The Godot file import, architecture checks,
+file-size checks and `git diff --check` passed. The activation signal now
+emits within its owning service after commit, and the affected scripts
+reloaded without an `UNUSED_SIGNAL` warning.
+
+The 5,001-row headless selection regression measured about **131 ms** for the
+initial Explorer projection and item construction, **12 ms** for a search,
+and **92 ms** for the first switch to Hierarchy in the full test run. These
+are single-run CPU timings from a synthetic publication after nodes already
+exist. Search and selection preserve TreeItem identity. Activation updates
+only the affected items and category counts. First publication and
+organization changes construct TreeItems, which remain a measurable
+main-thread cost at this size.
+
+### Graphical evidence
+
+Godot 4.7.1 produced these synthetic-scene captures on Linux/OpenGL
+Compatibility with Mesa software rendering. They cover By Type with mixed
+fixture activation at 100%, authored Layer/Group hierarchy with inherited
+disablement at 150%, and ancestor-preserving search with a wrapped toolbar
+and clipped project title at 125%. A pointer click on the Layer eye also left
+the active fixture selection intact. Windows and graphical Forward+ remain
+unverified.
+
+![By Type with mixed fixture activation and adjacent workspace controls](images/application-ui/explorer-by-type.png)
+
+![Authored Layers and groups with inherited activation at 150% scale](images/application-ui/explorer-hierarchy.png)
+
+![Narrow window with search context, wrapped toolbar and visible dirty indicator](images/application-ui/explorer-narrow.png)

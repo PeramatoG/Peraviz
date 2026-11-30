@@ -22,6 +22,12 @@ and their default widths. Below 1200 logical pixels the Inspector temporarily
 collapses; its preference and width remain available when the window expands.
 View offers 100%, 125% and 150% UI scale, stored in UserPreferences.
 
+The main toolbar groups the project name, Open and Save, File/Edit/View/Tools,
+Art-Net and its receiver status, Visual Settings, and the workspace controls.
+Scene Explorer and Inspector are adjacent, followed by Hide Tools and Fullscreen.
+Groups wrap together at narrow widths. The project name can truncate while its
+unsaved-changes marker remains visible.
+
 | Action | Shortcut / gesture |
 | --- | --- |
 | Open MVR or PVZ | Ctrl+O |
@@ -81,6 +87,21 @@ Names and Fixture IDs identify objects in normal use. UUIDs are hidden in the
 Inspector and explorer tooltips by default. Tools > Show object UUIDs exposes
 them for technical work and remembers that explicit preference. UUID search
 remains supported without exposing identifiers in the ordinary interface.
+
+The Scene Explorer opens **By Type**, with counts for Fixtures, Trusses,
+Supports, Scene Objects and Groups. Switch to **Hierarchy** for authored Layers,
+groups and their descendants. Both views remember expansion during the current
+scene. The application remembers organization and fixture sorting. Name sorting
+uses natural numeric order. **Fixture ID** shows the ID and sorts usable values
+naturally, with missing IDs last among fixtures.
+
+Search matches names, Fixture IDs, object types, Layer names and UUIDs.
+Hierarchy keeps ancestors of matching rows. Clearing search restores the
+previous expansion and selection context. Authored Layers can be activated
+without a 3D selection. Category eyes apply one batch to their eligible
+members. Amber indicates a mixed category. Each eye explains inherited
+disablement or an unavailable identity in its tooltip.
+[Scene object activation](scene-activation-and-runtime-suspension.md)
 
 Art-Net start/stop is always in the main toolbar, beside the receiver state.
 Stopped, listening and receiving are distinct. Tools offers DMX connection

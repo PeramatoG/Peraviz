@@ -125,6 +125,15 @@ for Perastage synchronization. The native runtime removes individual suspended
 consumers and preserves shared dependencies. Reactivation requires fresh accepted
 ArtDmx for every required input, including unchanged payloads.
 
+The Explorer reads the document's scene declarations at publication. Definition
+identity is scoped to admitted objects under Layers and ChildLists. Vendor
+appearance, truss and hoist records, and references inside metadata do not own
+scene UUIDs. Duplicate definitions across admitted types remain ambiguous.
+Layer and group names are presentation labels. The hierarchy uses source
+membership and preserves empty, duplicate or invalid Layer records for
+inspection. Activation requires standard spelling and an unambiguous canonical
+identity. Compatibility previews may still show supported runtime roots.
+
 ## Validation
 
 Native tests exercise the Matrix reader, canonical indexing, batch and history
