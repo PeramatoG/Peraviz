@@ -15,6 +15,25 @@ These rules apply to the entire repository. Direct task instructions take preced
 - Do not restore the removed fixed visual-frame row or obsolete visual-frame buffer path.
 - Use [docs/architecture.md](docs/architecture.md) as the active runtime source of truth. Do not duplicate its implementation detail here.
 
+## Standards-first development policy
+
+Peraviz is a standards-driven, real-time lighting visualizer.
+
+Its primary objective is to provide a faithful visual and functional interpretation of MVR and GDTF files according to the applicable official specifications.
+
+- Official MVR and GDTF specifications are the authoritative source for interpretation.
+- Preserve the semantics, units, coordinate systems, transformations, geometry hierarchies, references and physical properties defined by the standards.
+- Do not introduce fixture-specific or manufacturer-specific behavior into the standards interpretation core.
+- Do not silently override valid GDTF data to achieve visually preferable results.
+- Keep non-standard compatibility workarounds isolated, identifiable and documented.
+- Clearly distinguish malformed input, unsupported standard features, rendering approximations and internal implementation errors.
+- Separate standards interpretation from rendering and performance optimizations wherever practical.
+- Add regression tests for new or corrected standards-related functionality.
+- Maintain documentation describing implemented features, known limitations and deviations from the specifications.
+- Visual correctness must not be achieved at the expense of standards compliance.
+
+Peraviz is not intended to become a GDTF editor or a formal certification tool. Its reliability as a functional visualization tool should allow users to quickly assess whether a GDTF file is suitable for their production, within the documented capabilities of the application.
+
 ## GDTF policy
 
 - GDTF specification correctness takes priority for fixture semantics. Preserve and report unknown or unsupported behavior rather than guessing or silently ignoring it.
