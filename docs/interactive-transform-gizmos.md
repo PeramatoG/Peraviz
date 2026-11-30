@@ -29,6 +29,9 @@ until a snapped delta exists. The move step accepts 10⁻⁸–10⁹ m and the r
 step accepts 10⁻⁸–360°. The preference is stored in the application's existing
 user settings.
 
+
+Disabled objects remain available for numerical editing. Graphical transforms and highlights require visible selection roots. See [Scene object activation](scene-activation-and-runtime-suspension.md).
+
 ## Interaction and rendering
 
 The controller owns the drag, the drag session owns ray/plane constraints and

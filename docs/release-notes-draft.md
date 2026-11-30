@@ -1,5 +1,6 @@
 # Peraviz v0.x.x
 
+- Added project-local fixture and scenery activation in the Explorer and Inspector, with PVZ persistence, shared Undo/Redo, and fresh Art-Net after reactivation.
 - Added interactive Move and Rotate gizmos with world or object-local axes, selection pivots and configurable snapping. Preview preserves live DMX and release creates one canonical Undo step.
 - Added flat rotation bands with clickable surfaces, softened Move arrow borders, and corrected selection tint flicker on fixture surfaces.
 - Added Alt+Enter for nonexclusive fullscreen and restored ordinary window stacking during startup and viewing.

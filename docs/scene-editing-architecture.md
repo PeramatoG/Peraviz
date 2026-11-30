@@ -1,5 +1,8 @@
 # Scene editing architecture
 
+
+Project-local visibility follows the same history cursor. See [Scene object activation](scene-activation-and-runtime-suspension.md).
+
 ## Canonical ownership
 
 The scene editor builds on the canonical MVR document introduced for inversion,

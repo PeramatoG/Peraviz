@@ -1,5 +1,8 @@
 # Realtime DMX runtime
 
+
+[Scene object activation](scene-activation-and-runtime-suspension.md) narrows active input interests and uses accepted packet identities for reactivation.
+
 ## Standards boundary
 
 The ArtDmx sequence field uses `0x00` to disable sequence ordering. Ordered values use `0x01` through `0xff`, including `0xff -> 0x01` wrap.

@@ -1,5 +1,8 @@
 # UI Architecture
 
+
+Explorer and Inspector activation controls use the existing selection and native history cursor. See [Scene object activation](scene-activation-and-runtime-suspension.md).
+
 ## Purpose
 
 This document defines how Peraviz UI responsibilities are split so that new features can grow without turning the viewer into a monolithic script.
