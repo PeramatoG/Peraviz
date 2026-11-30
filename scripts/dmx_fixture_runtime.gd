@@ -100,6 +100,7 @@ var _native_visual_runtime_available: bool = false
 var _native_bindings_count: int = 0
 var _last_visual_frame_size: int = 0
 var _last_visual_mask_counts: Dictionary = {}
+var _compiled_fixture_ids: Dictionary = {}
 var _native_fixture_ids_by_uuid: Dictionary = {}
 var _native_fixture_uuids_by_id: Dictionary = {}
 var _native_channel_values: Dictionary = {}
@@ -154,6 +155,7 @@ func rebuild(universe_offset: int, rebuild_reason: String = "explicit", budget: 
 	if _native_visual_runtime != null:
 		_native_visual_runtime.clear()
 	_native_fixture_ids_by_uuid.clear()
+	_compiled_fixture_ids.clear()
 	_native_fixture_uuids_by_id.clear()
 	_native_channel_values.clear()
 	_native_render_ready_values.clear()
@@ -249,6 +251,7 @@ func refresh_after_mode_edit(payload: Dictionary, affected: Array, target_summar
 		if _native_fixture_ids_by_uuid.has(uuid):
 			_native_fixture_uuids_by_id.erase(_native_fixture_ids_by_uuid[uuid])
 			_native_fixture_ids_by_uuid.erase(uuid)
+			_compiled_fixture_ids.erase(uuid)
 		_bound_fixture_ids.erase(uuid)
 		_fixture_nodes.erase(uuid)
 	_register_native_renderer_manifest(payload.renderer_manifest)
@@ -383,6 +386,25 @@ func collect_pending_controls(receiver) -> Dictionary:
 
 func apply_dmx(receiver, apply_fixture_callback: Callable) -> Dictionary:
 	return _collect_dmx(receiver, apply_fixture_callback)
+
+# Renderer preparation and structural activation share the native ownership boundary.
+func install_fixture_activation(fixtures: Dictionary, adapter, receiver, registry) -> bool:
+	var changes := PackedInt32Array()
+	for fixture: String in fixtures:
+		var id: int = _compiled_fixture_ids.get(fixture, 0)
+		if id > 0: changes.append_array([id, int(fixtures[fixture])])
+	var outputs: PackedInt32Array = registry.activation_output_indices(fixtures)
+	var reset: Dictionary = adapter._native.apply_fixture_activation(_native_visual_runtime, receiver,
+		adapter._generation, changes, outputs)
+	if not reset.get("valid", false): return false
+	adapter._payload = reset
+	adapter.apply()
+	registry.reset_activation_targets(fixtures)
+	for fixture: String in fixtures:
+		_native_channel_values.erase(fixture)
+		_native_render_ready_values.erase(fixture)
+	if receiver.is_running(): _receiver_subscription_generation = _runtime_generation
+	return true
 
 func apply_visual_frame(receiver, loader: Node, light_apply_service: FixtureLightApplyService, frame_delta_sec: float) -> Dictionary:
 	return _collect_dmx(receiver, Callable(), loader, light_apply_service, frame_delta_sec)
@@ -633,6 +655,7 @@ func _register_native_renderer_manifest(renderer_manifest: Array) -> void:
 		if fixture_id <= 0 or fixture_uuid.is_empty():
 			continue
 		_native_fixture_ids_by_uuid[fixture_uuid] = fixture_id
+		_compiled_fixture_ids[fixture_uuid] = fixture_id
 		_native_fixture_uuids_by_id[fixture_id] = fixture_uuid
 		if not _native_channel_values.has(fixture_uuid):
 			_native_channel_values[fixture_uuid] = {}

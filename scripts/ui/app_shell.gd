@@ -37,6 +37,7 @@ var _modes = preload("res://scripts/ui/window_modes.gd").new()
 var _project_label: Label
 var _pick_bounds: Dictionary = {}
 var _configured: bool = false
+var _activation_bounds_dirty := false
 var _placement_tools: Node
 var _placement_buttons: Array[Button] = []
 
@@ -58,6 +59,10 @@ func configure(owner_node: Node3D, preferences: UserPreferences, details: Fixtur
 	explorer.show_object_uuids = preferences.show_object_uuids
 	document = preload("res://scripts/document/mvr_editing_service.gd").new()
 	document.configure(_owner, self)
+	explorer.configure_activation(document)
+	document.activation.changed.connect(func(ids: PackedStringArray) -> void:
+		_activation_bounds_dirty = true
+		for id: String in ids: _pick_bounds.erase(id))
 	_placement_tools = preload("res://scripts/ui/transform_tools/controller.gd").new()
 	add_child(_placement_tools)
 	_placement_tools.configure(self, _owner, document, selection, _preferences, _placement_buttons)
@@ -287,6 +292,7 @@ func _icon(button: Button, icon_name: String, tooltip: String) -> void:
 	button.custom_minimum_size = Vector2(32, 30)
 
 func publish_scene(project_path: String = "") -> void:
+	_activation_bounds_dirty = false
 	_pick_bounds.clear()
 	_cube.reset_home()
 	selection.publish(_owner._node_index)
@@ -433,7 +439,7 @@ func _set_selection_enabled(enabled: bool) -> void:
 
 func frame_selection() -> void:
 	if selection.ids.is_empty(): _owner._focus_loaded_scene()
-	else: _owner.camera.focus_on_aabb(selection.bounds())
+	elif selection.has_visible_selection(): _owner.camera.focus_on_aabb(selection.bounds())
 
 func _input(event: InputEvent) -> void:
 	if not _configured or not event is InputEventKey or not event.pressed or event.echo: return
@@ -511,7 +517,7 @@ func pick(position: Vector2, additive: bool = false) -> void:
 	# Non-fixture imported objects use their existing model bounds; no extra physics bodies.
 	for object_id in _owner._node_index:
 		var node: Node3D = _owner._node_index[object_id]
-		if str(node.get_meta("peraviz_type", "")) not in ["truss", "scene_object", "support"]: continue
+		if not node.is_visible_in_tree() or str(node.get_meta("peraviz_type", "")) not in ["truss", "scene_object", "support"]: continue
 		var placement := node.global_transform
 		var cached: Dictionary = _pick_bounds.get(object_id, {})
 		if cached.get("placement") != placement:
@@ -522,7 +528,8 @@ func pick(position: Vector2, additive: bool = false) -> void:
 			nearest = origin.distance_to(intersection)
 			id = str(object_id)
 	var values: PackedStringArray = selection.ids.duplicate() if additive else PackedStringArray()
-	if not id.is_empty():
+	var picked_node := selection.node_for(id)
+	if picked_node != null and picked_node.is_visible_in_tree():
 		if values.has(id): values.remove_at(values.find(id))
 		else: values.append(id)
 	selection.select(values)

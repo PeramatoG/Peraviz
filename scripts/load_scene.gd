@@ -774,7 +774,7 @@ func _on_save_project_selected(path: String) -> void:
 		_collect_dmx_project_settings(),
 		_collect_app_state("pvz"),
 		app_shell.document.native,
-		app_shell.document.context
+		app_shell.document.project_context_for_save()
 	)
 	if bool(save_result.get("ok", false)):
 		app_shell.document.mark_saved()
@@ -1724,6 +1724,7 @@ func _is_manual_fixture_test_enabled() -> bool:
 	return manual_fixture_toggle.button_pressed
 
 func _apply_fixture_controls_from_debug(fixture_uuid: String, values: Dictionary, reason: String) -> void:
+	if app_shell != null and app_shell._configured and not app_shell.document.activation.state.effective_enabled(fixture_uuid): return
 	var pan: float = float(values.get("pan", 0.0))
 	var tilt: float = float(values.get("tilt", 0.0))
 	var dimmer: float = float(values.get("dimmer", 100.0))
@@ -2872,6 +2873,7 @@ func _resolve_fixture_uuid(node_id: String, parent_lookup: Dictionary, type_look
 	return fixture_uuid
 
 func _expand_loaded_bounds_from_node(node: Node3D) -> void:
+	if not node.visible or node is Light3D or node.has_meta(&"peraviz_selection_overlay"): return
 	if node is MeshInstance3D:
 		_expand_loaded_bounds(node)
 
@@ -2890,6 +2892,9 @@ func _expand_loaded_bounds(mesh_instance: MeshInstance3D) -> void:
 	_loaded_bounds = _loaded_bounds.merge(world_bounds)
 
 func _focus_loaded_scene() -> void:
+	if app_shell != null and app_shell._activation_bounds_dirty:
+		app_shell._activation_bounds_dirty = false
+		_rebuild_loaded_bounds()
 	if not _has_loaded_bounds:
 		return
 

@@ -81,6 +81,10 @@ static func load_scene(app: Node, path: String, loaded_file_type: String, rememb
 		budget,
 		app._dmx_controller.get_universe_offset()
 	)
+	if bool(import_result.get("ok", false)) and budget.valid() and app.app_shell != null:
+		if not app.app_shell.document.install_activation():
+			import_result["ok"] = false
+			import_result["error"] = "Saved object activation could not be installed."
 	if render_readiness == null:
 		render_readiness = preload("res://scripts/scene_loading/scene_render_readiness.gd").new()
 	var first_render_started := Time.get_ticks_usec()

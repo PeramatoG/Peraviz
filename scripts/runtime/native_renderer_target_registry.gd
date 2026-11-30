@@ -173,6 +173,25 @@ func restore_individual_lenses(uuid: String) -> void:
 			else: mesh.set_surface_override_material(entry.surface, material)
 
 # Reset only the edited fixture before replaying the new interpretation of its held input.
+func activation_output_indices(fixtures: Dictionary) -> PackedInt32Array:
+	var indices := PackedInt32Array()
+	for key: String in _beam_output_records_by_geometry_key:
+		if not fixtures.has(_fixture_uuid_from_geometry_key(key)): continue
+		var record: Dictionary = _beam_output_records_by_geometry_key[key]
+		var index: int = record.get("dense_output_index", -1)
+		if index >= 0 and not indices.has(index): indices.append(index)
+	return indices
+
+func reset_activation_targets(fixtures: Dictionary) -> void:
+	for key: String in _beam_output_records_by_geometry_key:
+		if fixtures.has(_fixture_uuid_from_geometry_key(key)):
+			_gobo_resources.retire_mode_target(_beam_output_records_by_geometry_key[key], true)
+	for key: String in _geometry_targets_by_key:
+		if not fixtures.has(_fixture_uuid_from_geometry_key(key)): continue
+		var node: Node3D = _geometry_targets_by_key[key]
+		if node.has_meta("peraviz_mode_base_transform"):
+			node.transform = node.get_meta("peraviz_mode_base_transform")
+
 func reset_fixture_mode_effects(uuid: String, old_outputs: Array, reuse_geometry: bool) -> void:
 	for record: Dictionary in old_outputs:
 		_gobo_resources.retire_mode_target(record, reuse_geometry)

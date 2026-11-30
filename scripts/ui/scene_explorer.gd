@@ -6,13 +6,26 @@ var search: LineEdit
 var show_object_uuids: bool = false
 var _selection: SceneSelection
 var _items: Dictionary = {}
+var _activation_items: Dictionary = {}
 var _syncing: bool = false
+var _document: RefCounted
+var _activation_menu: MenuButton
+const EYE = preload("res://assets/ui/visibility.svg")
+const EYE_OFF = preload("res://assets/ui/visibility-off.svg")
 
 func configure(selection: SceneSelection) -> void:
 	_selection = selection
 	var title := Label.new()
 	title.text = "SCENE EXPLORER"
-	add_child(title)
+	var heading := HBoxContainer.new()
+	add_child(heading)
+	heading.add_child(title)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_activation_menu = MenuButton.new()
+	_activation_menu.icon = EYE
+	_activation_menu.tooltip_text = "Object activation"
+	heading.add_child(_activation_menu)
+	_activation_menu.hide()
 	search = LineEdit.new()
 	search.placeholder_text = "Search name or fixture ID…"
 	search.clear_button_enabled = true
@@ -26,16 +39,51 @@ func configure(selection: SceneSelection) -> void:
 	add_child(tree)
 	_selection.changed.connect(_sync)
 
+func configure_activation(document: RefCounted) -> void:
+	_document = document
+	_activation_menu.show()
+	var menu := _activation_menu.get_popup()
+	menu.add_item("Enable selection", 0)
+	menu.add_item("Disable selection", 1)
+	menu.add_item("Show All", 2)
+	menu.id_pressed.connect(func(id: int) -> void:
+		var targets: PackedStringArray = _document.activation.state.disabled_ids() if id == 2 else _selection.ids
+		_document.apply_activation(targets, id != 1))
+	tree.button_clicked.connect(_activation_clicked)
+	_document.activation.changed.connect(_refresh_activation)
+
+func _activation_clicked(item: TreeItem, _column: int, _id: int, mouse_button: int) -> void:
+	if mouse_button != MOUSE_BUTTON_LEFT or _document == null: return
+	var id := str(item.get_metadata(0))
+	_document.apply_activation(PackedStringArray([id]), not _document.activation.state.explicit_enabled(id))
+
+func _refresh_activation(ids: PackedStringArray) -> void:
+	if _document == null: return
+	for id: String in ids:
+		var item: TreeItem = _activation_items.get(id.to_lower())
+		if item == null or not _document.activation.state.editable(id): continue
+		var explicit: bool = _document.activation.state.explicit_enabled(id)
+		var effective: bool = _document.activation.state.effective_enabled(id)
+		var icon: Texture2D = EYE if effective else EYE_OFF
+		var tooltip := "Disable object" if effective else ("Disabled by an ancestor. Click to disable this object explicitly." if explicit else "Enable object")
+		if item.get_button_count(0) == 0: item.add_button(0, icon, 0, false, tooltip)
+		else:
+			item.set_button(0, 0, icon)
+			item.set_button_tooltip_text(0, 0, tooltip)
+		item.set_button_color(0, 0, Color.WHITE if explicit == effective else Color(0.64, 0.64, 0.64))
+
 # TreeItems are lightweight; there is no Control per property or live packet refresh.
 func publish(nodes: Dictionary, provider: FixtureRowProvider) -> void:
 	tree.clear()
 	_items.clear()
+	_activation_items.clear()
 	var root := tree.create_item()
 	for id in nodes:
 		var node: Node3D = nodes[id]
 		if str(node.get_meta("peraviz_type", "")) in ["fixture_geometry", "geometry", "symbol"]: continue
 		var item := tree.create_item(root)
 		_items[str(id)] = item
+		_activation_items[str(id).to_lower()] = item
 		var row: Dictionary = provider.get_fixture_row(str(id)) if node.get_meta("peraviz_type", "") == "fixture" else {}
 		item.set_text(0, str(row.get("fixture_name", node.get_meta("peraviz_name", node.name))))
 		item.set_metadata(0, str(id))
@@ -52,6 +100,7 @@ func publish(nodes: Dictionary, provider: FixtureRowProvider) -> void:
 				_items[parent_id].add_child(item)
 				break
 			parent = parent.get_parent()
+	_refresh_activation(PackedStringArray(_items.keys()))
 	_filter(search.text)
 	_sync()
 

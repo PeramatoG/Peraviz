@@ -4,6 +4,8 @@ extends RefCounted
 static func install(owner: Node, document: RefCounted, candidate: Dictionary, generation: int = -1) -> String:
 	var uuid: String = candidate.fixture_uuid
 	var affected: Array = candidate.affected_fixtures
+	var edit_service = owner.app_shell.document
+	var suspended: bool = not edit_service.activation.state.effective_enabled(uuid)
 	var runtime = owner._dmx_controller._dmx_fixture_runtime
 	var service = owner._fixture_light_apply_service
 	var adapter = service._dense_adapter
@@ -101,7 +103,7 @@ static func install(owner: Node, document: RefCounted, candidate: Dictionary, ge
 		adapter_changed = true
 		if not await adapter.rebind_mode(owner, service, registry, previous_output_ids):
 			error = "The native renderer rejected the candidate binding layout."
-		elif not adapter._native.apply_document_mode(runtime._native_visual_runtime, adapter._generation, owner._loader, document, candidate.command_token):
+		elif not adapter._native.apply_document_mode(runtime._native_visual_runtime, adapter._generation, owner._loader, document, candidate.command_token, suspended):
 			error = "The staged document and native runtime could not be published together."
 	if not error.is_empty():
 		if geometry_changed:
@@ -164,6 +166,7 @@ static func install(owner: Node, document: RefCounted, candidate: Dictionary, ge
 		owner._rebuild_loaded_bounds()
 
 	runtime.refresh_after_mode_edit(candidate.payload, affected, registry.get_summary())
+	if suspended: edit_service.activation.apply({uuid.to_lower(): false})
 	runtime.apply_visual_frame(owner._dmx_controller._dmx_receiver, owner, service, 0.0)
 	owner._scene_setup_resource_metrics["mode_geometry_created"] = replacement.size()
 	owner._scene_setup_resource_metrics["mode_geometry_retired"] = previous_nodes.size()

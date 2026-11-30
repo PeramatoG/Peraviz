@@ -51,12 +51,18 @@ func id_for(node: Node) -> String:
 		node = node.get_parent()
 	return ""
 
+func has_visible_selection() -> bool:
+	for id in ids:
+		var node := node_for(id)
+		if node != null and node.is_visible_in_tree(): return true
+	return false
+
 func bounds() -> AABB:
 	var result := AABB()
 	var found: bool = false
 	for id in ids:
 		var node := node_for(id)
-		if node == null: continue
+		if node == null or not node.is_visible_in_tree(): continue
 		var box := object_bounds(node)
 		result = result.merge(box) if found else box
 		found = true
@@ -68,6 +74,7 @@ static func object_bounds(node: Node3D) -> AABB:
 	while not pending.is_empty():
 		var child: Node = pending.pop_back()
 		# Runtime beam meshes live under lights; they are presentation, not object extent.
+		if child is Node3D and not child.visible: continue
 		if child is Light3D or child.has_meta(&"peraviz_selection_overlay"): continue
 		if child is MeshInstance3D and child.mesh != null:
 			result = result.merge(child.global_transform * child.get_aabb())
