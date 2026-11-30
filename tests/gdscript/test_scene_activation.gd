@@ -68,10 +68,12 @@ func run() -> void:
 	test.check(pan.transform.is_equal_approx(original_pan) and other_pan.transform.is_equal_approx(other_received),
 		"Restored housing waits without replaying held input")
 	await app._dmx_controller.refresh_fixture_bindings("activation_regression")
-	await poll()
 	test.check(pan.transform.is_equal_approx(original_pan), "Same-scene runtime rebuild keeps the fixture waiting for fresh input")
-	await send_dmx()
-	test.check(pan.transform.is_equal_approx(received), "Fresh unchanged sequence-zero ArtDmx initializes activation")
+	var receiver = app._dmx_controller._dmx_receiver
+	await queue_dmx()
+	test.check(receiver.get_stats().mailbox_pending_dirty > 0, "Fresh ArtDmx is queued before the first tick after rebuilding")
+	await poll()
+	test.check(pan.transform.is_equal_approx(received), "Fresh unchanged sequence-zero ArtDmx survives transport reattachment")
 	test.check(await editor.history(true) and not fixture.visible, "Redo suspends the fixture again")
 	test.check(await editor.apply_transform_component(PackedStringArray([ID_A]), false, false, 0, 1.0)
 		and not fixture.visible, "Numerical editing works while disabled")
@@ -95,6 +97,10 @@ func run() -> void:
 
 func send_dmx() -> void:
 	app._dmx_controller.process_dmx(0.016)
+	await queue_dmx()
+	await poll()
+
+func queue_dmx() -> void:
 	var packet := PackedByteArray([65,114,116,45,78,101,116,0,0,80,0,14,0,0,0,0,2,0])
 	var data := PackedByteArray()
 	data.resize(512)
@@ -104,4 +110,3 @@ func send_dmx() -> void:
 	packet.append_array(data)
 	test.check(udp.put_packet(packet) == OK, "Send native loopback ArtDmx")
 	await create_timer(0.04).timeout
-	await poll()

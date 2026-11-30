@@ -94,7 +94,12 @@ uint64_t PeravizVisualRuntime::publish_activation_interests() {
 peraviz::runtime::RealtimePumpResult PeravizVisualRuntime::pump_mailbox(peraviz::dmx::RealtimeUniverseMailbox &mailbox,bool install) {
     using namespace peraviz;
     if (watching_fresh_ && (async_available()?core_->stats():stats_cache_).awaiting_fixtures==0) { mailbox.watch_fresh({}); watching_fresh_=false; }
-    if (install) mailbox.set_subscription(dmx::RealtimeSubscription::build(interests_cache_));
+    // A cold activation boundary has installed this subscription already. Keep any
+    // post-boundary packet queued for the ordinary drain, where it retains its identity.
+    const bool activation_installed=watching_fresh_ && activation_receiver_.is_valid() &&
+        &mailbox==&activation_receiver_->activation_mailbox();
+    if (install && !activation_installed)
+        mailbox.set_subscription(dmx::RealtimeSubscription::build(interests_cache_));
     const auto frames=install?mailbox.held_states():mailbox.consume_dirty_frames();
     runtime::RealtimePumpResult result;
     result.states_submitted=int(frames.size());

@@ -118,18 +118,12 @@ continues to exchange complete MVR documents. A future incremental synchronizati
 protocol needs separate transport, authority and conflict handling. Peraviz
 operates without a Perastage connection.
 
-Future project-local visibility and activation belong exclusively to Peraviz
-project metadata. They must stay out of MVR, GDTF and Perastage synchronization.
-Extend the typed dispatch and chronological history with a project-local
-payload handled by a project-state owner. The document can retain chronological
-operation identity without owning visibility data. The service distinguishes
-committed canonical updates from temporary render previews; a future
-project-local commit belongs on the same cursor. Disabled fixtures must leave
-individual DMX evaluation, temporal effects and renderer processing while
-retaining calculations shared by active fixtures. Reactivation must consume
-fresh valid post-activation DMX, including unchanged-value packets, rather than
-automatically replaying old held state. These policies are extension points in
-this PR.
+Project-local activation belongs to the PVZ state owner. The document retains
+typed chronological commands and a common Undo/Redo cursor. Activation emits a
+project-local receipt, leaving the canonical revision and MVR archive available
+for Perastage synchronization. The native runtime removes individual suspended
+consumers and preserves shared dependencies. Reactivation requires fresh accepted
+ArtDmx for every required input, including unchanged payloads.
 
 ## Validation
 

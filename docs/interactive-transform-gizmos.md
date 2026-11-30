@@ -87,9 +87,10 @@ refresh the handles and Inspector through existing selection/change signals.
 Godot transforms propagate through the existing render hierarchy while native
 DMX keeps its held inputs and processes live updates. Placement keeps renderer
 resources and active workers. Static picking checks its cached object placement
-before using bounds on a click. Future activation can join the current published
-node visibility test and selection admission without adding a separate gizmo
-identity. Future synchronization can use the existing local operation receipt.
+before using bounds on a click. Activation uses published node visibility for
+selection admission and clears affected picking bounds. It cancels open drag
+previews through the existing gesture lifecycle. Future synchronization can use
+the canonical operation receipt.
 
 ## Validation
 
