@@ -339,12 +339,15 @@ void MvrDocument::index_objects(const std::vector<const tinyxml2::XMLElement *> 
         const auto id=key(object.uuid);
         const auto &identities=layer?layer_counts:counts;
         const bool unique=canonical(object.uuid) && identities.at(id)==1;
+        object.activation_identity=unique;
         if (!unique)
             object.reason=layer?"Layer UUID is missing, invalid or duplicated among scene layers.":
                 "Missing, invalid or ambiguous canonical object UUID.";
         for (int ancestor=int(i); ancestor>=0; ancestor=spans_[ancestor].parent)
-            if (const auto *ns=elements[ancestor]->Attribute("xmlns"); ns && *ns)
+            if (const auto *ns=elements[ancestor]->Attribute("xmlns"); ns && *ns) {
                 object.reason="Foreign XML namespace in the object hierarchy.";
+                object.activation_identity=false;
+            }
         if (spans_[i].empty && !layer) object.reason="Self-closing objects cannot be edited safely.";
         if (node->Attribute("Matrix") || node->Attribute("matrix"))
             object.reason="Legacy Matrix attributes cannot be edited as canonical Matrix children.";
@@ -696,6 +699,7 @@ const Fixture *MvrDocument::fixture(const std::string &uuid) const {
 }
 // Compute byte-size changes from indexed field ranges without copying or reparsing XML.
 int64_t MvrDocument::size_delta(const Change &change) const {
+    if (change.kind==Change::Kind::Activation) return 0;
     if (change.kind==Change::Kind::Transform) {
         const auto &node=objects_.at(key(change.uuid));
         const auto delta=[&](const MatrixValue &v) -> int64_t {
@@ -793,6 +797,43 @@ bool MvrDocument::validate_pending() {
     pending_kind_ = 1;
     return true;
 }
+// Projects UUID-only activation ancestry without exposing XML or placement state.
+std::vector<std::pair<std::string,std::string>> MvrDocument::activation_hierarchy() const {
+    std::vector<std::pair<std::string,std::string>> hierarchy;
+    std::map<std::string,size_t> counts;
+    for (const auto &[id,node]:objects_) if (canonical(node.uuid)) ++counts[key(node.uuid)];
+    for (const auto &[id,node]:objects_) {
+        if (!node.activation_identity || counts.at(key(node.uuid))!=1) continue;
+        std::string parent;
+        for (auto ancestor=node.parent; !ancestor.empty();) {
+            const auto &owner=objects_.at(ancestor);
+            if (owner.activation_identity && counts.at(key(owner.uuid))==1) {
+                parent=key(owner.uuid);
+                break;
+            }
+            ancestor=owner.parent;
+        }
+        hierarchy.emplace_back(key(node.uuid),std::move(parent));
+    }
+    return hierarchy;
+}
+
+// Stage project-local history descriptors. The project owns applicability and saved state.
+bool MvrDocument::prepare_activation(const std::vector<Change> &changes) {
+    cancel();
+    error_.clear();
+    if (!ready() || changes.size()>100000) return fail("Invalid project activation command.");
+    std::set<std::string> seen;
+    for (const auto &change:changes) {
+        if (change.kind!=Change::Kind::Activation || !canonical(change.uuid) || !seen.insert(key(change.uuid)).second) {
+            cancel();
+            return fail("Invalid or repeated activation identity.");
+        }
+        if (change.enabled_before!=change.enabled_after) pending_.push_back(change);
+    }
+    return validate_pending();
+}
+
 // Stage Undo or Redo without publishing any document/runtime state yet.
 bool MvrDocument::prepare_history(bool redo) {
     cancel();
@@ -808,6 +849,7 @@ bool MvrDocument::prepare_history(bool redo) {
             std::swap(change.mode_before_unbound, change.mode_after_unbound);
             std::swap(change.mode_before_geometry, change.mode_after_geometry);
             std::swap(change.matrix_before, change.matrix_after);
+            std::swap(change.enabled_before, change.enabled_after);
         }
     pending_kind_ = redo ? 3 : 2;
     return true;
@@ -828,6 +870,7 @@ bool MvrDocument::commit() {
         --cursor_;
     else
         ++cursor_;
+    if (pending_activation()) { cancel(); return true; }
     for (const auto &change : pending_) {
         if (change.kind==Change::Kind::Transform) {
             auto &node=objects_.at(key(change.uuid));

@@ -21,7 +21,7 @@ NativePresentationSizes sizes_of(const DensePresentationState &state,const Rende
 }
 struct AsyncPresentationPipeline::Impl {
     enum Status:int { Free,Writing,Queued,Reading };
-    struct InputValue { int id=0; int length=0; uint64_t sequence=0,received_us=0; std::array<uint8_t,512> data{}; };
+    struct InputValue { int id=0; int length=0; uint64_t sequence=0,received_us=0,accepted_order=0,accepted_session=0; std::array<uint8_t,512> data{}; };
     struct InputBank { std::atomic<int> status{Free}; std::vector<InputValue> frames; uint64_t generation=0,submitted=0; };
     struct OutputBank { std::atomic<int> status{Free}; CompletedPresentationSnapshot snapshot; };
     std::shared_ptr<runtime::PeravizVisualRuntimeCore> core;
@@ -133,7 +133,7 @@ struct AsyncPresentationPipeline::Impl {
                     for (size_t i=0;i<bank.frames.size();++i) {
                         const auto &frame=bank.frames[i];
                         if (frame.length>0 && frame.sequence!=consumed_sequences[i]) {
-                            core->submit_universe_frame(frame.id,frame.data.data(),frame.length); consumed_sequences[i]=frame.sequence;
+                            core->submit_universe_frame(frame.id,frame.data.data(),frame.length,frame.accepted_order,frame.accepted_session); consumed_sequences[i]=frame.sequence;
                             if (frame.received_us && (!received || frame.received_us<received)) received=frame.received_us;
                         }
                     }
@@ -174,10 +174,10 @@ AsyncPresentationPipeline::AsyncPresentationPipeline(std::shared_ptr<runtime::Pe
 // Invalidates publication and joins only at a lifecycle boundary.
 AsyncPresentationPipeline::~AsyncPresentationPipeline() { stop(); }
 // Updates producer-owned latest input without taking a lock held by workers or the coordinator.
-bool AsyncPresentationPipeline::submit(int universe,const uint8_t *data,int length,uint64_t received_us) {
+bool AsyncPresentationPipeline::submit(int universe,const uint8_t *data,int length,uint64_t received_us,uint64_t accepted_order,uint64_t accepted_session) {
     auto &p=*impl_; if (!active() || !data || length<=0) return false;
     const auto found=p.input_indices.find(universe); if (found==p.input_indices.end()) return false;
-    auto &frame=p.latest[found->second]; frame.length=std::min(length,512); frame.sequence=++p.producer_sequence; frame.received_us=received_us;
+    auto &frame=p.latest[found->second]; frame.length=std::min(length,512); frame.sequence=++p.producer_sequence; frame.received_us=received_us; frame.accepted_order=accepted_order; frame.accepted_session=accepted_session;
     std::copy_n(data,frame.length,frame.data.begin()); p.producer_dirty=true; return true;
 }
 // Publishes a consistent latest-state input generation into one of three bounded native banks.
@@ -221,7 +221,7 @@ void AsyncPresentationPipeline::stop() {
     if (p.core->schema().schema_generation==p.schema) {
         for (size_t i=0;i<p.latest.size();++i) {
             const auto &frame=p.latest[i];
-            if (frame.length>0 && frame.sequence!=p.consumed_sequences[i]) p.core->submit_universe_frame(frame.id,frame.data.data(),frame.length);
+            if (frame.length>0 && frame.sequence!=p.consumed_sequences[i]) p.core->submit_universe_frame(frame.id,frame.data.data(),frame.length,frame.accepted_order,frame.accepted_session);
         }
     }
     p.core->set_native_executor(nullptr); p.ready_output.store(-1,std::memory_order_release); p.retired=true;
@@ -240,5 +240,8 @@ NativePresentationSizes AsyncPresentationPipeline::initial_sizes() const { retur
 // Reports bounded native input bank storage separately from snapshots and platform thread stacks.
 size_t AsyncPresentationPipeline::input_buffer_bytes() const { return impl_->latest.capacity()*sizeof(Impl::InputValue)*4; }
 // Reports owned native worker capacity separately from actual tasks used in a completed batch.
-uint32_t AsyncPresentationPipeline::worker_count() const { return impl_->pool?impl_->pool->worker_count():0; }
+uint32_t AsyncPresentationPipeline::worker_count() const {
+    const auto *pool=dynamic_cast<const runtime::NativeWorkerPool *>(impl_->executor);
+    return pool?pool->worker_count():0;
+}
 } // namespace peraviz::presentation

@@ -21,6 +21,7 @@ struct FixtureRoutingDecision { bool span=false, strict_partial=false; std::stri
 struct AutoSpanPlan {
     std::map<std::string,FixtureRoutingDecision> fixtures;
     std::vector<runtime::CompiledDmxByteSource> replay_sources;
+    std::vector<std::string> replay_fixture_uuids;
     std::vector<runtime::CompiledRuntimeDiagnostic> diagnostics;
 };
 using AutoSpanEligibility = std::function<bool(const SceneModel::FixturePatch &, const CompiledGdtfFixtureType &, bool)>;

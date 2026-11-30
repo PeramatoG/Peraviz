@@ -52,7 +52,7 @@ public:
                                    const String &name, int universe_offset, const Array &assignments = Array());
     void cancel_document_mode();
     bool commit_document_mode(const Ref<PeravizMvrDocument> &document,
-                              const Ref<PeravizVisualRuntime> &runtime, uint64_t command_token);
+                              const Ref<PeravizVisualRuntime> &runtime, uint64_t command_token, bool suspended);
     Dictionary document_patch_info(const String &uuid);
     Dictionary stage_document_patch(const String &uuid, const Array &entries, int universe_offset,
                                     const Ref<PeravizMvrDocument> &document = {});

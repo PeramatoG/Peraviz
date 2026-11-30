@@ -30,6 +30,9 @@ class PeravizMvrDocument : public RefCounted {
                               const PackedFloat64Array &angles,const PackedFloat64Array &pivot);
     bool prepare_transforms(const Array &changes, int64_t revision, bool preview = false);
     bool pending_transform() const;
+    Dictionary activation_hierarchy() const;
+    bool prepare_activation(const Array &rows);
+    bool pending_activation() const;
     bool pending_mode() const;
     bool pending_patch() const;
     Array pending_values() const;

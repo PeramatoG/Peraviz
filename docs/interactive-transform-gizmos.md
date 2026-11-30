@@ -29,6 +29,9 @@ until a snapped delta exists. The move step accepts 10⁻⁸–10⁹ m and the r
 step accepts 10⁻⁸–360°. The preference is stored in the application's existing
 user settings.
 
+
+Disabled objects remain available for numerical editing. Graphical transforms and highlights require visible selection roots. See [Scene object activation](scene-activation-and-runtime-suspension.md).
+
 ## Interaction and rendering
 
 The controller owns the drag, the drag session owns ray/plane constraints and
@@ -84,9 +87,10 @@ refresh the handles and Inspector through existing selection/change signals.
 Godot transforms propagate through the existing render hierarchy while native
 DMX keeps its held inputs and processes live updates. Placement keeps renderer
 resources and active workers. Static picking checks its cached object placement
-before using bounds on a click. Future activation can join the current published
-node visibility test and selection admission without adding a separate gizmo
-identity. Future synchronization can use the existing local operation receipt.
+before using bounds on a click. Activation uses published node visibility for
+selection admission and clears affected picking bounds. It cancels open drag
+previews through the existing gesture lifecycle. Future synchronization can use
+the canonical operation receipt.
 
 ## Validation
 

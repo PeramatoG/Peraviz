@@ -37,6 +37,7 @@ var _modes = preload("res://scripts/ui/window_modes.gd").new()
 var _project_label: Label
 var _pick_bounds: Dictionary = {}
 var _configured: bool = false
+var _activation_bounds_dirty := false
 var _placement_tools: Node
 var _placement_buttons: Array[Button] = []
 
@@ -58,6 +59,10 @@ func configure(owner_node: Node3D, preferences: UserPreferences, details: Fixtur
 	explorer.show_object_uuids = preferences.show_object_uuids
 	document = preload("res://scripts/document/mvr_editing_service.gd").new()
 	document.configure(_owner, self)
+	explorer.configure_activation(document)
+	document.activation.changed.connect(func(ids: PackedStringArray) -> void:
+		_activation_bounds_dirty = true
+		for id: String in ids: _pick_bounds.erase(id))
 	_placement_tools = preload("res://scripts/ui/transform_tools/controller.gd").new()
 	add_child(_placement_tools)
 	_placement_tools.configure(self, _owner, document, selection, _preferences, _placement_buttons)
@@ -143,7 +148,7 @@ func _build_layout() -> void:
 	var frame_button := _button(_toolbar, "", "Frame selection (F); fit scene when empty", frame_selection)
 	frame_button.name = "Frame"
 	_icon(frame_button, "frame_selection", frame_button.tooltip_text)
-	var fit_button := _button(_toolbar, "", "Fit entire scene (Shift+F / double middle-click)", _owner._focus_loaded_scene)
+	var fit_button := _button(_toolbar, "", "Fit entire scene (Shift+F / double middle-click)", fit_visible_scene)
 	fit_button.name = "Fit"
 	_icon(fit_button, "fit_scene", fit_button.tooltip_text)
 	_highlight = preload("res://scripts/ui/selection_highlight.gd").new()
@@ -158,9 +163,9 @@ func _build_layout() -> void:
 	_cube.offset_right = -10
 	_cube.offset_bottom = 170
 	_cube.configure(_owner.camera,selection,_preferences)
-	_cube.home_requested.connect(_owner._focus_loaded_scene)
-	_cube.fit_requested.connect(_owner._focus_loaded_scene)
-	_owner.camera.fit_scene_requested.connect(_owner._focus_loaded_scene)
+	_cube.home_requested.connect(fit_visible_scene)
+	_cube.fit_requested.connect(fit_visible_scene)
+	_owner.camera.fit_scene_requested.connect(fit_visible_scene)
 	_status_bar = _owner.get_node("UIRoot/RootVBox/StatusBar")
 	_fps = _status_bar.get_node("StatusRow/Diagnostics/FpsOverlay")
 	_owner.camera.navigation_area = _area
@@ -287,6 +292,7 @@ func _icon(button: Button, icon_name: String, tooltip: String) -> void:
 	button.custom_minimum_size = Vector2(32, 30)
 
 func publish_scene(project_path: String = "") -> void:
+	_activation_bounds_dirty = false
 	_pick_bounds.clear()
 	_cube.reset_home()
 	selection.publish(_owner._node_index)
@@ -431,9 +437,15 @@ func _view_action(id: int) -> void:
 func _set_selection_enabled(enabled: bool) -> void:
 	_owner.camera.set_selection_enabled(enabled)
 
+func fit_visible_scene() -> void:
+	if _activation_bounds_dirty:
+		_activation_bounds_dirty = false
+		_owner._rebuild_loaded_bounds()
+	_owner._focus_loaded_scene()
+
 func frame_selection() -> void:
-	if selection.ids.is_empty(): _owner._focus_loaded_scene()
-	else: _owner.camera.focus_on_aabb(selection.bounds())
+	if selection.ids.is_empty(): fit_visible_scene()
+	elif selection.has_visible_selection(): _owner.camera.focus_on_aabb(selection.bounds())
 
 func _input(event: InputEvent) -> void:
 	if not _configured or not event is InputEventKey or not event.pressed or event.echo: return
@@ -444,7 +456,7 @@ func _input(event: InputEvent) -> void:
 	if _modes.active:
 		if fullscreen_shortcut or event.keycode == KEY_ESCAPE: toggle_fullscreen()
 		elif event.keycode == KEY_F and not event.ctrl_pressed and not event.alt_pressed:
-			if event.shift_pressed: _owner._focus_loaded_scene()
+			if event.shift_pressed: fit_visible_scene()
 			else: frame_selection()
 		elif event.keycode in [KEY_UP,KEY_DOWN,KEY_LEFT,KEY_RIGHT,KEY_KP_1,KEY_KP_3,KEY_KP_5,KEY_KP_7]: return
 		get_viewport().set_input_as_handled()
@@ -479,7 +491,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				elif _preferences.tools_hidden: toggle_tools()
 				else: selection.clear()
 			KEY_F:
-				if event.shift_pressed: _owner._focus_loaded_scene()
+				if event.shift_pressed: fit_visible_scene()
 				else: frame_selection()
 			KEY_Z:
 				if not event.ctrl_pressed: return
@@ -511,7 +523,7 @@ func pick(position: Vector2, additive: bool = false) -> void:
 	# Non-fixture imported objects use their existing model bounds; no extra physics bodies.
 	for object_id in _owner._node_index:
 		var node: Node3D = _owner._node_index[object_id]
-		if str(node.get_meta("peraviz_type", "")) not in ["truss", "scene_object", "support"]: continue
+		if not node.is_visible_in_tree() or str(node.get_meta("peraviz_type", "")) not in ["truss", "scene_object", "support"]: continue
 		var placement := node.global_transform
 		var cached: Dictionary = _pick_bounds.get(object_id, {})
 		if cached.get("placement") != placement:
@@ -522,7 +534,8 @@ func pick(position: Vector2, additive: bool = false) -> void:
 			nearest = origin.distance_to(intersection)
 			id = str(object_id)
 	var values: PackedStringArray = selection.ids.duplicate() if additive else PackedStringArray()
-	if not id.is_empty():
+	var picked_node := selection.node_for(id)
+	if picked_node != null and picked_node.is_visible_in_tree():
 		if values.has(id): values.remove_at(values.find(id))
 		else: values.append(id)
 	selection.select(values)

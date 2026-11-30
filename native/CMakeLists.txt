@@ -160,6 +160,7 @@ if(PERAVIZ_ENABLE_DMX)
     src/runtime/visual_runtime_inversion.cpp
     src/runtime/visual_runtime_repatch.cpp
         src/runtime/visual_runtime_plan.cpp
+        src/runtime/visual_runtime_activation.cpp
         src/runtime/realtime_interest_descriptor.cpp
         src/runtime/realtime_dmx_coordinator.cpp
         src/runtime/compiled_runtime_scene_codec.cpp
@@ -444,6 +445,7 @@ if(BUILD_TESTING)
         tests/gobo_selection_runtime_test.cpp
         tests/gobo_motion_contract_integration_test.cpp
         tests/realtime_dmx_coordinator_test.cpp
+        tests/realtime_fixture_activation_benchmark.cpp
         tests/realtime_stability_test.cpp
         tests/realtime_dmx_load_harness.cpp
         src/runtime/runtime_state_sizes.cpp
@@ -457,6 +459,7 @@ if(BUILD_TESTING)
     src/runtime/visual_runtime_inversion.cpp
     src/runtime/visual_runtime_repatch.cpp
         src/runtime/visual_runtime_plan.cpp
+        src/runtime/visual_runtime_activation.cpp
         src/runtime/realtime_interest_descriptor.cpp
         src/runtime/realtime_dmx_coordinator.cpp
         src/runtime/compiled_runtime_scene_codec.cpp

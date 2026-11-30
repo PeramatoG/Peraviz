@@ -1,3 +1,4 @@
+#include "peraviz_dmx_receiver.h"
 #include "presentation/presentation_state_godot.h"
 #include "peraviz_loader.h"
 #include "document/mvr_document_godot.h"
@@ -58,10 +59,10 @@ void PeravizPresentationState::resume_mode_layout(const Ref<PeravizVisualRuntime
 
 // Publish only with a validated renderer generation and an exclusive native runtime.
 bool PeravizPresentationState::apply_document_mode(const Ref<PeravizVisualRuntime> &runtime,
-        int64_t generation, PeravizLoader *loader, const Ref<PeravizMvrDocument> &document, uint64_t command_token) {
+        int64_t generation, PeravizLoader *loader, const Ref<PeravizMvrDocument> &document, uint64_t command_token,bool suspended) {
     if (!loader || runtime.is_null() || async_ || uint64_t(generation) != state_.generation())
         return false;
-    if (!loader->commit_document_mode(document, runtime, command_token)) return false;
+    if (!loader->commit_document_mode(document, runtime, command_token,suspended)) return false;
     resume_mode_layout(runtime);
     return true;
 }
@@ -72,6 +73,32 @@ bool PeravizPresentationState::apply_document_patch(const Ref<PeravizVisualRunti
     const bool accepted = loader->commit_document_patch(runtime);
     if (accepted) resume_pending_ = true;
     return accepted;
+}
+// Drain asynchronous ownership before withdrawing fixture consumers or publishing optical darkness.
+Dictionary PeravizPresentationState::apply_fixture_activation(const Ref<PeravizVisualRuntime> &runtime,
+        const Ref<PeravizDmxReceiver> &receiver,int64_t generation,const PackedInt32Array &changes,const PackedInt32Array &outputs) {
+    if (runtime.is_null() || receiver.is_null() || changes.size()%2 ||
+            uint64_t(generation)!=(async_?async_->binding_generation():state_.generation())) return {};
+    const auto physical_count=async_?displayed_physical_.size():projection_.member_count();
+    for (int64_t i=0;i<outputs.size();++i)
+        if (outputs[i]<0 || size_t(outputs[i])>=physical_count) return {};
+    std::vector<std::pair<int32_t,bool>> resolved;
+    for (int64_t i=0;i<changes.size();i+=2) resolved.emplace_back(changes[i],changes[i+1]!=0);
+    retire_async(false);
+    if (!runtime->set_fixture_activation(resolved,receiver)) return {};
+    deferred_domains_=runtime->native_core().held_domain_replay();
+    constexpr float dimmer[5]={};
+    constexpr float color[4]={1,1,1,1};
+    for (int64_t i=0;i<outputs.size();++i) {
+        const uint32_t index=uint32_t(outputs[i]);
+        shutters_.suspend(index);
+        state_.update(uint64_t(generation),index,2,peraviz::runtime::VisualChangeBeamTopology,dimmer);
+        state_.update(uint64_t(generation),index,3,peraviz::runtime::VisualChangeColor,color);
+    }
+    state_.prepare_snapshot();
+    projection_.prepare(state_);
+    resume_pending_=true;
+    return publish(generation,false,0,0);
 }
 // Reclaim worker ownership at a document-command boundary without rebuilding renderer resources.
 bool PeravizPresentationState::set_fixture_inversions(const Ref<PeravizVisualRuntime> &runtime,int64_t generation,const PackedInt32Array &triples) {

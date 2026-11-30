@@ -9,6 +9,8 @@ const VISUAL_SETTINGS_PATH: String = "visual_settings.json"
 const DMX_SETTINGS_PATH: String = "dmx_settings.json"
 const APP_STATE_PATH: String = "app_state.json"
 const FIXTURE_OVERRIDES_PATH: String = "fixture_overrides.json"
+const SCENE_ACTIVATION_PATH := "scene_activation.json"
+const MAX_ACTIVATION_BYTES := 4 * 1024 * 1024
 const CACHE_DIR: String = "user://pvz_cache"
 
 func save_project(project_path: String, source_mvr_path: String, peraviz_version: String, visual_settings: Dictionary, dmx_settings: Dictionary, app_state: Dictionary, document: Object = null, preserved: Dictionary = {}) -> Dictionary:
@@ -57,6 +59,9 @@ func save_project(project_path: String, source_mvr_path: String, peraviz_version
 		write_error = _write_json_file(packer, APP_STATE_PATH, saved_app)
 	if write_error == OK:
 		write_error = _write_json_file(packer, FIXTURE_OVERRIDES_PATH, preserved.get("fixture_overrides", {}))
+	if write_error == OK and preserved.has("scene_activation"):
+		var activation_bytes: PackedByteArray = JSON.stringify(preserved.scene_activation).to_utf8_buffer()
+		write_error = ERR_INVALID_DATA if activation_bytes.size() > MAX_ACTIVATION_BYTES else _write_raw_file(packer, SCENE_ACTIVATION_PATH, activation_bytes)
 
 	var close_error: Error = packer.close()
 	# Release the packer input before validating its embedded copy.
@@ -109,6 +114,12 @@ func open_project(project_path: String) -> Dictionary:
 	var dmx_settings: Dictionary = _merge_dmx_defaults(_read_json_file(reader, DMX_SETTINGS_PATH, {}))
 	var app_state: Dictionary = _read_json_file(reader, APP_STATE_PATH, {})
 	var fixture_overrides: Dictionary = _read_json_file(reader, FIXTURE_OVERRIDES_PATH, {})
+	var activation := {}
+	if files.count(SCENE_ACTIVATION_PATH) == 1 and _bounded_activation_entry(project_path):
+		var bytes := reader.read_file(SCENE_ACTIVATION_PATH)
+		if bytes.size() <= MAX_ACTIVATION_BYTES:
+			var parsed: Variant = JSON.parse_string(bytes.get_string_from_utf8())
+			if parsed is Dictionary: activation = parsed
 	var scene_bytes: PackedByteArray = reader.read_file(SCENE_MVR_PATH)
 	reader.close()
 
@@ -133,7 +144,38 @@ func open_project(project_path: String) -> Dictionary:
 		"dmx_settings": dmx_settings,
 		"app_state": app_state,
 		"fixture_overrides": fixture_overrides,
+		"scene_activation": activation,
 	}
+
+# Check the central-directory size before ZIPReader allocates the decompressed member.
+# Unsupported directory layouts recover as projects without activation metadata.
+func _bounded_activation_entry(path: String) -> bool:
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null or file.get_length() < 22: return false
+	var end := file.get_length()
+	file.seek(maxi(0, end - 65557))
+	var tail := file.get_buffer(end - file.get_position())
+	for i in range(tail.size() - 22, -1, -1):
+		if tail.decode_u32(i) != 0x06054b50 or i + 22 + tail.decode_u16(i + 20) != tail.size(): continue
+		if tail.decode_u16(i + 4) != 0 or tail.decode_u16(i + 6) != 0: return false
+		var count := tail.decode_u16(i + 10)
+		var directory_size := tail.decode_u32(i + 12)
+		var directory := tail.decode_u32(i + 16)
+		if count == 65535 or directory_size > 8 * 1024 * 1024 or directory + directory_size > end - 22: return false
+		file.seek(directory)
+		for entry in count:
+			var start := file.get_position()
+			if start + 46 > directory + directory_size: return false
+			var header := file.get_buffer(46)
+			if header.decode_u32(0) != 0x02014b50: return false
+			var name_length := header.decode_u16(28)
+			var next := start + 46 + name_length + header.decode_u16(30) + header.decode_u16(32)
+			if next > directory + directory_size: return false
+			if file.get_buffer(name_length).get_string_from_utf8() == SCENE_ACTIVATION_PATH:
+				return header.decode_u32(24) <= MAX_ACTIVATION_BYTES
+			file.seek(next)
+		return false
+	return false
 
 func get_default_dmx_settings() -> Dictionary:
 	return {

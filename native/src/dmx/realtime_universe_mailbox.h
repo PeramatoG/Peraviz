@@ -30,6 +30,9 @@ class RealtimeUniverseMailbox {
 public:
     RealtimeUniverseMailbox();
     void set_subscription(std::shared_ptr<const RealtimeSubscription> subscription);
+    uint64_t accepted_order() const;
+    void watch_fresh(const std::vector<uint16_t> &universes);
+    uint64_t set_activation_subscription(std::shared_ptr<const RealtimeSubscription> subscription, const std::vector<uint16_t> &watch = {});
     void reset_session();
     bool publish(uint16_t universe_id, const uint8_t *data, uint16_t length, uint8_t sequence, uint64_t now_us);
     std::vector<DmxFrame> consume_dirty_frames();
@@ -45,6 +48,7 @@ private:
         bool initialized = false;
         bool dirty = false;
         bool queued = false;
+        bool watch_observed = false;
         uint64_t token_id = 0;
     };
     struct DirtyToken {
@@ -53,6 +57,7 @@ private:
         uint64_t token_id = 0;
     };
 
+    void replace_subscription_locked(std::shared_ptr<const RealtimeSubscription> subscription, bool preserve);
     void enqueue_dirty_locked(uint16_t universe, Slot &slot);
     bool consume_token_locked(const DirtyToken &token, DmxFrame &out_frame);
 
@@ -66,6 +71,8 @@ private:
     size_t allocated_slots_ = 0;
     uint64_t subscription_generation_ = 0;
     uint64_t next_token_id_ = 0;
+    uint64_t accepted_order_ = 0, receive_session_ = 1;
+    std::bitset<kArtNetUniverseCount> watched_;
     std::atomic<uint64_t> relevant_packets_ {0};
     std::atomic<uint64_t> irrelevant_packets_ {0};
     std::atomic<uint64_t> unchanged_relevant_packets_ {0};

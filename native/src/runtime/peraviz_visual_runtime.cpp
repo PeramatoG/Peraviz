@@ -45,7 +45,9 @@ bool PeravizVisualRuntimeCore::async_eligible_workload() const { return installe
 // Clears bindings, cached frames, fixture state, and runtime counters.
 void PeravizVisualRuntimeCore::clear() {
     prefetch_.reset(); installed_sources_=installed_colors_=0; has_gobo_domains_=false;
-    universes_.clear(); replay_sources_.clear();
+    universes_.clear(); replay_sources_.clear(); replay_owners_.clear();
+    fixture_input_lengths_.clear(); fixture_plans_.clear(); fixture_consumers_.clear();
+    disabled_fixtures_.clear(); awaiting_fixtures_.clear(); awaiting_by_universe_.clear(); fresh_fixtures_.clear(); input_session_=0;
     diagnostics_.clear();
     render_params_by_fixture_.clear();
     transform_state_by_fixture_.clear();
@@ -79,8 +81,9 @@ void PeravizVisualRuntimeCore::clear() {
 }
 
 // Submits a universe snapshot using latest-wins coalescing.
-void PeravizVisualRuntimeCore::submit_universe_frame(int universe_id, const uint8_t *data, int length) {
+void PeravizVisualRuntimeCore::submit_universe_frame(int universe_id, const uint8_t *data, int length, uint64_t accepted_order, uint64_t accepted_session) {
     ++stats_.packets_submitted;
+    if (accepted_order && accepted_session && accepted_session<input_session_) return;
     auto universe_it = universes_.find(universe_id);
     if (universe_it == universes_.end() || data == nullptr || length <= 0) {
         ++stats_.universes_ignored;
@@ -90,7 +93,8 @@ void PeravizVisualRuntimeCore::submit_universe_frame(int universe_id, const uint
     if (universe.has_pending_frame) ++stats_.packets_coalesced;
     const int clamped_length = std::clamp(length, 0, 512);
     universe.latest_frame.assign(data, data + clamped_length);
-    for (auto *owner:universe.evaluation_dependents) owner->has_pending_frame=true;
+    if (accepted_order) observe_fresh_input(universe_id,clamped_length,accepted_order,accepted_session);
+    for (auto *owner:universe.evaluation_dependents) if (owner->plan.active_consumers()) owner->has_pending_frame=true;
 }
 
 // Consumes newest dirty universes and returns one typed sectioned visual frame.
@@ -104,6 +108,7 @@ SectionedVisualFrame PeravizVisualRuntimeCore::consume_latest_visual_frame() {
 void PeravizVisualRuntimeCore::consume_latest_visual_frame(SectionedVisualFrame &frame) {
     frame.descriptors.clear(); frame.integers.clear(); frame.floats.clear();
     frame.schema_generation = schema_.schema_generation;
+    complete_fresh_activations();
     if (prefetch_) prefetch_->prepare();
     struct PendingRow { int fixture_id = 0; int32_t render_target_id = 0; uint32_t changed_visual_mask = 0; ComponentState state; CookedEmitterColor color; int32_t wheel_id = 0; int32_t slot_a = 0; int32_t slot_b = 0; float normalized_phase = 0.0f; float split_fraction = 0.0f; float boundary_angle_degrees = 0.0f; CompiledWheelMode wheel_mode = CompiledWheelMode::Select; int32_t revision = 0; bool wheel_row = false; int32_t explicit_pan=0,explicit_tilt=0; };
     std::vector<PendingRow> rows;

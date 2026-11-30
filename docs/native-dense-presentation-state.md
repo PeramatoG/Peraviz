@@ -19,6 +19,9 @@ SceneModel geometry, reliable apertures and mechanical lineage. See the compact
 [Render Group contract](rendering-performance-architecture.md#first-production-render-emitter-groups)
 for thresholds, radiometric approximation, conservative fallbacks and diagnostics.
 
+
+The [activation boundary](scene-activation-and-runtime-suspension.md) retracts physical output contributions and retires affected temporal owners before publication.
+
 ## Ownership and lifetime
 
 `NativeRendererTargetRegistry.get_dense_presentation_bindings()` sorts canonical

@@ -774,7 +774,7 @@ func _on_save_project_selected(path: String) -> void:
 		_collect_dmx_project_settings(),
 		_collect_app_state("pvz"),
 		app_shell.document.native,
-		app_shell.document.context
+		app_shell.document.project_context_for_save()
 	)
 	if bool(save_result.get("ok", false)):
 		app_shell.document.mark_saved()
@@ -2872,6 +2872,7 @@ func _resolve_fixture_uuid(node_id: String, parent_lookup: Dictionary, type_look
 	return fixture_uuid
 
 func _expand_loaded_bounds_from_node(node: Node3D) -> void:
+	if not node.visible or node is Light3D or node.has_meta(&"peraviz_selection_overlay"): return
 	if node is MeshInstance3D:
 		_expand_loaded_bounds(node)
 

@@ -20,6 +20,7 @@ struct DmxFrame {
     uint32_t content_hash = 0;
     uint32_t source_ipv4 = 0;
     uint16_t source_port = 0;
+    uint64_t accepted_order = 0, accepted_session = 0; // Realtime mailbox payload identity.
 };
 
 struct DmxUniverseMetadata {

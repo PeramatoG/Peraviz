@@ -71,6 +71,9 @@ void PeravizMvrDocument::_bind_methods() {
     ClassDB::bind_method(D_METHOD("gizmo_transforms","ids","delta","axis","radians","pivot","individual"), &PeravizMvrDocument::gizmo_transforms);
     ClassDB::bind_method(D_METHOD("relative_transforms","ids","delta_metres","angles","pivot_metres"), &PeravizMvrDocument::relative_transforms);
     ClassDB::bind_method(D_METHOD("prepare_transforms","changes","revision","preview"), &PeravizMvrDocument::prepare_transforms, DEFVAL(false));
+    ClassDB::bind_method(D_METHOD("activation_hierarchy"), &PeravizMvrDocument::activation_hierarchy);
+    ClassDB::bind_method(D_METHOD("prepare_activation", "rows"), &PeravizMvrDocument::prepare_activation);
+    ClassDB::bind_method(D_METHOD("pending_activation"), &PeravizMvrDocument::pending_activation);
     ClassDB::bind_method(D_METHOD("pending_transform"), &PeravizMvrDocument::pending_transform);
     ClassDB::bind_method(D_METHOD("pending_mode"), &PeravizMvrDocument::pending_mode);
     ClassDB::bind_method(D_METHOD("pending_patch"), &PeravizMvrDocument::pending_patch);
@@ -229,6 +232,35 @@ bool PeravizMvrDocument::prepare_transforms(const Array &changes,int64_t revisio
     return document_.prepare_transforms(requests,uint64_t(revision),preview);
 }
 
+// Return the source-owned UUID relationships used by project-local activation.
+Dictionary PeravizMvrDocument::activation_hierarchy() const {
+    Dictionary hierarchy;
+    for (const auto &[uuid,parent]:document_.activation_hierarchy())
+        hierarchy[String::utf8(uuid.c_str())]=String::utf8(parent.c_str());
+    return hierarchy;
+}
+
+// Marshal staged history descriptors without storing activation values in the document.
+bool PeravizMvrDocument::prepare_activation(const Array &rows) {
+    if (rows.size()>100000) return false;
+    std::vector<peraviz::document::Change> changes;
+    for (int64_t i=0;i<rows.size();++i) {
+        if (rows[i].get_type()!=Variant::DICTIONARY) return false;
+        const Dictionary row=rows[i];
+        if (!row.has("object_uuid") || !row.has("enabled") || !row.has("previous_enabled")) return false;
+        peraviz::document::Change change;
+        change.kind=peraviz::document::Change::Kind::Activation;
+        change.uuid=String(row["object_uuid"]).utf8().get_data();
+        change.enabled_before=bool(row["previous_enabled"]);
+        change.enabled_after=bool(row["enabled"]);
+        changes.push_back(std::move(change));
+    }
+    return document_.prepare_activation(changes);
+}
+
+// Identify a project-local command before applying its external state.
+bool PeravizMvrDocument::pending_activation() const { return document_.pending_activation(); }
+
 // Select the placement transaction for new edits and history.
 bool PeravizMvrDocument::pending_transform() const { return document_.pending_transform(); }
 // Report whether history staged a mode command for the loader transaction.
@@ -241,6 +273,14 @@ bool PeravizMvrDocument::prepare_history(bool redo) { return document_.prepare_h
 Array PeravizMvrDocument::pending_values() const {
     Array result;
     for (const auto &change : document_.pending()) {
+        if (change.kind==peraviz::document::Change::Kind::Activation) {
+            Dictionary row;
+            row["object_uuid"]=String::utf8(change.uuid.c_str());
+            row["previous_enabled"]=change.enabled_before;
+            row["enabled"]=change.enabled_after;
+            result.push_back(row);
+            continue;
+        }
         if (change.kind==peraviz::document::Change::Kind::Transform) {
             const auto *object=document_.object(change.uuid);
             Dictionary row;

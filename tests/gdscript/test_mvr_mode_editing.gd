@@ -244,6 +244,15 @@ func run() -> void:
 		"The combined PVZ restores both canonical fields")
 	await app._load_mvr_scene(combined, "mvr", false)
 	test.check(app.app_shell.document.fixture(ID_A) == reopened, "Standalone combined MVR reopens with the same state as the PVZ")
+	var restored_fixture: Node3D = app._scene_registry.get_fixture(ID_A)
+	test.check(editor.apply_activation(PackedStringArray([ID_A]), false), "Suspend before replacing mode geometry")
+	test.check(await editor.apply_mode(ID_A, "Alternative"), "Change a suspended fixture's canonical mode")
+	test.check(not restored_fixture.visible and not editor.activation.state.effective_enabled(ID_A)
+		and editor.fixture(ID_A).dmx_mode == "Alternative", "Mode replacement leaves the fixture and runtime suspended")
+	for collider: StaticBody3D in restored_fixture.find_children("*", "StaticBody3D", true, false):
+		test.check(collider.collision_layer == 0, "Regenerated picking collider inherits suspension")
+	test.check(await editor.history(false) and not restored_fixture.visible, "Undo mode retains local suspension")
+	test.check(await editor.history(false) and restored_fixture.visible, "Next Undo restores activation through the common cursor")
 	await finish()
 
 func physical_models() -> PackedInt64Array:

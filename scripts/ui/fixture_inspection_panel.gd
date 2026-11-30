@@ -10,6 +10,7 @@ var _inversion_box: VBoxContainer
 var _inversion_rows: Array = []
 var _patch_panel: VBoxContainer
 var _mode_field: VBoxContainer
+var _activation_button: Button
 var _transform_panel: VBoxContainer
 
 func _ready() -> void:
@@ -54,6 +55,11 @@ func configure(selection: SceneSelection, provider: FixtureRowProvider, document
 	_selection.changed.connect(_render)
 	build_ui()
 	if _document != null and _patch_panel == null:
+		_activation_button = Button.new()
+		_activation_button.tooltip_text = "Disable the selection to hide it and suspend its individual lighting runtime. Ancestor activation is applied independently."
+		_activation_button.pressed.connect(_toggle_activation)
+		_details.get_parent().add_child(_activation_button)
+		_details.get_parent().move_child(_activation_button, 1)
 		_patch_panel = preload("res://scripts/ui/fixture_patch_panel.gd").new()
 		_details.get_parent().add_child(_patch_panel)
 		_details.get_parent().move_child(_patch_panel, 1)
@@ -76,9 +82,34 @@ func refresh(_rows: Array) -> void:
 func finish_visible_refresh(budget: SceneLoadBudget) -> bool:
 	return budget.valid()
 
+func _toggle_activation() -> void:
+	var enabled := true
+	for id in _selection.ids:
+		enabled = enabled and _document.activation.state.explicit_enabled(id)
+	_document.apply_activation(_selection.ids, not enabled)
+
+func _render_activation() -> void:
+	if _activation_button == null: return
+	_activation_button.hide()
+	if _selection.ids.is_empty(): return
+	var enabled := 0
+	var inherited := 0
+	for id in _selection.ids:
+		if not _document.activation.state.editable(id): return
+		if _document.activation.state.explicit_enabled(id):
+			enabled += 1
+			if not _document.activation.state.effective_enabled(id): inherited += 1
+	if inherited == enabled and enabled == _selection.ids.size():
+		_activation_button.text = "Enabled · Hidden by ancestor"
+	elif enabled == _selection.ids.size(): _activation_button.text = "Enabled"
+	elif enabled == 0: _activation_button.text = "Disabled"
+	else: _activation_button.text = "Activation · Mixed"
+	_activation_button.show()
+
 func _render() -> void:
 	if _details == null: return
 	_render_inversions()
+	_render_activation()
 	_details.size_flags_vertical = Control.SIZE_FILL if _selection != null and _selection.ids.size() > 1 else Control.SIZE_EXPAND_FILL
 	if _mode_field != null: _mode_field.show_fixture("")
 	_details.text = "INSPECTOR\n\nSelect an object in the scene or explorer.\n\nSelect a canonical object to edit its placement. Fixtures also expose DMX controls."

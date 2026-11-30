@@ -39,6 +39,7 @@ public:
     Dictionary get_stats() const;
     PackedByteArray get_universe_data(int universe_id) const;
     Dictionary get_universe_metadata(int universe_id) const;
+    peraviz::dmx::RealtimeUniverseMailbox &activation_mailbox() { return receiver_->realtime_mailbox(); }
     bool configure_visual_runtime(Ref<PeravizVisualRuntime> runtime);
     int pump_visual_runtime(Ref<PeravizVisualRuntime> runtime);
     void set_monitor_capture_enabled(bool enabled);

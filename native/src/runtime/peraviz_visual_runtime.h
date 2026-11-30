@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cstdint>
 #include <optional>
+#include <map>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -67,9 +68,15 @@ public:
     }
     void clear();
     void install_compiled_scene(const CompiledRuntimeScene &scene);
-    bool replace_routes(const CompiledRuntimeScene &scene);
+    bool replace_routes(const CompiledRuntimeScene &scene, uint64_t activation_boundary = 0);
     bool set_fixture_inversions(const std::vector<int32_t> &triples);
-    void submit_universe_frame(int universe_id, const uint8_t *data, int length);
+    void submit_universe_frame(int universe_id, const uint8_t *data, int length, uint64_t accepted_order = 0, uint64_t accepted_session = 0);
+    bool set_fixture_activation(const std::vector<std::pair<int32_t,bool>> &changes, uint64_t boundary);
+    bool knows_fixture(int32_t id) const { return render_params_by_fixture_.count(id); }
+    bool fixture_ready(int32_t id) const { return !disabled_fixtures_.count(id) && !awaiting_fixtures_.count(id); }
+    std::vector<std::pair<int32_t,bool>> activation_overrides() const;
+    std::vector<uint16_t> awaiting_universes() const;
+    void rebase_freshness(const std::vector<std::pair<int32_t,bool>> &changed,uint64_t boundary);
     SectionedVisualFrame consume_latest_visual_frame();
     void consume_latest_visual_frame(SectionedVisualFrame &frame);
     const VisualFrameSchema &schema() const;
@@ -183,6 +190,7 @@ private:
     };
     struct UniverseState {
         std::vector<InputInterest> input_interests;
+        std::vector<uint32_t> active_inputs;
         std::vector<UniverseState *> evaluation_dependents;
         CompiledEvaluationPlan plan;
         std::vector<InstalledSourceProgram *> source_bindings;
@@ -279,7 +287,25 @@ private:
     FixtureChangeResult merge_transform_state(int fixture_id, const ComponentState &next_state);
     FixtureChangeResult merge_property_state(int32_t property_id, const ComponentState &next_state, uint32_t installed_mask);
 
+    struct PendingActivation {
+        uint64_t boundary = 0;
+        std::unordered_set<int> fresh;
+    };
+    void index_fixture_dependencies();
+    void refresh_active_plans();
+    void observe_fresh_input(int universe, int length, uint64_t order, uint64_t session);
+    void reset_fixture_values(int32_t id);
+    void complete_fresh_activations();
+    std::unordered_map<int32_t,std::map<int,int>> fixture_input_lengths_;
+    std::unordered_map<int32_t,std::vector<UniverseState *>> fixture_plans_;
+    std::unordered_map<int32_t,std::vector<std::pair<UniverseState *,uint32_t>>> fixture_consumers_;
+    std::unordered_set<int32_t> disabled_fixtures_;
+    std::unordered_map<int32_t,PendingActivation> awaiting_fixtures_;
+    std::unordered_map<int,std::unordered_set<int32_t>> awaiting_by_universe_;
+    std::unordered_set<int32_t> fresh_fixtures_;
+    uint64_t input_session_ = 0;
     std::vector<CompiledDmxByteSource> replay_sources_;
+    std::vector<int32_t> replay_owners_;
     std::unordered_map<int, UniverseState> universes_;
     std::unordered_map<int, FixtureRenderParams> render_params_by_fixture_;
     std::vector<CompiledRuntimeDiagnostic> diagnostics_;

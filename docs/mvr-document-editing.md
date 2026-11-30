@@ -2,6 +2,10 @@
 
 The same document also owns canonical Matrix edits. See [Scene editing architecture](scene-editing-architecture.md) for UUIDs, math, transactions and placement rendering.
 
+Project-local visibility commands share the chronological history. The PVZ owner
+stores activation preferences separately from canonical MVR values.
+See [Scene object activation](scene-activation-and-runtime-suspension.md).
+
 ## Ownership and standards
 
 The scene-owned native `PeravizMvrDocument` owns an immutable disk snapshot of the

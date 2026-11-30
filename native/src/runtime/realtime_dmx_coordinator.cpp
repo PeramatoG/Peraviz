@@ -22,7 +22,7 @@ RealtimePumpResult RealtimeDmxCoordinator::submit_frames(PeravizVisualRuntimeCor
     RealtimePumpResult result;
     result.states_submitted = static_cast<int>(frames.size());
     for (const dmx::DmxFrame &frame : frames) {
-        runtime.submit_universe_frame(frame.universe_id, frame.data.data(), frame.length);
+        runtime.submit_universe_frame(frame.universe_id, frame.data.data(), frame.length, frame.accepted_order, frame.accepted_session);
         if (frame.last_rx_us > 0 && (result.oldest_receive_us == 0 || frame.last_rx_us < result.oldest_receive_us)) result.oldest_receive_us = frame.last_rx_us;
     }
     return result;

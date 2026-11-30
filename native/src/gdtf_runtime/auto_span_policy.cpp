@@ -108,7 +108,10 @@ AutoSpanPlan plan_auto_span(const std::vector<SceneModel::FixturePatch> &patches
         // Preserve potential bytes in the existing native mailbox across policy-only subscription replacement.
         for (int64_t absolute=entry.address-1;absolute<int64_t(entry.address)+footprints.begin()->second-1;++absolute) {
             const int64_t physical=int64_t(entry.universe)+universe_offset+absolute/512;
-            if (physical>=0 && physical<=32767) out.replay_sources.push_back({int(physical),int(absolute%512),0});
+            if (physical>=0 && physical<=32767) {
+                out.replay_sources.push_back({int(physical),int(absolute%512),0});
+                out.replay_fixture_uuids.push_back(patch.fixture_uuid);
+            }
         }
         for (int64_t absolute=512;absolute<int64_t(entry.address)+footprints.begin()->second-1;++absolute)
             candidate.continuation.push_back({int64_t(entry.universe)+absolute/512,int(absolute%512+1)});

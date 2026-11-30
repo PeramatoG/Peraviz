@@ -8,6 +8,7 @@ void PeravizVisualRuntimeCore::install_compiled_scene(const CompiledRuntimeScene
     clear();
     diagnostics_ = scene.diagnostics;
     replay_sources_=scene.routing_replay_sources;
+    replay_owners_=scene.routing_replay_owners;
     VisualFrameSchemaCapabilities capabilities;
     if (scene.fixtures.empty()) {
         diagnostics_.push_back({"PVZ-RUNTIME-EMPTY-SCENE", "error", "Compiled runtime scene contains no fixture instances.", "CompiledRuntimeScene"});

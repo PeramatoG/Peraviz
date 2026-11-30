@@ -2,6 +2,9 @@
 
 Peraviz `.pvz` files are zip-based project archives. The initial implementation is intentionally minimal and versioned as `format_version: 1` so future releases can extend the format without changing MVR or GDTF source files.
 
+
+The optional versioned `scene_activation.json` member stores explicit project-local disablements by canonical UUID. See [Scene object activation](scene-activation-and-runtime-suspension.md).
+
 ## Version 1 archive structure
 
 ```text

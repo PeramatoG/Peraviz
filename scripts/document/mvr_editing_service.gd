@@ -2,9 +2,11 @@ extends RefCounted
 
 signal changed
 signal operation_committed(operation: Dictionary)
+signal project_operation_committed(operation: Dictionary)
 
 const TransformValidation = preload("res://scripts/scene_loading/transform_validation.gd")
 
+var activation := preload("res://scripts/document/scene_activation_service.gd").new()
 var _document_identity := ""
 var _preview: Dictionary = {}
 var transform_error := ""
@@ -50,8 +52,8 @@ func configure(owner: Node, shell: Node) -> void:
 	_owner.get_node("UIRoot").add_child(_export_dialog)
 	_export_dialog.file_selected.connect(func(path: String) -> void: export_mvr(path))
 	_discard_dialog = ConfirmationDialog.new()
-	_discard_dialog.title = "Unsaved MVR document edits"
-	_discard_dialog.dialog_text = "Save a PVZ or export the current MVR before leaving. Discard the unsaved edits?"
+	_discard_dialog.title = "Unsaved project edits"
+	_discard_dialog.dialog_text = "Save a PVZ to retain project edits. Discard the unsaved edits?"
 	_discard_dialog.ok_button_text = "Discard and continue"
 	_discard_dialog.cancel_button_text = "Keep editing"
 	_owner.get_node("UIRoot").add_child(_discard_dialog)
@@ -74,6 +76,8 @@ func open_scene(path: String, project_context: Dictionary = {}) -> void:
 	if ClassDB.class_exists("PeravizMvrDocument"):
 		native = ClassDB.instantiate("PeravizMvrDocument")
 		if not native.open(ProjectSettings.globalize_path(path)): _message("MVR editing unavailable: " + str(native.state().error))
+		var stored: Variant = context.get("scene_activation", {})
+		activation.open(native.activation_hierarchy(), stored if stored is Dictionary else {})
 	changed.emit()
 
 func retire() -> void:
@@ -82,11 +86,76 @@ func retire() -> void:
 	_pending_open = Callable()
 	if _discard_dialog != null: _discard_dialog.hide()
 	native = null
+	activation.open({}, {})
 	context.clear()
 	changed.emit()
 
 func state() -> Dictionary:
-	return native.state() if native != null else {"ready": false, "dirty": false, "can_undo": false, "can_redo": false}
+	if native == null: return {"ready": false, "dirty": false, "can_undo": false, "can_redo": false}
+	var report: Dictionary = native.state()
+	report["dirty"] = report.dirty or activation.state.is_dirty()
+	report["project_revision"] = activation.state.revision
+	return report
+
+func project_context_for_save() -> Dictionary:
+	var preserved := context.duplicate()
+	preserved["scene_activation"] = activation.state.metadata()
+	return preserved
+
+func reinstall_runtime_activation() -> bool:
+	var suspended := {}
+	for id: String in activation.state.inactive_ids(): suspended[id] = false
+	return _install_runtime_activation(activation.fixtures(suspended))
+
+func install_activation() -> bool:
+	activation.install(_owner._node_index)
+	var effective := activation.install_visibility()
+	if effective.is_empty(): return true
+	_owner._rebuild_loaded_bounds()
+	return _install_runtime_activation(activation.fixtures(effective))
+
+func _install_runtime_activation(fixtures: Dictionary) -> bool:
+	if fixtures.is_empty(): return true
+	var runtime = _owner._dmx_controller._dmx_fixture_runtime
+	var adapter = _owner._fixture_light_apply_service._dense_adapter
+	return runtime != null and adapter != null and runtime.install_fixture_activation(fixtures, adapter,
+		_owner._dmx_controller._dmx_receiver, _owner._native_target_registry)
+
+func apply_activation(ids: PackedStringArray, enabled: bool) -> bool:
+	if _shell._placement_tools != null: _shell._placement_tools.cancel()
+	var error := _edit_error()
+	if not error.is_empty():
+		_message(error)
+		return false
+	var rows: Variant = activation.state.requests(ids, enabled)
+	if rows == null:
+		_message("Selection contains an unavailable or ambiguous activation identity.")
+		return false
+	if rows.is_empty(): return true
+	if not native.prepare_activation(rows):
+		_message(str(native.state().error))
+		return false
+	return _commit_activation(rows, "Enable objects" if enabled else "Disable objects")
+
+func _commit_activation(rows: Array, description: String) -> bool:
+	var effective: Variant = activation.state.stage(rows)
+	if effective == null or not _install_runtime_activation(activation.fixtures(effective)):
+		native.cancel()
+		_message("Object activation could not be applied at the current runtime boundary.")
+		return false
+	if not native.commit(): return false
+	activation.apply(effective)
+	activation.state.commit(rows, effective)
+	var affected := PackedStringArray(effective.keys())
+	for row: Dictionary in rows:
+		if not effective.has(row.object_uuid): affected.append(row.object_uuid)
+	activation.changed.emit(affected)
+	_shell._highlight._refresh()
+	project_operation_committed.emit({"scope": "project", "description": description,
+		"operation_id": "%s:project:%d" % [_document_identity, activation.state.revision],
+		"revision": activation.state.revision, "changes": rows})
+	changed.emit()
+	return true
 
 func fixture(id: String) -> Dictionary:
 	return native.fixture(id) if native != null else {"editable": false, "reason": "Unavailable in this preview: no canonical MVR document"}
@@ -308,6 +377,8 @@ func history(redo: bool) -> bool:
 		_message(error)
 		return false
 	if not native.prepare_history(redo): return false
+	if native.pending_activation():
+		return _commit_activation(native.pending_values(), "Redo object activation" if redo else "Undo object activation")
 	return await _commit_pending("local", "Redo scene edit" if redo else "Undo scene edit")
 
 # The staged native document command is published only after the exclusive runtime boundary succeeds.
@@ -380,6 +451,7 @@ func _commit_patch(values: Array, runtime, base: int, description: String) -> bo
 
 func mark_saved() -> void:
 	if native != null: native.mark_saved()
+	activation.state.mark_saved()
 	changed.emit()
 
 func export_dialog() -> void:

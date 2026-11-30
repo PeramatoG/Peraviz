@@ -239,8 +239,14 @@ func refresh_fixture_bindings(rebuild_reason: String = "explicit_fixture_binding
 	if _dmx_fixture_runtime == null or _dmx_universe_offset_input == null:
 		return {}
 	_rebuild_active = true
-	var summary: Dictionary = await _dmx_fixture_runtime.rebuild(int(_dmx_universe_offset_input.value), rebuild_reason, budget)
+	var preserve_activation: bool = _owner.app_shell != null and _owner.app_shell._configured and not _owner._scene_loading
+	var summary: Dictionary = await _dmx_fixture_runtime.rebuild(int(_dmx_universe_offset_input.value), rebuild_reason, budget, preserve_activation)
 	_fixture_binding_summary = summary
+	if preserve_activation and not _owner.app_shell.document.reinstall_runtime_activation():
+		_owner._scene_load_failed = true
+		stop_dmx()
+		_rebuild_active = false
+		return {}
 	await _prewarm_bound_fixture_lighting(budget)
 	_refresh_dmx_unbound_details()
 	_refresh_dmx_quick_panel(false, false, PackedInt32Array(), -1)
@@ -254,6 +260,7 @@ func _prewarm_bound_fixture_lighting(budget: SceneLoadBudget = null) -> void:
 		await budget.checkpoint(true)
 		budget.phase = "fixture_prewarm"
 	for fixture_uuid in _dmx_fixture_runtime.get_bound_fixture_ids():
+		if _owner.app_shell != null and _owner.app_shell._configured and not _owner.app_shell.document.activation.state.effective_enabled(fixture_uuid): continue
 		if budget != null and not await budget.checkpoint(): return
 		_apply_dmx_controls_callback.call(str(fixture_uuid), {"prewarm_only": true})
 

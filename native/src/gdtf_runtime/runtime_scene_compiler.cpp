@@ -878,6 +878,8 @@ runtime::CompiledRuntimeScene compile_runtime_scene(const std::vector<SceneModel
     const auto plan=plan_auto_span(patches,universe_offset,routing,fixture_type_cache,eligible);
     out.diagnostics=plan.diagnostics;
     out.routing_replay_sources=plan.replay_sources;
+    for (const auto &uuid:plan.replay_fixture_uuids)
+        out.routing_replay_owners.push_back(stable_id(uuid,"fixture"));
     std::unordered_set<int32_t> unavailable;
     std::unordered_set<std::string> counted_types;
     using PhysicalResources = PhysicalResourceTemplates;
