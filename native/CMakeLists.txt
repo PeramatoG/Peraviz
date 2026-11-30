@@ -445,6 +445,7 @@ if(BUILD_TESTING)
         tests/gobo_selection_runtime_test.cpp
         tests/gobo_motion_contract_integration_test.cpp
         tests/realtime_dmx_coordinator_test.cpp
+        tests/realtime_fixture_activation_benchmark.cpp
         tests/realtime_stability_test.cpp
         tests/realtime_dmx_load_harness.cpp
         src/runtime/runtime_state_sizes.cpp

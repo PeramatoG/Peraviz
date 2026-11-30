@@ -71,10 +71,13 @@ Mode or patch changes install their compiled routing through the existing
 transaction. The native runtime carries disabled fixture masks and rearms
 pending input when its routing is replaced. Regenerated geometry inherits
 hidden-state collision and visual handling from the canonical fixture UUID.
+A full runtime refresh within the same scene also rearms pending input; opening
+a different scene starts a new runtime generation with its own project state.
 
 ## Measured validation
 
-The Linux CPU probe used compiled Dimmer, Pan and Tilt sources with three
+Run `native/build/peraviz_native_visual_runtime_tests --activation-bench` to
+repeat the CPU probe. It used compiled Dimmer, Pan and Tilt sources with three
 independent bytes per fixture. For each configuration it ran 25 warm-up cycles
 and 240 measured cycles that changed every slot. Mailbox timing includes native
 publish and pump. Evaluation timing includes construction of the typed native
@@ -83,28 +86,28 @@ workload. Rendering, sockets and the UI are outside these measurements.
 
 | Fixtures | Enabled | Universes / offsets | Active consumers | Mailbox µs | Evaluate and pack µs |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 100 | 100% | 1 / 300 | 300 | 2.61 | 639.35 |
-| 100 | 75% | 1 / 225 | 225 | 1.97 | 375.09 |
-| 100 | 50% | 1 / 150 | 150 | 1.82 | 251.39 |
-| 100 | 10% | 1 / 30 | 30 | 1.49 | 49.61 |
-| 100 | 0% | 0 / 0 | 0 | 0.21 | 0.37 |
-| 500 | 100% | 3 / 1500 | 1500 | 6.42 | 2567.83 |
-| 500 | 75% | 3 / 1125 | 1125 | 13.65 | 2138.66 |
-| 500 | 50% | 2 / 750 | 750 | 12.16 | 1366.32 |
-| 500 | 10% | 1 / 150 | 150 | 2.09 | 248.51 |
-| 500 | 0% | 0 / 0 | 0 | 0.42 | 0.51 |
-| 1000 | 100% | 6 / 3000 | 3000 | 11.19 | 5124.63 |
-| 1000 | 75% | 5 / 2250 | 2250 | 14.54 | 3772.18 |
-| 1000 | 50% | 3 / 1500 | 1500 | 6.04 | 2437.13 |
-| 1000 | 10% | 1 / 300 | 300 | 2.32 | 480.31 |
-| 1000 | 0% | 0 / 0 | 0 | 0.57 | 0.45 |
+| 100 | 100% | 1 / 300 | 300 | 2.36 | 541.82 |
+| 100 | 75% | 1 / 225 | 225 | 1.72 | 359.75 |
+| 100 | 50% | 1 / 150 | 150 | 1.61 | 243.15 |
+| 100 | 10% | 1 / 30 | 30 | 1.31 | 52.41 |
+| 100 | 0% | 0 / 0 | 0 | 0.19 | 0.51 |
+| 500 | 100% | 3 / 1500 | 1500 | 7.94 | 2724.34 |
+| 500 | 75% | 3 / 1125 | 1125 | 6.55 | 1919.13 |
+| 500 | 50% | 2 / 750 | 750 | 11.73 | 1474.84 |
+| 500 | 10% | 1 / 150 | 150 | 3.29 | 316.42 |
+| 500 | 0% | 0 / 0 | 0 | 0.35 | 0.46 |
+| 1000 | 100% | 6 / 3000 | 3000 | 21.82 | 5793.67 |
+| 1000 | 75% | 5 / 2250 | 2250 | 30.75 | 4506.22 |
+| 1000 | 50% | 3 / 1500 | 1500 | 7.95 | 2626.05 |
+| 1000 | 10% | 1 / 300 | 300 | 3.02 | 553.26 |
+| 1000 | 0% | 0 / 0 | 0 | 0.60 | 0.48 |
 
 For 1,000 fixtures, the active output fell from 56,040 bytes per changing cycle
 with every fixture enabled to 5,640 bytes with 10% enabled. With all fixtures
 disabled, the probe counted zero subscribed slots, scheduled consumers and
 visual frame bytes. With static DMX, no ordinary visual frame bytes were
 published after warm-up. At 1,000 fixtures the batch mask and subscription
-update took between 2.8 and 6.2 ms for the four configurations with disablements.
+update took between 2.9 and 4.9 ms for the four configurations with disablements.
 These are native control-boundary timings and exclude the Godot presentation
 reclaim and visibility changes.
 

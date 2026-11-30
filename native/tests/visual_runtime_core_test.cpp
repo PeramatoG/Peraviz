@@ -1284,6 +1284,7 @@ bool test_physical_gobo_selection_clear_reapply_cycles();
 bool test_gobo_motion_setup_contract();
 bool test_realtime_dmx_coordinator_path();
 bool test_realtime_fixture_activation();
+bool run_fixture_activation_benchmark();
 bool test_realtime_stability();
 int run_realtime_dmx_load_harness(int argc, char **argv);
 int run_realtime_dmx_udp_load_harness(int argc, char **argv);
@@ -1306,6 +1307,7 @@ bool test_fixture_mode_preparation();
 
 // Runs native runtime regressions, with a focused Auto Span reproduction/integration entry point.
 int main(int argc, char **argv) {
+    if (argc>1 && std::string(argv[1])=="--activation-bench") return run_fixture_activation_benchmark()?0:1;
     if (argc > 1 && std::string(argv[1]) == "--fixture-mode") return test_fixture_mode_preparation() ? 0 : 1;
     if (argc>1 && std::string(argv[1])=="--automatic-auto-span") return test_automatic_auto_span()?0:1;
     if (argc>1 && std::string(argv[1])=="--auto-span") return test_auto_span()?0:1;
