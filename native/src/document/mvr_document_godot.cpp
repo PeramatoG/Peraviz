@@ -71,6 +71,7 @@ void PeravizMvrDocument::_bind_methods() {
     ClassDB::bind_method(D_METHOD("gizmo_transforms","ids","delta","axis","radians","pivot","individual"), &PeravizMvrDocument::gizmo_transforms);
     ClassDB::bind_method(D_METHOD("relative_transforms","ids","delta_metres","angles","pivot_metres"), &PeravizMvrDocument::relative_transforms);
     ClassDB::bind_method(D_METHOD("prepare_transforms","changes","revision","preview"), &PeravizMvrDocument::prepare_transforms, DEFVAL(false));
+    ClassDB::bind_method(D_METHOD("scene_objects"), &PeravizMvrDocument::scene_objects);
     ClassDB::bind_method(D_METHOD("activation_hierarchy"), &PeravizMvrDocument::activation_hierarchy);
     ClassDB::bind_method(D_METHOD("prepare_activation", "rows"), &PeravizMvrDocument::prepare_activation);
     ClassDB::bind_method(D_METHOD("pending_activation"), &PeravizMvrDocument::pending_activation);
@@ -230,6 +231,25 @@ bool PeravizMvrDocument::prepare_transforms(const Array &changes,int64_t revisio
         requests.push_back(std::move(request));
     }
     return document_.prepare_transforms(requests,uint64_t(revision),preview);
+}
+
+// Projects authored objects and diagnostic rows without exposing source ranges for editing.
+Array PeravizMvrDocument::scene_objects() const {
+    Array rows;
+    if (!document_.ready()) return rows;
+    for (const auto *object : document_.scene_objects()) {
+        Dictionary row;
+        row["source_id"]=object->element;
+        row["parent_id"]=object->parent_element;
+        row["uuid"]=String::utf8(object->uuid.c_str());
+        row["name"]=String::utf8(object->name.c_str());
+        row["type"]=String::utf8(object->type.c_str());
+        row["fixture_id"]=String::utf8(object->fixture_id.c_str());
+        row["unique_uuid"]=object->unique_uuid;
+        row["activation_reason"]=String::utf8(object->activation_reason.c_str());
+        rows.append(row);
+    }
+    return rows;
 }
 
 // Return the source-owned UUID relationships used by project-local activation.

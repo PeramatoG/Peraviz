@@ -256,39 +256,20 @@ bool MvrDocument::parse() {
     visit(root);
     if (elements.size() != spans_.size())
         return fail("XML lexical/DOM identity mismatch");
-    std::map<std::string, int> counts;
-    for (size_t i = 0; i < elements.size(); ++i) {
+    for (size_t i=0; i<elements.size(); ++i)
         if (spans_[i].name != elements[i]->Name())
             return fail("XML lexical/DOM order mismatch");
-        if (auto id = elements[i]->Attribute("uuid"))
-            ++counts[key(id)];
-    }
-    index_objects(elements, layers, counts);
-    for (size_t i = 0; i < elements.size(); ++i) {
-        auto node = elements[i];
-        if (std::string(node->Name()) != "Fixture")
-            continue;
+    index_objects(elements, layers);
+    for (const SceneObject *object : scene_objects()) {
+        if (object->type != "Fixture") continue;
+        const size_t i=object->element;
+        auto node=elements[i];
         Fixture f;
-        f.element = i;
-        f.uuid = node->Attribute("uuid") ? node->Attribute("uuid") : "";
-        bool canonical_scene = false, canonical_layers = false;
-        bool foreign_namespace = node->Attribute("xmlns") && std::string(node->Attribute("xmlns")) != "";
-        for (int parent = spans_[i].parent; parent >= 0; parent = spans_[parent].parent) {
-            canonical_scene |= elements[parent] == scene;
-            canonical_layers |= elements[parent] == layers;
-            if (auto ns = elements[parent]->Attribute("xmlns"))
-                foreign_namespace |= std::string(ns) != "";
-        }
-        if (!canonical_scene || !canonical_layers)
-            continue; // Definitions/extension objects are not canonical scene fixtures.
-        if (foreign_namespace)
-            f.reason = "Fixture inherits a foreign default namespace; canonical mutation is unsafe";
-        else if (!canonical(f.uuid))
-            f.reason = "Fixture has missing, synthetic or invalid canonical UUID";
-        else if (counts[key(f.uuid)] != 1)
-            f.reason = "Fixture UUID is duplicated or ambiguous in the source document";
-        else if (spans_[i].empty)
-            f.reason = "Self-closing Fixture nodes are not editable in this phase";
+        f.element=i;
+        f.uuid=object->uuid;
+        f.reason=object->activation_reason;
+        if (f.reason.empty() && spans_[i].empty)
+            f.reason="Self-closing Fixture nodes are not editable in this phase";
         for (int axis = 0; axis < 2; ++axis) {
             const char *name = axis ? "DMXInvertTilt" : "DMXInvertPan";
             f.original[axis] = f.current[axis] = f.saved[axis] = read_inversion(node, name);
@@ -313,42 +294,71 @@ bool MvrDocument::parse() {
 }
 // Indexes published MVR object types and the layer frames folded into their runtime roots.
 void MvrDocument::index_objects(const std::vector<const tinyxml2::XMLElement *> &elements,
-                                const tinyxml2::XMLElement *layers, const std::map<std::string, int> &counts) {
+                                const tinyxml2::XMLElement *layers) {
     std::map<int, std::string> hierarchy;
-    // Layer frames belong to the canonical hierarchy. Vendor appearance records may reference their UUIDs.
-    std::map<std::string, int> layer_counts;
-    for (auto *node=layers->FirstChildElement("Layer"); node; node=node->NextSiblingElement("Layer"))
-        if (const auto *uuid=node->Attribute("uuid")) ++layer_counts[key(uuid)];
-    for (size_t i=0; i<elements.size(); ++i) {
-        const auto *node=elements[i];
-        const std::string type=node->Name();
+    const std::map<std::string, std::string> types={
+        {"layer","Layer"},{"fixture","Fixture"},{"truss","Truss"},{"support","Support"},
+        {"sceneobject","SceneObject"},{"groupobject","GroupObject"}
+    };
+    std::map<std::string, int> counts, layer_counts;
+    std::vector<int> declarations;
+    std::vector<bool> admitted(elements.size(),false), legacy(elements.size(),false);
+    for (int i=0; i<int(elements.size()); ++i) {
+        const auto type=types.find(key(elements[i]->Name()));
+        if (type==types.end()) continue;
         const int container=spans_[i].parent;
-        if (container < 0) continue;
-        const bool layer=type=="Layer" && elements[container]==layers;
+        if (container<0) continue;
         const int parent=spans_[container].parent;
-        const auto owner=hierarchy.find(parent);
-        if (!layer && (spans_[container].name!="ChildList" || owner==hierarchy.end())) continue;
-        if (!layer && type!="Fixture" && type!="Truss" && type!="Support" && type!="SceneObject" && type!="GroupObject")
-            continue;
+        const bool layer=type->second=="Layer" && elements[container]==layers;
+        const bool child=key(spans_[container].name)=="childlist" && parent>=0 &&
+            (admitted[parent] || elements[parent]==layers);
+        if (!layer && (!child || type->second=="Layer")) continue;
+        admitted[i]=true;
+        legacy[i]=type->second!=elements[i]->Name() ||
+            (!layer && (spans_[container].name!="ChildList" || legacy[parent]));
+        declarations.push_back(i);
+        if (const char *uuid=elements[i]->Attribute("uuid")) {
+            ++counts[key(uuid)];
+            if (layer) ++layer_counts[key(uuid)];
+        }
+    }
+    for (int i : declarations) {
+        const auto *node=elements[i];
+        const int container=spans_[i].parent;
+        const int parent=spans_[container].parent;
         SceneObject object;
-        object.type=type;
-        object.element=int(i);
-        object.layer=layer;
-        object.uuid=node->Attribute("uuid") ? node->Attribute("uuid") : "";
-        if (!layer) object.parent=owner->second;
+        object.type=types.at(key(node->Name()));
+        object.element=i;
+        object.layer=object.type=="Layer";
+        if (!object.layer && hierarchy.count(parent)) {
+            object.parent=hierarchy.at(parent);
+            object.parent_element=parent;
+        }
+        if (const char *uuid=node->Attribute("uuid")) object.uuid=uuid;
+        if (const char *name=node->Attribute("name")) object.name=name;
+        else if (const char *legacy_name=node->Attribute("Name")) object.name=legacy_name;
+        if (object.type=="Fixture") {
+            for (const auto *id=node->FirstChildElement(); id; id=id->NextSiblingElement())
+                if (key(id->Name())=="fixtureid" && id->GetText()) { object.fixture_id=id->GetText(); break; }
+            if (object.fixture_id.empty())
+                for (const auto *attribute=node->FirstAttribute(); attribute; attribute=attribute->Next())
+                    if (key(attribute->Name())=="fixtureid") { object.fixture_id=attribute->Value(); break; }
+        }
         const auto id=key(object.uuid);
-        const auto &identities=layer?layer_counts:counts;
-        const bool unique=canonical(object.uuid) && identities.at(id)==1;
-        object.activation_identity=unique;
-        if (!unique)
-            object.reason=layer?"Layer UUID is missing, invalid or duplicated among scene layers.":
-                "Missing, invalid or ambiguous canonical object UUID.";
-        for (int ancestor=int(i); ancestor>=0; ancestor=spans_[ancestor].parent)
-            if (const auto *ns=elements[ancestor]->Attribute("xmlns"); ns && *ns) {
-                object.reason="Foreign XML namespace in the object hierarchy.";
-                object.activation_identity=false;
-            }
-        if (spans_[i].empty && !layer) object.reason="Self-closing objects cannot be edited safely.";
+        object.unique_uuid=canonical(object.uuid) && counts.at(id)==1;
+        if (!canonical(object.uuid)) object.activation_reason="Missing or invalid canonical UUID.";
+        else if (!object.unique_uuid)
+            object.activation_reason=object.layer && layer_counts.at(id)>1 ? "UUID is duplicated among scene layers." :
+                "UUID is duplicated among authored scene objects or layers.";
+        else if (legacy[i]) object.activation_reason="Noncanonical element spelling in the object hierarchy.";
+        for (int ancestor=i; ancestor>=0; ancestor=spans_[ancestor].parent)
+            if (const auto *ns=elements[ancestor]->Attribute("xmlns"); ns && *ns)
+                object.activation_reason="Foreign XML namespace in the object hierarchy.";
+        object.activation_identity=object.activation_reason.empty();
+        object.reason=object.activation_reason;
+        if (!object.layer && object.parent.empty())
+            object.reason="Canonical placement requires a containing MVR Layer.";
+        if (spans_[i].empty && !object.layer) object.reason="Self-closing objects cannot be edited safely.";
         if (node->Attribute("Matrix") || node->Attribute("matrix"))
             object.reason="Legacy Matrix attributes cannot be edited as canonical Matrix children.";
         for (size_t j=i+1; j<spans_.size() && spans_[j].start < spans_[i].end; ++j) {
@@ -367,14 +377,14 @@ void MvrDocument::index_objects(const std::vector<const tinyxml2::XMLElement *> 
             }
             object.original={*matrix,true};
         }
-        if (layer) {
+        if (object.layer) {
             Placement elevation;
             elevation.columns[3][2]=object.original.matrix.columns[3][2];
             if (!(object.original.matrix==elevation)) object.reason="MVR Layer matrices support vertical elevation only.";
         }
         object.current=object.saved=object.original;
         // Layer frames and invalid ancestors use lexical keys distinct from editable object UUIDs.
-        const std::string storage_key=unique && !layer?id:"#"+std::to_string(i);
+        const std::string storage_key=object.unique_uuid && !object.layer?id:"#"+std::to_string(i);
         hierarchy[int(i)]=storage_key;
         objects_.emplace(storage_key,std::move(object));
     }
@@ -797,17 +807,24 @@ bool MvrDocument::validate_pending() {
     pending_kind_ = 1;
     return true;
 }
+// Returns lightweight views of admitted definitions in authored preorder.
+std::vector<const SceneObject *> MvrDocument::scene_objects() const {
+    std::vector<const SceneObject *> rows;
+    rows.reserve(objects_.size());
+    for (const auto &[key,object] : objects_) rows.push_back(&object);
+    std::sort(rows.begin(),rows.end(),[](const auto *a,const auto *b) { return a->element<b->element; });
+    return rows;
+}
+
 // Projects UUID-only activation ancestry without exposing XML or placement state.
 std::vector<std::pair<std::string,std::string>> MvrDocument::activation_hierarchy() const {
     std::vector<std::pair<std::string,std::string>> hierarchy;
-    std::map<std::string,size_t> counts;
-    for (const auto &[id,node]:objects_) if (canonical(node.uuid)) ++counts[key(node.uuid)];
     for (const auto &[id,node]:objects_) {
-        if (!node.activation_identity || counts.at(key(node.uuid))!=1) continue;
+        if (!node.activation_identity) continue;
         std::string parent;
-        for (auto ancestor=node.parent; !ancestor.empty();) {
+        for (std::string ancestor=node.parent; !ancestor.empty();) {
             const auto &owner=objects_.at(ancestor);
-            if (owner.activation_identity && counts.at(key(owner.uuid))==1) {
+            if (owner.activation_identity) {
                 parent=key(owner.uuid);
                 break;
             }
