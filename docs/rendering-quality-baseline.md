@@ -571,3 +571,10 @@ smokes completed headlessly; architecture/file-size/diff checks passed, with exi
 soft warnings. Shader rendering, projection brightness and GPU time remain unverified.
 The failed exploratory native-sky shader introspection was discarded; it supplies no
 visual evidence. No native C++ changes were made.
+
+## Appearance profiles
+
+Peraviz Standard reads this baseline through the existing day/night controller.
+Appearance profiles use the existing tonemapper, exposure, shadows and
+graphics quality. Studio and Technical Neutral can use the separate opaque
+satin fallback ground. See [Visual Appearance Profiles](visual-appearance-profiles.md).

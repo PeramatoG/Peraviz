@@ -20,3 +20,11 @@ These values are renderer presentation settings, not GDTF photometric semantics.
 Visual Settings can enable the controller, select Dawn, Day, Dusk, Night, or BlackoutNight, or use the normalized continuous cycle. Automatic cycle advancement is opt-in. It also exposes directional-light strengths, day/night ambient energy, horizon controls, and blackout permission.
 
 For technical comparisons, keep the same preset, tonemapper, framing, fog, and visual multipliers. Record any deviations with the comparison. Use artistic presets only after validating fixture behavior against a fixed environment.
+
+## Appearance profiles
+
+The lightbulb in the viewer toolbar opens Visual appearance. Factory profiles
+select an environment and fallback ground for the same renderer. Reset
+adjustments clears the current ambient and haze edits. Choosing another
+profile clears those edits. Choosing the current profile retains them.
+See [Visual Appearance Profiles](visual-appearance-profiles.md).

@@ -57,6 +57,14 @@ Canonical placement edits are included as Matrix children in scene.mvr. See [Sce
 
 Peraviz visual settings captured from the current runtime settings where available. The file is a JSON object and is ready for future expansion as additional visual-only project state becomes stable.
 
+An optional `appearance` object records `version: 1`, a stable profile ID in
+`profile`, and optional finite `ambient` and `haze` values between 0 and 1.
+An absent value derives from the selected profile and the underlying project
+configuration. Explicit zero persists. Older files and unsupported profile
+IDs use Standard. The project saves the underlying beam and fog density
+settings independently of the appearance object.
+[Visual Appearance Profiles](visual-appearance-profiles.md)
+
 ### `fixture_overrides.json`
 
 Reserved for future visual-only per-fixture overrides. Intended use cases include pan visual invert, tilt visual invert, dimmer visual multiplier, beam correction, and temporary visualization compensation. Version 1 readers and writers should not rely on this file for DMX output, MVR data, or GDTF data.
