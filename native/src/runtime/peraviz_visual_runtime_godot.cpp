@@ -22,6 +22,8 @@ void PeravizVisualRuntime::_bind_methods() {
 // Clears all native fixture bindings, render parameters, pending frames, and stats.
 void PeravizVisualRuntime::clear() {
     retire_async();
+    if (activation_receiver_.is_valid()) activation_receiver_->activation_mailbox().watch_fresh({});
+    activation_receiver_.unref(); watching_fresh_=false;
     shutter_metadata_.clear(); core_->clear(); schema_cache_=core_->schema(); stats_cache_=core_->stats(); sizes_cache_=core_->state_sizes(); interests_cache_.clear();
 }
 
@@ -45,8 +47,11 @@ void PeravizVisualRuntime::install_compiled_scene(const Dictionary &packed_scene
     }
     decoded.scene.strict_overflow_retained=packed_scene.get("strict_overflow_retained",false);
     const PackedInt32Array replay=packed_scene.get("dmx_replay_interests",PackedInt32Array());
-    for (int64_t i=0;i+1<replay.size();i+=2) if (replay[i]>=0 && replay[i]<=32767 && replay[i+1]>=0 && replay[i+1]<512)
+    const PackedInt32Array owners=packed_scene.get("dmx_replay_owners",PackedInt32Array());
+    for (int64_t i=0;i+1<replay.size();i+=2) if (replay[i]>=0 && replay[i]<=32767 && replay[i+1]>=0 && replay[i+1]<512) {
         decoded.scene.routing_replay_sources.push_back({replay[i],replay[i+1],0});
+        decoded.scene.routing_replay_owners.push_back(i/2<owners.size()?owners[i/2]:0);
+    }
     core_->install_compiled_scene(decoded.scene);
     schema_cache_=core_->schema(); interests_cache_=core_->realtime_interest_offsets(); stats_cache_=core_->stats(); sizes_cache_=core_->state_sizes();
 }
@@ -141,6 +146,9 @@ Dictionary PeravizVisualRuntime::stats_to_dictionary(const peraviz::runtime::Vis
     out["source_cache_hits"]=int64_t(stats.source_cache_hits);
     out["activation_programs_evaluated"]=int64_t(stats.activation_programs_evaluated);
     out["activation_cache_hits"]=int64_t(stats.activation_cache_hits);
+    out["disabled_fixtures"]=int64_t(stats.disabled_fixtures);
+    out["awaiting_fixtures"]=int64_t(stats.awaiting_fixtures);
+    out["active_consumers"]=int64_t(stats.active_consumers);
     out["evaluation_consumers_scheduled"]=int64_t(stats.evaluation_consumers_scheduled);
     out["evaluation_consumers_avoided"]=int64_t(stats.evaluation_consumers_avoided);
     out["packets_submitted"] = static_cast<int64_t>(stats.packets_submitted);

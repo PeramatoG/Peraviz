@@ -160,6 +160,7 @@ if(PERAVIZ_ENABLE_DMX)
     src/runtime/visual_runtime_inversion.cpp
     src/runtime/visual_runtime_repatch.cpp
         src/runtime/visual_runtime_plan.cpp
+        src/runtime/visual_runtime_activation.cpp
         src/runtime/realtime_interest_descriptor.cpp
         src/runtime/realtime_dmx_coordinator.cpp
         src/runtime/compiled_runtime_scene_codec.cpp
@@ -457,6 +458,7 @@ if(BUILD_TESTING)
     src/runtime/visual_runtime_inversion.cpp
     src/runtime/visual_runtime_repatch.cpp
         src/runtime/visual_runtime_plan.cpp
+        src/runtime/visual_runtime_activation.cpp
         src/runtime/realtime_interest_descriptor.cpp
         src/runtime/realtime_dmx_coordinator.cpp
         src/runtime/compiled_runtime_scene_codec.cpp

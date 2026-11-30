@@ -3,6 +3,7 @@
 #include "runtime/ordered_dirty_indices.h"
 #include <array>
 #include <memory>
+#include <functional>
 #include <unordered_map>
 
 namespace peraviz::runtime {
@@ -24,6 +25,7 @@ struct EvaluationConsumer {
     EvaluationDomain domain;
     uint32_t index;
     int64_t target;
+    int32_t fixture;
 };
 // Uses a bounded physical Port-Address/slot key; the owning universe keeps local slot keys.
 inline int evaluation_byte_key(int universe, int address, int owner) {
@@ -58,8 +60,13 @@ public:
             std::vector<CompiledRuntimeDiagnostic> &diagnostics, int owner_universe = -1);
     uint32_t source_index(int32_t program_id) const;
     void add_consumer(EvaluationDomain domain, uint32_t index, int64_t target,
-            const std::vector<uint32_t> &sources, bool activation_dependencies);
+            const std::vector<uint32_t> &sources, bool activation_dependencies, int32_t fixture = 0);
     void finish_install();
+    void configure_active(const std::function<bool(int32_t)> &enabled);
+    void for_each_dependency(const std::function<void(const CompiledDmxSourceProgram &,int32_t)> &visit) const;
+    bool active_offset(int offset) const;
+    bool filtered() const { return filtered_; }
+    size_t active_consumers() const { return active_count_; }
     void begin_update(const std::vector<int> &offsets);
     // Borrows the deduplicated source invalidation prefix for pure native worker preparation.
     const std::vector<uint32_t> &changed_sources() const { return workspace_.changed_sources; }
@@ -91,6 +98,11 @@ private:
     std::vector<EvaluationOffsetEntry> offsets_;
     std::vector<uint32_t> offset_sources_, source_consumers_;
     std::vector<std::vector<uint32_t>> building_consumers_; // Released after compaction.
+    std::vector<EvaluationOffsetEntry> active_offsets_;
+    std::vector<uint32_t> active_offset_sources_, active_source_consumers_;
+    std::vector<EvaluationSpan> active_edges_;
+    size_t active_count_ = 0;
+    bool filtered_ = false;
     EvaluationWorkspace workspace_;
 };
 } // namespace peraviz::runtime

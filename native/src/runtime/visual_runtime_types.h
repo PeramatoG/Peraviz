@@ -357,6 +357,7 @@ struct CompiledRuntimeDiagnostic {
 struct CompiledRuntimeScene {
     std::set<std::string> clipped_fixtures; // Setup-only identities for live routing edits.
     bool strict_overflow_retained=false; // Intentional omission can leave a geometry-only fixture without a setup error.
+    std::vector<int32_t> routing_replay_owners;
     std::vector<CompiledDmxByteSource> routing_replay_sources; // Setup-derived transport interests, never evaluation or patch authority.
     int32_t contract_version = kCompiledRuntimeSceneContractVersion;
     int32_t mvr_fixture_patches = 0;
@@ -418,6 +419,7 @@ struct CookedEmitterColorValue {
 struct VisualFrameStats {
     uint64_t source_programs_evaluated = 0, source_cache_hits = 0;
     uint64_t activation_programs_evaluated = 0, activation_cache_hits = 0;
+    size_t disabled_fixtures = 0, awaiting_fixtures = 0, active_consumers = 0;
     uint64_t evaluation_consumers_scheduled = 0, evaluation_consumers_avoided = 0;
     uint64_t packets_submitted = 0;
     uint64_t packets_coalesced = 0;

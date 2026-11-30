@@ -539,6 +539,11 @@ Dictionary PeravizLoader::serialize_compiled_scene(const peraviz::runtime::Compi
         PackedInt32Array replay;
         for (const auto &byte:scene.routing_replay_sources) { replay.push_back(byte.universe_id); replay.push_back(byte.address); }
         out["dmx_replay_interests"]=replay;
+        PackedInt32Array owners;
+        owners.resize(int64_t(scene.routing_replay_owners.size()));
+        if (!scene.routing_replay_owners.empty())
+            std::copy(scene.routing_replay_owners.begin(),scene.routing_replay_owners.end(),owners.ptrw());
+        out["dmx_replay_owners"]=owners;
         out["strict_overflow_retained"]=scene.strict_overflow_retained;
         const peraviz::runtime::PackedCompiledRuntimeScene packed = peraviz::runtime::encode_compiled_runtime_scene(scene);
         integers.resize(static_cast<int64_t>(packed.integers.size()));

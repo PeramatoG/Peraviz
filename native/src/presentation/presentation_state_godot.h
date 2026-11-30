@@ -1,4 +1,5 @@
 #pragma once
+#include "runtime/native_worker_pool.h"
 #include "presentation/direct_presentation_pipeline.h"
 #include "runtime/peraviz_visual_runtime_godot.h"
 #include "presentation/presentation_material_bindings.h"
@@ -13,6 +14,7 @@
 #include <godot_cpp/variant/packed_int32_array.hpp>
 
 namespace godot {
+class PeravizDmxReceiver;
 class PeravizLoader;
 class PeravizMvrDocument;
 class PeravizPresentationState : public RefCounted {
@@ -25,7 +27,7 @@ public:
     void restore_mode_physical(const PackedInt32Array &excluded);
     void resume_mode_layout(const Ref<PeravizVisualRuntime> &runtime);
     bool apply_document_mode(const Ref<PeravizVisualRuntime> &runtime, int64_t generation,
-                             PeravizLoader *loader, const Ref<PeravizMvrDocument> &document, uint64_t command_token);
+                             PeravizLoader *loader, const Ref<PeravizMvrDocument> &document, uint64_t command_token,bool suspended);
     int64_t install(const PackedInt32Array &ids, const PackedFloat32Array &scales, const PackedInt32Array &routes);
     bool install_groups(const PackedInt32Array &representatives);
     bool install_render_rows(const PackedInt32Array &membership, const PackedInt32Array &classes);
@@ -59,6 +61,7 @@ public:
     void clear();
     void invalidate_renderer();
     bool apply_document_patch(const Ref<PeravizVisualRuntime> &runtime, int64_t generation, PeravizLoader *loader);
+    Dictionary apply_fixture_activation(const Ref<PeravizVisualRuntime> &runtime, const Ref<PeravizDmxReceiver> &receiver, int64_t generation, const PackedInt32Array &changes, const PackedInt32Array &outputs);
     bool set_fixture_inversions(const Ref<PeravizVisualRuntime> &runtime,int64_t generation,const PackedInt32Array &triples);
     Dictionary compose(int64_t generation, const PackedInt32Array &descriptors, const PackedInt32Array &integers,
             const PackedFloat32Array &values, bool trace);
@@ -89,6 +92,7 @@ private:
     bool synchronous_mode_replay_ = false;
     void retire_async(bool replay_domains=true);
     Dictionary poll_async(const Ref<PeravizVisualRuntime> &runtime,int64_t generation,int32_t schema_generation,bool trace);
+    std::unique_ptr<peraviz::runtime::NativeWorkerPool> reusable_workers_;
     std::shared_ptr<peraviz::presentation::AsyncPresentationPipeline> async_;
     Ref<PeravizVisualRuntime> async_runtime_;
     std::vector<peraviz::presentation::RenderValues> displayed_physical_;

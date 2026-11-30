@@ -64,3 +64,52 @@ bool test_realtime_dmx_coordinator_path() {
     if (coordinator.install_subscription(narrowed, mailbox).states_submitted != 1 || narrowed.consume_latest_visual_frame().descriptors.empty()) return false;
     return true;
 }
+
+// Exercises overlapping patch, a two-universe fixture, and a receiver restart during readiness.
+bool test_realtime_fixture_activation() {
+    using namespace peraviz::dmx;
+    using namespace peraviz::runtime;
+    RealtimeUniverseMailbox mailbox;
+    RealtimeDmxCoordinator coordinator;
+    PeravizVisualRuntimeCore runtime;
+    auto scene=make_realtime_scene(true);
+    scene.source_programs[1].sources={{11,3,0}};
+    scene.fixtures.push_back({2,"fixture-2","type","mode",10,1,10000.0,25.0,1.0,20.0});
+    scene.properties.push_back({103,2,13,23,CompiledSemantic::Dimmer,{{1,1.0}}});
+    runtime.install_compiled_scene(scene);
+    runtime.set_performance_trace_enabled(true);
+    coordinator.install_subscription(runtime,mailbox);
+    std::array<uint8_t,4> frame{150,0,0,80};
+    const auto send=[&](uint16_t universe,uint16_t length) {
+        mailbox.publish(universe,frame.data(),length,0,1);
+        coordinator.pump(runtime,mailbox);
+        return runtime.consume_latest_visual_frame();
+    };
+    send(10,4); send(11,4);
+    const auto change=[&](bool enabled) {
+        const std::vector<std::pair<int32_t,bool>> values{{1,enabled}};
+        if (!runtime.set_fixture_activation(values,mailbox.accepted_order())) return false;
+        const auto boundary=mailbox.set_activation_subscription(
+            RealtimeSubscription::build(runtime.realtime_interest_offsets()),runtime.awaiting_universes());
+        runtime.rebase_freshness(values,boundary);
+        return true;
+    };
+    if (!change(false) || runtime.stats().active_consumers!=1 || mailbox.stats().subscribed_universes!=1)
+        return false;
+    frame[0]=170;
+    const auto scheduled=runtime.stats().evaluation_consumers_scheduled;
+    if (send(10,4).descriptors.empty() || runtime.stats().evaluation_consumers_scheduled!=scheduled+1)
+        return false;
+    if (!change(true) || runtime.fixture_ready(1) || runtime.stats().awaiting_fixtures!=1) return false;
+    if (!runtime.consume_latest_visual_frame().descriptors.empty()) return false;
+    if (!send(10,4).descriptors.empty() || runtime.fixture_ready(1)) return false; // unchanged, first universe
+    if (!send(11,2).descriptors.empty() || runtime.fixture_ready(1)) return false; // missing fourth slot
+    mailbox.reset_session();
+    if (!send(11,4).descriptors.empty() || runtime.fixture_ready(1)) return false; // previous session does not qualify
+    if (send(10,4).descriptors.empty() || !runtime.fixture_ready(1) || runtime.stats().active_consumers!=3)
+        return false;
+    if (!runtime.set_fixture_activation({{1,false},{2,false}},mailbox.accepted_order()) ||
+        !runtime.realtime_interest_offsets().empty() || runtime.stats().active_consumers!=0)
+        return false;
+    return true;
+}

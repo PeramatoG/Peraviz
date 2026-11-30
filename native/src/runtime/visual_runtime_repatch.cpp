@@ -1,7 +1,7 @@
 #include "runtime/peraviz_visual_runtime.h"
 namespace peraviz::runtime {
 // Replace only routing plans at an exclusive boundary after semantic/topology validation by the loader.
-bool PeravizVisualRuntimeCore::replace_routes(const CompiledRuntimeScene &scene) {
+bool PeravizVisualRuntimeCore::replace_routes(const CompiledRuntimeScene &scene,uint64_t activation_boundary) {
     if (scene.fixtures.size() != render_params_by_fixture_.size() ||
         scene.source_programs.size() != source_programs_by_id_.size())
         return false;
@@ -12,6 +12,7 @@ bool PeravizVisualRuntimeCore::replace_routes(const CompiledRuntimeScene &scene)
         if (!source_programs_by_id_.count(program.program_id))
             return false;
     auto held = held_universes();
+    const auto activation=activation_overrides();
     const auto schema = schema_;
     const auto epoch = runtime_epoch_;
     const auto clock = test_runtime_now_seconds_;
@@ -40,6 +41,7 @@ bool PeravizVisualRuntimeCore::replace_routes(const CompiledRuntimeScene &scene)
     gobo_rotation_state_by_layer_ = std::move(rotations);
     shutter_states_ = std::move(shutters);
     shutter_authorities_ = std::move(authorities);
+    if (!activation.empty()) set_fixture_activation(activation,activation_boundary);
     // New plans evaluate retained full frames once; unsupported/unreceived universes stay held visually.
     for (const auto &frame : held)
         submit_universe_frame(frame.id, frame.values.data(), int(frame.values.size()));

@@ -301,7 +301,7 @@ void PeravizLoader::cancel_document_mode() {
 
 // Publish the validated runtime, document and loader projection under exclusive presentation ownership.
 bool PeravizLoader::commit_document_mode(const Ref<PeravizMvrDocument> &document,
-                                         const Ref<PeravizVisualRuntime> &runtime, uint64_t command_token) {
+                                         const Ref<PeravizVisualRuntime> &runtime, uint64_t command_token,bool suspended) {
     if (!staged_mode_ || staged_mode_->document != document || runtime.is_null() ||
         !runtime->async_available() || staged_mode_->policy != auto_span_policy_ || document.is_null() || (!document->pending_mode() && !document->pending_patch()))
         return false;
@@ -313,7 +313,7 @@ bool PeravizLoader::commit_document_mode(const Ref<PeravizMvrDocument> &document
         command_token != stage.command_token || document->document_.command_token() != stage.command_token ||
         command.uuid != id || (document->pending_mode() && command.mode_after.name != candidate.patch.dmx_mode)) return false;
     if (!runtime->replace_mode_plan(stage.runtime_plan, candidate.compiled, stage.fixture_id,
-                                    candidate.reuse_geometry, stage.payload, [&] { return document->document_.commit(); }))
+                                    candidate.reuse_geometry, suspended, stage.payload, [&] { return document->document_.commit(); }))
         return false;
     for (auto &patch : last_scene_model_.fixture_patches)
         if (patch.fixture_uuid == id) patch = candidate.patch;

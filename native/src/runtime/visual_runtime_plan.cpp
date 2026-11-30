@@ -131,16 +131,16 @@ void PeravizVisualRuntimeCore::compile_evaluation_plans() {
             }
             const bool mechanical=property.parameter==SemanticParameter::Pan || property.parameter==SemanticParameter::Tilt;
             const int32_t target=mechanical?property.property.component_id:property.property.render_target_id;
-            universe.plan.add_consumer(EvaluationDomain::Property,i,target,property.sources,mechanical);
+            universe.plan.add_consumer(EvaluationDomain::Property,i,target,property.sources,mechanical,property.property.fixture_id);
         }
         for (uint32_t i=0;i<universe.color_targets.size();++i) {
             auto &target=universe.color_targets[i]; std::vector<uint32_t> inputs;
             for (auto &input:target.inputs) { input.source=universe.plan.source_index(input.binding.source_program_id); inputs.push_back(input.source); }
-            universe.plan.add_consumer(EvaluationDomain::Color,i,target.target.beam_render_target_id,inputs,false);
+            universe.plan.add_consumer(EvaluationDomain::Color,i,target.target.beam_render_target_id,inputs,false,target.target.fixture_id);
         }
         for (uint32_t i=0;i<universe.wheel_bindings.size();++i) {
             auto &wheel=universe.wheel_bindings[i]; wheel.source=universe.plan.source_index(wheel.binding.source_program_id);
-            universe.plan.add_consumer(EvaluationDomain::Wheel,i,wheel.binding.beam_render_target_id,{wheel.source},false);
+            universe.plan.add_consumer(EvaluationDomain::Wheel,i,wheel.binding.beam_render_target_id,{wheel.source},false,wheel.binding.fixture_id);
         }
         std::map<std::vector<int32_t>,std::shared_ptr<const GoboSourceDefinitions>> contexts;
         const auto prepare_context=[&](GoboEvaluationContext &context) {
@@ -166,7 +166,7 @@ void PeravizVisualRuntimeCore::compile_evaluation_plans() {
                     if (domain==EvaluationDomain::Shutter) inputs.insert(inputs.end(),bindings[binding].sources.begin(),bindings[binding].sources.end());
                     else inputs.push_back(bindings[binding].sources.front());
                 }
-                universe.plan.add_consumer(domain,0,key,inputs,true);
+                universe.plan.add_consumer(domain,0,key,inputs,true,bindings[layers.at(key).front()].binding.fixture_id);
             }
         };
         add_layers(universe.gobo_binding_indices_by_layer,universe.gobo_bindings,EvaluationDomain::GoboSelection);
@@ -182,6 +182,7 @@ void PeravizVisualRuntimeCore::compile_evaluation_plans() {
         universe.wheel_dirty_targets.reserve(universe.wheel_binding_indices_by_physical_key.size());
         universe.dirty_color_targets.reserve(universe.color_targets.size()+universe.wheel_binding_indices_by_physical_key.size());
     }
+    index_fixture_dependencies();
     for (const auto &[key,state]:wheel_state_by_physical_key_) ordered_wheel_layers_[state.beam_target_id].push_back(&state);
     for (auto &[target,layers]:ordered_wheel_layers_)
         std::sort(layers.begin(),layers.end(),[](const auto *a,const auto *b) { return a->wheel_renderer_id<b->wheel_renderer_id; });
@@ -224,11 +225,16 @@ void PeravizVisualRuntimeCore::bind_physical_inputs() {
 // Nominates changed physical byte keys once per evaluation owner from immutable held input snapshots.
 void PeravizVisualRuntimeCore::prepare_changed_inputs(UniverseState &universe) {
     universe.changed_offsets.clear();
-    for (auto &input:universe.input_interests) {
+    const auto nominate=[&](InputInterest &input) {
         const int value = input.frame->empty() ? -1 :
             (input.address >= 0 && size_t(input.address) < input.frame->size() ? (*input.frame)[input.address] : 0);
         if (!universe.has_last_relevant_values || value!=input.previous) universe.changed_offsets.push_back(input.key);
         input.previous=value;
+    };
+    if (universe.plan.filtered()) {
+        for (uint32_t i:universe.active_inputs) nominate(universe.input_interests[i]);
+    } else {
+        for (auto &input:universe.input_interests) nominate(input);
     }
     universe.has_last_relevant_values=true;
 }

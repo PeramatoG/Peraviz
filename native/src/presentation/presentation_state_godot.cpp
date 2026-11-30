@@ -1,3 +1,4 @@
+#include "peraviz_dmx_receiver.h"
 #include "presentation/presentation_state_godot.h"
 #include "peraviz_loader.h"
 #include "document/mvr_document_godot.h"
@@ -19,9 +20,10 @@ void PeravizPresentationState::_bind_methods() {
     ClassDB::bind_method(D_METHOD("resume_mode_layout", "runtime"), &PeravizPresentationState::resume_mode_layout);
     ClassDB::bind_method(D_METHOD("restore_mode_physical", "excluded"), &PeravizPresentationState::restore_mode_physical);
     ClassDB::bind_method(D_METHOD("pause_for_mode_edit"), &PeravizPresentationState::pause_for_mode_edit);
-    ClassDB::bind_method(D_METHOD("apply_document_mode", "runtime", "generation", "loader", "document", "command_token"),
-                         &PeravizPresentationState::apply_document_mode);
+    ClassDB::bind_method(D_METHOD("apply_document_mode", "runtime", "generation", "loader", "document", "command_token", "suspended"),
+                         &PeravizPresentationState::apply_document_mode,DEFVAL(false));
     ClassDB::bind_method(D_METHOD("apply_document_patch", "runtime", "generation", "loader"), &PeravizPresentationState::apply_document_patch);
+    ClassDB::bind_method(D_METHOD("apply_fixture_activation","runtime","receiver","generation","changes","outputs"),&PeravizPresentationState::apply_fixture_activation);
     ClassDB::bind_method(D_METHOD("set_fixture_inversions","runtime","generation","triples"),&PeravizPresentationState::set_fixture_inversions);
     ClassDB::bind_method(D_METHOD("install", "ids", "scales", "routes"), &PeravizPresentationState::install);
     ClassDB::bind_method(D_METHOD("replay_presentation_gains", "shafts", "surfaces", "surface_gain", "trace"), &PeravizPresentationState::replay_presentation_gains);
@@ -223,7 +225,8 @@ Dictionary PeravizPresentationState::consume_runtime(const Ref<PeravizVisualRunt
         displayed_physical_.resize(state_.bindings().size());
         for (size_t i=0;i<displayed_physical_.size();++i) displayed_physical_[i]=state_.render_values(uint32_t(i));
         try {
-            async_=std::make_shared<AsyncPresentationPipeline>(runtime->native_core_handle(),std::move(state_),std::move(projection_),options);
+            if (!reusable_workers_) reusable_workers_=std::make_unique<peraviz::runtime::NativeWorkerPool>(options.workers,options.force);
+            async_=std::make_shared<AsyncPresentationPipeline>(runtime->native_core_handle(),std::move(state_),std::move(projection_),options,reusable_workers_.get());
         } catch (...) {
             // Construction restores moved physical ownership; resource-starved environments remain serial.
             async_disabled_=true;
