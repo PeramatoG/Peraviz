@@ -16,8 +16,9 @@ MVR owns scene-level fixture data:
 - References to GDTF files.
 
 The scene-owned native MVR document is authoritative for standard MVR properties.
-Phase 1 supports source-preserving `DMXInvertPan` and `DMXInvertTilt` commands,
-Undo/Redo and export. It never regenerates an MVR from the partial runtime
+Current supported commands include source-preserving `DMXInvertPan`,
+`DMXInvertTilt`, authored Address entries, selected `GDTFMode` and supported
+object Matrix edits, with Undo/Redo and export. It never regenerates an MVR from the partial runtime
 SceneModel. The importer reads the same immutable document snapshot used by the
 editor. See [MVR editing foundation](mvr-document-editing.md).
 
@@ -41,7 +42,8 @@ Format details are documented in `docs/pvz-project-format.md`. Project archives 
 - Camera state.
 - Art-Net / DMX settings.
 - UI and application state.
-- Visual-only fixture overrides.
+- Reserved visual-only fixture override data (not an implemented editing workflow).
+- Explicit scene activation by canonical UUID, including eligible Layers and groups.
 - Explicitly distinguished visual-only corrections; standard MVR DMX inversion
   is stored exclusively in the embedded canonical MVR.
 - Debug or advanced visualizer options.
@@ -109,9 +111,19 @@ previous target bindings and held presentation values. Publication commits
 the MVR command and updates the SceneModel projection through the native loader.
 The patch-only transaction still handles address changes.
 
-A future Transform editor can use the canonical UUID and document history to
-stage its Matrix command. Its presentation transaction should resolve the
-existing fixture root by UUID and apply the transform there.
+The Transform editor uses canonical UUIDs and the shared document history to
+stage supported Matrix edits. Numerical editing and interactive Move/Rotate
+publish placement changes through the existing presentation owners. See
+[Scene editing architecture](scene-editing-architecture.md) and
+[Interactive transform gizmos](interactive-transform-gizmos.md).
+
+## Project-local activation
+
+Explicit object disablements are project-owned state stored in PVZ, not in MVR
+or GDTF. Activation commands share the native chronological Undo/Redo cursor
+without advancing the MVR revision. Effective activation follows authored
+ancestors and excludes disabled fixture consumers from runtime evaluation.
+See [Scene object activation](scene-activation-and-runtime-suspension.md).
 
 
 ### Configuration ownership and combined commands

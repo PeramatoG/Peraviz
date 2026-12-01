@@ -1,7 +1,6 @@
 # Peraviz PVZ Project Format
 
-Peraviz `.pvz` files are zip-based project archives. The initial implementation is intentionally minimal and versioned as `format_version: 1` so future releases can extend the format without changing MVR or GDTF source files.
-
+Peraviz `.pvz` files are zip-based project archives. The archive is versioned as `format_version: 1` so future releases can extend the format without changing MVR or GDTF source files.
 
 The optional versioned `scene_activation.json` member stores explicit project-local disablements by canonical UUID. See [Scene object activation](scene-activation-and-runtime-suspension.md).
 
@@ -14,7 +13,8 @@ project.pvz
 ├── visual_settings.json
 ├── fixture_overrides.json
 ├── dmx_settings.json
-└── app_state.json
+├── app_state.json
+└── scene_activation.json (optional)
 ```
 
 ## Files
@@ -82,6 +82,14 @@ DMX and Art-Net project settings. Version 1 stores at least:
 ```
 
 `auto_start_dmx` defaults to `false`; opening a project must not unexpectedly bind Art-Net unless a future user-facing workflow explicitly enables that behavior.
+
+### `scene_activation.json` (optional)
+
+Version 1 stores explicit disablements by canonical scene UUID in a sorted
+`disabled_objects` array. The effective state also follows authored ancestors.
+Missing metadata defaults to enabled. Activation is project-local, shares the
+Undo/Redo history and is never exported into the canonical MVR. See
+[Scene object activation](scene-activation-and-runtime-suspension.md).
 
 ### `app_state.json`
 
