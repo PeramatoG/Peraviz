@@ -87,8 +87,9 @@ adjustments. The saved project base never receives the Programming overlay.
 
 Studio and Technical Neutral inherit the project haze and share the same
 Vector Prism shaft density gain and scene tone adjustments. Colored shafts
-shed part of their neutral component and blend with reduced background
-contribution. Neutral cues retain additive blending. Lens emission, gobo
+shed part of their neutral component. Forward+ and Mobile also reduce the
+background contribution within colored shafts. Compatibility uses additive
+compositing with the same color treatment. Neutral cues retain additive blending. Lens emission, gobo
 patterns and DMX intensity retain their separate controls. Technical Neutral
 compresses intense custom surface projections while retaining their color.
 Legacy and diagnostic optical paths retain their existing response.
@@ -301,3 +302,24 @@ warmup frames. Windows and GPU hardware were outside this test environment.
 All 74 GDScript tests and 18 native CTests passed. The focused appearance
 regression also passed in headless Forward+ and Compatibility. The pinned
 editor import, architecture check, size guardrails and whitespace check passed.
+
+## Chromatic shafts and faceted Technical Neutral audit
+
+The open-stage comparison uses the same camera and Art-Net cue as the
+previous audit. The Technical capture shows tinted projections over the gray
+finish. Add `--facet-sample --dmx=0` to inspect a sphere with smooth imported
+normals and verify that the clay shader uses the actual triangle faces.
+For the Studio horizon, use the roofed stage with `--view=flat --heading=140`.
+
+| Capture | View |
+| --- | --- |
+| Studio | [Open stage](images/application-ui/appearance-studio-chromatic.png) · [Shallow view across the horizon](images/application-ui/appearance-studio-horizon.png) |
+| Technical Neutral | [Colored shafts and surface projections](images/application-ui/appearance-technical-chromatic.png) · [Faceted sphere in blackout](images/application-ui/appearance-technical-facets.png) |
+
+Standard and Programming each matched their previous roofed overview in all
+360,000 RGB pixels. Graphical validation used Godot 4.7.1 on Linux and a
+software renderer. Hardware GPU and Windows performance remain unmeasured.
+
+The 74 GDScript regressions, 18 native CTests and the pinned editor import
+passed. The Compatibility render used its additive fallback. Its two texture
+reports at renderer shutdown also reproduced in the previous revision.

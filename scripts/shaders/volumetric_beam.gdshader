@@ -1,5 +1,9 @@
 shader_type spatial;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled;
+#else
 render_mode unshaded, blend_premul_alpha, cull_disabled, depth_draw_never, shadows_disabled;
+#endif
 
 // Shared presentation only; the uniform branch skips all smoke work when off.
 global uniform bool peraviz_fake_smoke_enabled;
@@ -163,6 +167,10 @@ void fragment() {
 	}
 	float response = sqrt(max(density, 0.0));
 	ALBEDO = beam_rgb * response;
+	#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	ALPHA = min(response, 1.0);
+	#else
 	PREMUL_ALPHA_FACTOR = min(response, 1.0);
 	ALPHA = coverage;
+	#endif
 }
