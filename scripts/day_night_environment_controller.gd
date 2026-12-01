@@ -145,8 +145,8 @@ func set_appearance(fixed: Dictionary, ambient: Variant) -> void:
 	_runtime_environment.ssr_enabled = (forward and fixed.get("reflections", false)) or _standard_surface.ssr
 	_runtime_environment.ssao_enabled = technical_ao or _standard_surface.ssao
 	_runtime_environment.ssao_radius = 0.75 if technical_ao else _standard_surface.ao_radius
-	_runtime_environment.ssao_intensity = 1.15 if technical_ao else _standard_surface.ao_intensity
-	_runtime_environment.ssao_light_affect = 0.35 if technical_ao else _standard_surface.ao_direct
+	_runtime_environment.ssao_intensity = 0.9 if technical_ao else _standard_surface.ao_intensity
+	_runtime_environment.ssao_light_affect = 0.18 if technical_ao else _standard_surface.ao_direct
 	_apply_ground()
 	_apply_sky()
 	_set_technical_edges(fixed.get("technical_edges", false))

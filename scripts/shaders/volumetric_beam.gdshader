@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled;
+render_mode unshaded, blend_premul_alpha, cull_disabled, depth_draw_never, shadows_disabled;
 
 // Shared presentation only; the uniform branch skips all smoke work when off.
 global uniform bool peraviz_fake_smoke_enabled;
@@ -144,16 +144,25 @@ void fragment() {
 		}
 	}
 	#endif // PERAVIZ_WASH_DEPTH
-	// Additive blending multiplies emission by alpha; split density equally so
-	// the displayed radial envelope retains the shared photometric anchors.
+	// The default is additive: premultiply by the original source weight and
+	// use zero coverage so the destination passes through unchanged.
 	vec3 beam_rgb = (use_control_group_state ? control_group_dynamic_state : beam_dynamic_state).rgb;
-	if (peraviz_presentation_beams.y > 1.0) {
+	float coverage = 0.0;
+	if (peraviz_presentation_beams.x > 1.0) {
+		float peak = max(max(beam_rgb.r, beam_rgb.g), beam_rgb.b);
+		float neutral = min(min(beam_rgb.r, beam_rgb.g), beam_rgb.b);
+		float chroma = smoothstep(0.025, 0.38, (peak - neutral) / max(peak, 0.0001));
 		float luma = dot(beam_rgb, vec3(0.2126, 0.7152, 0.0722));
-		beam_rgb = max(mix(vec3(luma), beam_rgb, peraviz_presentation_beams.y), vec3(0.0));
+		beam_rgb = max(mix(vec3(luma), beam_rgb, 1.0 + 0.45 * chroma), vec3(0.0));
+		float remaining_neutral = min(min(beam_rgb.r, beam_rgb.g), beam_rgb.b);
+		beam_rgb -= vec3(remaining_neutral * chroma * peraviz_presentation_beams.y);
 		density *= peraviz_presentation_beams.x;
+		// Chromatic shafts absorb some of a bright background through the haze.
+		// White and nearly neutral cues keep their additive appearance.
+		coverage = min(density * 0.60, 0.34) * chroma;
 	}
 	float response = sqrt(max(density, 0.0));
 	ALBEDO = beam_rgb * response;
-	EMISSION = ALBEDO;
-	ALPHA = clamp(response, 0.0, 1.0);
+	PREMUL_ALPHA_FACTOR = min(response, 1.0);
+	ALPHA = coverage;
 }

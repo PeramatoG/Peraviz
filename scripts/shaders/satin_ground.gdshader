@@ -4,6 +4,7 @@ render_mode specular_schlick_ggx;
 uniform float ground_roughness = 0.42;
 uniform float ground_specular = 0.45;
 
+uniform vec4 floor_horizon : source_color = vec4(0.56, 0.59, 0.63, 1.0);
 uniform vec4 ground_color : source_color = vec4(0.4, 0.4, 0.4, 1.0);
 #include "studio_environment.gdshaderinc"
 uniform bool horizon_enabled = true;
@@ -26,11 +27,11 @@ void fragment() {
 		ground_world_position.xz - stage_max), vec2(0.0));
 	// Protect the entire imported show and its margin, even when viewed from far away.
 	float blend = horizon_enabled ? smoothstep(studio_stage_clearance, studio_stage_fade, length(outside_stage)) : 0.0;
-	// Opaque lit receiver near the stage; converge to the sky's linear radiance far away.
+	// The distant floor picks up the sky tint while keeping a distinct horizon.
 	// No ALPHA, discard, vertex displacement, depth override or normal override.
 	ALBEDO = ground_color.rgb * (1.0 - blend);
 	ROUGHNESS = mix(ground_roughness, 1.0, blend);
 	METALLIC = 0.10 * (1.0 - blend);
 	SPECULAR = ground_specular * (1.0 - blend);
-	EMISSION = studio_radiance(normalize(camera_ray)) * blend;
+	EMISSION = mix(floor_horizon.rgb, studio_radiance(normalize(camera_ray)), 0.16) * blend;
 }

@@ -4,8 +4,8 @@ const VERSION := 1
 const STANDARD := "standard"
 const SHAFT_HAZE := "haze_density_multiplier"
 const SHARED_HAZE := "shared_haze_density"
-# Vector Prism density and saturation shared by the two presentation presets.
-const PRESENTATION_BEAMS := Vector2(6.0, 1.45)
+# Vector Prism density gain and neutral-component removal shared by the two presentation presets.
+const PRESENTATION_BEAMS := Vector2(6.0, 0.88)
 
 # Standard inherits the live day/night controller and the project's optical settings.
 const FACTORY := {
@@ -15,8 +15,8 @@ const FACTORY := {
 		"roughness": 0.14, "specular": 0.68, "reflected_sky": true,
 		"surface_style": "polished", "reflections": true, "presentation_beams": true,
 		"studio_gradient": {
-			"studio_cool": Color("#819DBA"), "studio_upper": Color("#91A6BD"),
-			"studio_horizon": Color("#BBC8D2"), "studio_warm": Color("#E9D1B8"),
+			"studio_cool": Color("#74A5D1"), "studio_upper": Color("#7899C3"),
+			"studio_horizon": Color("#C7D2E2"), "studio_warm": Color("#F5D6B8"),
 			"studio_warm_direction": Vector2(0.707107, -0.707107), "studio_energy": 0.65,
 		},
 		"directional_energy": 0.60, "sun_elevation_deg": 35.0, "directional_color": Color("#FFF5EA"),

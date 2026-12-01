@@ -79,6 +79,7 @@ func run() -> void:
 		audit_stage = Node3D.new()
 		app.add_child(audit_stage)
 		_add_stage(audit_stage, not options.has("open-stage"))
+		if options.has("facet-sample"): _add_facet_sample(audit_stage)
 		var heading := deg_to_rad(float(options.get("heading", "48")))
 		var distance := 32.0 if view == "distant" else 14.0
 		if view == "close": distance = 10.0
@@ -209,6 +210,7 @@ func run() -> void:
 	if options.has("orthographic"): suffix += "-ortho"
 	if options.has("heading"): suffix += "-" + str(options.heading)
 	if options.has("open-stage"): suffix += "-open-stage"
+	if options.has("facet-sample"): suffix += "-facets"
 	if str(options.get("dmx", "")) == "0": suffix += "-blackout"
 	if DisplayServer.get_name() != "headless":
 		await RenderingServer.frame_post_draw
@@ -237,6 +239,17 @@ func _add_stage(app: Node3D, roofed: bool) -> void:
 	for x in [-3.6, 3.6]:
 		_stage_box(app, Vector3(0.9, 0.55, 0.6), Vector3(x, 0.55, 1.8), Color("#181c20"))
 	_stage_box(app, Vector3(2.2, 1.8, 0.12), Vector3(-2.2, 1.18, -2.55), Color("#c1c6c6"))
+
+func _add_facet_sample(stage: Node3D) -> void:
+	var source := SphereMesh.new()
+	source.radius = 0.72
+	source.height = 1.44
+	source.radial_segments = 12
+	source.rings = 5
+	var sample := MeshInstance3D.new()
+	sample.mesh = source
+	sample.position = Vector3(0.65, 1.0, 0.95)
+	stage.add_child(sample)
 
 func _stage_box(app: Node3D, dimensions: Vector3, placement: Vector3, color: Color, metallic := 0.0) -> void:
 	var mesh := BoxMesh.new()

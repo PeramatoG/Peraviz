@@ -108,8 +108,9 @@ func run() -> void:
 		and gloss.albedo_texture == authored.albedo_texture and is_equal_approx(authored.roughness, 0.8),
 		"Studio keeps imported texture material resources intact")
 	state.select_profile("technical_neutral")
-	test.check(scenery.get_active_material(0) is ShaderMaterial and state._beam_style == Profiles.PRESENTATION_BEAMS,
-		"Technical uses a geometry-only clay finish without removing beam color")
+	test.check(scenery.get_active_material(0) is ShaderMaterial and scenery.mesh == shape
+		and state._beam_style == Profiles.PRESENTATION_BEAMS,
+		"Technical shades mesh facets without changing the source mesh or shared beam presentation")
 	state.select_profile("programming")
 	test.check(scenery.get_active_material(0) == authored and state._beam_style == Vector2.ONE,
 		"Leaving presentation modes restores the original material and optical style")

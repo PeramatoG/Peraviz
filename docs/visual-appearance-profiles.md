@@ -22,13 +22,14 @@ tab still edits the underlying Standard cycle and also exposes the effective
 ambient control. Raising ambient in BlackoutNight is an explicit inspection
 override. It leaves the directional and fixture contributions intact.
 
-Studio samples a static world-space gradient between `#819DBA` and
-`#E9D1B8`, with `#91A6BD` above and a `#BBC8D2` horizon anchor. Its energy
+Studio samples a static world-space gradient between `#74A5D1` and
+`#F5D6B8`, with `#7899C3` above and a `#C7D2E2` horizon anchor. Its energy
 is 0.65. The warm axis is the normalized world XZ direction (0.707, −0.707).
 A cached sky provides visible background and reflection radiance. Its
 direction-only shader has no camera position, clock or animated texture.
-The polished ground uses the same linear radiance function. It fades outside
-the fitted stage and safety margin over a Studio-only range of 20–150 m.
+Beyond the fitted stage and its safety margin, the polished ground fades
+over 20–150 m to a neutral slate tone with a subtle sky tint. This keeps
+the floor distinguishable at the horizon.
 The shader uses the view direction for orthographic views. In Forward+,
 screen-space reflections add on-screen opaque geometry to the sky highlights.
 They fade where the reflected geometry leaves the screen and do not capture
@@ -38,10 +39,10 @@ that retain their textures.
 
 Technical Neutral uses a neutral paper background with energy 2.4 to leave
 room for shaft highlights through ACES. Eligible opaque meshes share a matte
-gray material lit by the environment and directional light. Keeping positional
-fixture lighting off the clay gives illuminated and unilluminated areas the
-same finish. Forward+ adds contact occlusion and a subtle outline from
-adjacent depth and normal samples. Relative depth and
+gray material shaded by the rasterized mesh faces. The light response lifts
+directional shadows and compresses the brightest contribution from each
+fixture while retaining its hue. Forward+ adds restrained contact occlusion
+and a subtle outline from adjacent depth and normal samples. Relative depth and
 normal angles select structural edges and foreground silhouettes. A same-plane
 test limits false edges at grazing angles. The outline fades from 160 to 220 m
 and the matte ground fades into white over 8–65 m beyond the protected stage.
@@ -85,12 +86,12 @@ adjustments. The saved project base never receives the Programming overlay.
 [Godot volumetric fog](https://docs.godotengine.org/en/stable/tutorials/3d/volumetric_fog.html)
 
 Studio and Technical Neutral inherit the project haze and share the same
-Vector Prism shaft density gain, color saturation and scene tone adjustments.
-The environment behind a shaft affects its apparent contrast. Lens emission,
-in-air gobo patterns and the DMX intensity response retain their separate
-controls. Technical Neutral suppresses the custom surface projection pass and
-restores it when leaving the profile. Legacy and diagnostic optical paths
-retain their existing response.
+Vector Prism shaft density gain and scene tone adjustments. Colored shafts
+shed part of their neutral component and blend with reduced background
+contribution. Neutral cues retain additive blending. Lens emission, gobo
+patterns and DMX intensity retain their separate controls. Technical Neutral
+compresses intense custom surface projections while retaining their color.
+Legacy and diagnostic optical paths retain their existing response.
 
 ## Projects and extension
 
