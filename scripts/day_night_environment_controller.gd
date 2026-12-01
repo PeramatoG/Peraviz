@@ -127,7 +127,10 @@ func set_appearance(fixed: Dictionary, ambient: Variant) -> void:
 	if _fixed.is_empty():
 		_standard_surface = {"reflection": _runtime_environment.reflected_light_source,
 			"contrast": _runtime_environment.adjustment_contrast, "saturation": _runtime_environment.adjustment_saturation,
-			"adjustments": _runtime_environment.adjustment_enabled, "background_energy": _runtime_environment.background_energy_multiplier}
+			"adjustments": _runtime_environment.adjustment_enabled, "background_energy": _runtime_environment.background_energy_multiplier,
+			"ssr": _runtime_environment.ssr_enabled, "ssao": _runtime_environment.ssao_enabled,
+			"ao_radius": _runtime_environment.ssao_radius, "ao_intensity": _runtime_environment.ssao_intensity,
+			"ao_direct": _runtime_environment.ssao_light_affect}
 	_fixed = fixed
 	_ambient_override = ambient
 	_runtime_environment.reflected_light_source = (
@@ -137,6 +140,13 @@ func set_appearance(fixed: Dictionary, ambient: Variant) -> void:
 	_runtime_environment.adjustment_saturation = fixed.get("saturation", _standard_surface.saturation)
 	_runtime_environment.adjustment_enabled = fixed.get("adjustments", _standard_surface.adjustments)
 	_runtime_environment.background_energy_multiplier = fixed.get("background_energy", _standard_surface.background_energy)
+	var forward: bool = RenderingServer.get_current_rendering_method() == "forward_plus"
+	var technical_ao: bool = forward and fixed.get("ambient_occlusion", false)
+	_runtime_environment.ssr_enabled = (forward and fixed.get("reflections", false)) or _standard_surface.ssr
+	_runtime_environment.ssao_enabled = technical_ao or _standard_surface.ssao
+	_runtime_environment.ssao_radius = 0.75 if technical_ao else _standard_surface.ao_radius
+	_runtime_environment.ssao_intensity = 1.15 if technical_ao else _standard_surface.ao_intensity
+	_runtime_environment.ssao_light_affect = 0.35 if technical_ao else _standard_surface.ao_direct
 	_apply_ground()
 	_apply_sky()
 	_set_technical_edges(fixed.get("technical_edges", false))
@@ -187,7 +197,8 @@ func _set_technical_edges(active: bool) -> void:
 		quad.size = Vector2(2.0, 2.0)
 		var material := ShaderMaterial.new()
 		material.shader = TECHNICAL_EDGES
-		material.render_priority = Material.RENDER_PRIORITY_MAX
+		# Composite the graphite lines before the additive fixture passes.
+		material.render_priority = -2
 		_technical_edges = MeshInstance3D.new()
 		_technical_edges.name = "TechnicalEdges"
 		_technical_edges.mesh = quad

@@ -9,10 +9,15 @@ var ambient_override: Variant
 var haze_override: Variant
 var _viewer: Node3D
 var _published_shaft := -1.0
+var _beam_style := Vector2.ONE
+var _surfaces := preload("res://scripts/rendering/appearance_surfaces.gd").new()
+var _surface_style := ""
 
 func configure(viewer: Node3D) -> void:
 	_viewer = viewer
 	RenderingServer.global_shader_parameter_set(&"peraviz_appearance_shaft_density", -1.0)
+	RenderingServer.global_shader_parameter_set(&"peraviz_presentation_beams", Vector2.ONE)
+	RenderingServer.global_shader_parameter_set(&"peraviz_clay_surfaces", false)
 
 func select_profile(id: String) -> void:
 	id = Profiles.resolve(id)
@@ -24,9 +29,25 @@ func restore(value: Variant) -> void:
 	profile = saved.get("profile", Profiles.STANDARD)
 	ambient_override = saved.get("ambient")
 	haze_override = saved.get("haze")
-	_viewer.day_night_environment_controller.set_appearance(Profiles.FACTORY[profile] if profile != Profiles.STANDARD else {}, ambient_override)
+	var factory: Dictionary = Profiles.FACTORY[profile]
+	_viewer.day_night_environment_controller.set_appearance(factory if profile != Profiles.STANDARD else {}, ambient_override)
+	var style: Vector2 = Profiles.PRESENTATION_BEAMS if factory.get("presentation_beams", false) else Vector2.ONE
+	if style != _beam_style:
+		_beam_style = style
+		RenderingServer.global_shader_parameter_set(&"peraviz_presentation_beams", style)
+	var surface_style: String = factory.get("surface_style", "")
+	if surface_style != _surface_style:
+		_surface_style = surface_style
+		RenderingServer.global_shader_parameter_set(&"peraviz_clay_surfaces", _surface_style == "clay")
+		apply_scene_surfaces(_viewer.proxies_root)
 	apply_haze()
 	changed.emit()
+
+func apply_scene_surfaces(root: Node) -> void:
+	_surfaces.apply(root, _surface_style)
+
+func clear_scene_surfaces() -> void:
+	_surfaces.clear()
 
 func open_plain_scene(previous_was_project: bool) -> void:
 	restore({})

@@ -579,6 +579,8 @@ Appearance profiles use the existing tonemapper, exposure, shadows and
 graphics quality. Studio and Technical Neutral can use the separate opaque
 satin fallback ground. See [Visual Appearance Profiles](visual-appearance-profiles.md).
 
-Studio uses a cached directional sky and matched ground radiance. Technical
-Neutral adds a Forward+ edge draw, with a monochrome fallback on renderers
-without depth and normal sampling support. See the [refinement audit](visual-appearance-profiles.md#studio-and-technical-neutral-refinement-audit).
+Studio uses a cached directional sky, polished materials and Forward+
+screen-space reflections. Technical Neutral uses matte gray shading with
+directional shadows and adds ambient occlusion and a geometry edge draw in
+Forward+. These effects are scoped to their appearance profiles. Both profiles
+share the same colored Vector Prism shaft response. See the [refinement audit](visual-appearance-profiles.md#studio-and-technical-neutral-refinement-audit).

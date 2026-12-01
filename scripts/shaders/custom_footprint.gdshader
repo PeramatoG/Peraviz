@@ -65,8 +65,10 @@ vec3 toward_projector(vec3 view_position) {
 	return projector_origin_view - view_position;
 }
 
+global uniform bool peraviz_clay_surfaces;
+
 void fragment() {
-	if (emission_energy <= 0.0) { discard; }
+	if (peraviz_clay_surfaces || emission_energy <= 0.0) { discard; }
 	float depth = textureLod(depth_texture, SCREEN_UV, 0.0).r;
 	// Forward+/Vulkan Reverse-Z: background is zero; NDC Z stays in [0,1].
 	if (depth <= 0.0) { discard; }

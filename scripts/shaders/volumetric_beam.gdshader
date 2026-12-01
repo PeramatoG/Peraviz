@@ -20,6 +20,7 @@ instance uniform bool use_normalized_gobo_topology = false;
 instance uniform float longitudinal_falloff = 1.0;
 instance uniform float haze_density = 0.22;
 global uniform float peraviz_appearance_shaft_density;
+global uniform vec2 peraviz_presentation_beams;
 // x = resolved exponent, y = coefficient, zw = rectangle half extents (or zero).
 instance uniform vec4 profile_parameters = vec4(8.0, 2.606038, 0.0, 0.0);
 
@@ -145,8 +146,14 @@ void fragment() {
 	#endif // PERAVIZ_WASH_DEPTH
 	// Additive blending multiplies emission by alpha; split density equally so
 	// the displayed radial envelope retains the shared photometric anchors.
+	vec3 beam_rgb = (use_control_group_state ? control_group_dynamic_state : beam_dynamic_state).rgb;
+	if (peraviz_presentation_beams.y > 1.0) {
+		float luma = dot(beam_rgb, vec3(0.2126, 0.7152, 0.0722));
+		beam_rgb = max(mix(vec3(luma), beam_rgb, peraviz_presentation_beams.y), vec3(0.0));
+		density *= peraviz_presentation_beams.x;
+	}
 	float response = sqrt(max(density, 0.0));
-	ALBEDO = (use_control_group_state ? control_group_dynamic_state : beam_dynamic_state).rgb * response;
+	ALBEDO = beam_rgb * response;
 	EMISSION = ALBEDO;
 	ALPHA = clamp(response, 0.0, 1.0);
 }

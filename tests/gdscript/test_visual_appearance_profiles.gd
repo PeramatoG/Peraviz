@@ -46,7 +46,7 @@ func run() -> void:
 		"haze_density_multiplier": 0.31, "beam_multiplier": 12.0})
 	state.select_profile("studio")
 	var satin: ShaderMaterial = ground.material_override
-	test.check(satin != matte and is_equal_approx(float(satin.get_shader_parameter("ground_roughness")), 0.32)
+	test.check(satin != matte and is_equal_approx(float(satin.get_shader_parameter("ground_roughness")), 0.14)
 		and environment.reflected_light_source == Environment.REFLECTION_SOURCE_SKY and is_equal_approx(state.ambient(), 0.18),
 		"Studio installs an opaque satin receiver and sky reflections")
 	var paused := clock.time_of_day
@@ -69,17 +69,19 @@ func run() -> void:
 	test.check(not state.is_modified() and ground.material_override.shader.resource_path.ends_with("technical_ground.gdshader")
 		and is_equal_approx(state.ambient(), 0.35),
 		"Technical uses the opaque matte ground and clears outgoing edits")
-	test.check(environment.background_mode == Environment.BG_COLOR and environment.background_energy_multiplier == 5.0
-		and environment.adjustment_enabled and environment.adjustment_saturation == 0.0 and light.visible,
-		"Solid white background can coexist with grayscale directional lighting")
-	test.check(state.haze_value(Profiles.SHAFT_HAZE) == 0.0 and app._visual_settings.haze_density_multiplier == 0.31,
-		"Technical suspends shaft haze while retaining the project value")
+	test.check(environment.background_mode == Environment.BG_COLOR and is_equal_approx(environment.background_energy_multiplier, 2.4)
+		and environment.adjustment_enabled and is_equal_approx(environment.adjustment_saturation, 1.10) and light.visible,
+		"Technical geometry can be gray while the scene keeps color for beams")
+	test.check_close(state.haze_value(Profiles.SHAFT_HAZE), 0.31, 0.0001, "Technical shares the Studio haze base")
+	test.check(state._beam_style == Profiles.PRESENTATION_BEAMS and environment.ssao_enabled == supported,
+		"Technical uses the shared beam style and Forward+ ambient occlusion")
 	state.set_haze(0.25)
 	state.reset_adjustments()
-	test.check(state.haze_value(Profiles.SHAFT_HAZE) == 0.0, "Technical reset returns to zero haze")
+	test.check_close(state.haze_value(Profiles.SHAFT_HAZE), 0.31, 0.0001, "Technical reset restores the common haze base")
 	state.select_profile("studio")
-	test.check(environment.sky == studio_sky and ground.material_override == satin and (edges == null or not edges.visible),
-		"Studio restores the same gradient and releases the edge effect")
+	test.check(environment.sky == studio_sky and ground.material_override == satin and (edges == null or not edges.visible)
+		and state._beam_style == Profiles.PRESENTATION_BEAMS and environment.ssr_enabled == supported and not environment.ssao_enabled,
+		"Studio shares beam presentation and restores the gradient and Forward+ reflections")
 	state.select_profile("technical_neutral")
 	test.check(clock.get_node_or_null("TechnicalEdges") == edges, "Repeated Technical switches reuse the edge mesh")
 	state.select_profile("programming")
@@ -91,6 +93,27 @@ func run() -> void:
 	test.check_close(state.haze_value(Profiles.SHAFT_HAZE), 0.22, 0.0001, "Programming overlays only vector haze")
 	test.check(app._visual_settings.haze_density_multiplier == 0.31 and app._visual_settings.beam_multiplier == 12.0
 		and not environment.volumetric_fog_enabled, "Appearance preserves authored optical values and fog activation")
+	var scenery := MeshInstance3D.new()
+	var shape := BoxMesh.new()
+	var authored := StandardMaterial3D.new()
+	authored.albedo_color = Color.RED
+	authored.albedo_texture = GradientTexture2D.new()
+	authored.roughness = 0.8
+	shape.material = authored
+	scenery.mesh = shape
+	app.proxies_root.add_child(scenery)
+	state.select_profile("studio")
+	var gloss := scenery.get_active_material(0) as BaseMaterial3D
+	test.check(gloss != authored and gloss.roughness < authored.roughness
+		and gloss.albedo_texture == authored.albedo_texture and is_equal_approx(authored.roughness, 0.8),
+		"Studio keeps imported texture material resources intact")
+	state.select_profile("technical_neutral")
+	test.check(scenery.get_active_material(0) is ShaderMaterial and state._beam_style == Profiles.PRESENTATION_BEAMS,
+		"Technical uses a geometry-only clay finish without removing beam color")
+	state.select_profile("programming")
+	test.check(scenery.get_active_material(0) == authored and state._beam_style == Vector2.ONE,
+		"Leaving presentation modes restores the original material and optical style")
+	scenery.free()
 	var optical: VisualSettingsWindow = app.visual_settings_window
 	optical._on_panel_setting_changed(Profiles.SHAFT_HAZE, 0.10)
 	test.check_close(state.haze_value(Profiles.SHAFT_HAZE), 0.10, 0.0001, "Editing inherited haze in Advanced changes its temporary override")
@@ -103,7 +126,8 @@ func run() -> void:
 		"Programming restores its dark background without Technical edges")
 	state.select_profile("standard")
 	test.check(environment.sky.sky_material == sky and environment.background_mode == Environment.BG_SKY and environment.reflected_light_source == reflection
-		and is_equal_approx(environment.adjustment_contrast, 1.05) and clock.time_of_day == paused,
+		and is_equal_approx(environment.adjustment_contrast, 1.05) and clock.time_of_day == paused
+		and not environment.ssao_enabled and not environment.ssr_enabled and state._beam_style == Vector2.ONE,
 		"Returning restores Standard contrast, reflection, sky and clock")
 	test.check(Profiles.FACTORY == factory, "Factory settings stay immutable")
 	var invalid := Profiles.read_saved({"version": 1, "profile": "studio", "ambient": NAN, "haze": "invalid"})

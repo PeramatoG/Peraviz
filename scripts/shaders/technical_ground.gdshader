@@ -27,3 +27,5 @@ void fragment() {
 	SPECULAR = 0.0;
 	EMISSION = horizon_color.rgb * horizon_energy * blend;
 }
+
+#include "technical_lighting.gdshaderinc"

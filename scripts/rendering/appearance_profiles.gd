@@ -4,13 +4,16 @@ const VERSION := 1
 const STANDARD := "standard"
 const SHAFT_HAZE := "haze_density_multiplier"
 const SHARED_HAZE := "shared_haze_density"
+# Vector Prism density and saturation shared by the two presentation presets.
+const PRESENTATION_BEAMS := Vector2(6.0, 1.45)
 
 # Standard inherits the live day/night controller and the project's optical settings.
 const FACTORY := {
 	STANDARD: {"label": "Peraviz Standard"},
 	"studio": {
 		"label": "Studio", "ambient_energy": 0.18, "ground_color": Color("#CECFD0"),
-		"roughness": 0.32, "specular": 0.35, "reflected_sky": true,
+		"roughness": 0.14, "specular": 0.68, "reflected_sky": true,
+		"surface_style": "polished", "reflections": true, "presentation_beams": true,
 		"studio_gradient": {
 			"studio_cool": Color("#819DBA"), "studio_upper": Color("#91A6BD"),
 			"studio_horizon": Color("#BBC8D2"), "studio_warm": Color("#E9D1B8"),
@@ -21,10 +24,10 @@ const FACTORY := {
 	},
 	"technical_neutral": {
 		"label": "Technical Neutral", "ambient_energy": 0.35, "ground_color": Color("#DDDDDD"),
-		"background_color": Color.WHITE, "background_energy": 5.0,
+		"background_color": Color.WHITE, "background_energy": 2.4,
 		"directional_energy": 0.75, "sun_elevation_deg": 45.0, "directional_color": Color.WHITE,
-		"contrast": 1.12, "saturation": 0.0, "adjustments": true, "technical_edges": true,
-		"haze": {SHAFT_HAZE: 0.0, SHARED_HAZE: 0.0},
+		"contrast": 1.08, "saturation": 1.10, "technical_edges": true,
+		"surface_style": "clay", "ambient_occlusion": true, "presentation_beams": true,
 	},
 	"programming": {
 		"label": "Programming", "ambient_energy": 0.02, "ground_color": Color("#303030"),

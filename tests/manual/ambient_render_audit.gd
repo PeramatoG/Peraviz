@@ -74,10 +74,14 @@ func run() -> void:
 	if view == "distant": camera_scale *= 3.0
 	camera.global_position = center + Vector3(24, 18, 24) * camera_scale
 	camera.look_at(center)
+	var audit_stage: Node3D
 	if options.has("stage"):
-		_add_stage(app)
+		audit_stage = Node3D.new()
+		app.add_child(audit_stage)
+		_add_stage(audit_stage, not options.has("open-stage"))
 		var heading := deg_to_rad(float(options.get("heading", "48")))
 		var distance := 32.0 if view == "distant" else 14.0
+		if view == "close": distance = 10.0
 		var height := 1.1 if view == "flat" else 6.5
 		center = Vector3(0, 1.7, 0)
 		camera.global_position = center + Vector3(cos(heading) * distance, height, sin(heading) * distance)
@@ -125,6 +129,8 @@ func run() -> void:
 		quit(1)
 		return
 	app._appearance.select_profile(appearance)
+	if audit_stage != null and app._appearance.has_method("apply_scene_surfaces"):
+		app._appearance.apply_scene_surfaces(audit_stage)
 	var edges := app.day_night_environment_controller.get_node_or_null("TechnicalEdges") as MeshInstance3D
 	if edges != null and options.has("no-edges"): edges.hide()
 	if options.has("covered"):
@@ -202,6 +208,7 @@ func run() -> void:
 	if options.has("no-edges"): suffix += "-no-edges"
 	if options.has("orthographic"): suffix += "-ortho"
 	if options.has("heading"): suffix += "-" + str(options.heading)
+	if options.has("open-stage"): suffix += "-open-stage"
 	if str(options.get("dmx", "")) == "0": suffix += "-blackout"
 	if DisplayServer.get_name() != "headless":
 		await RenderingServer.frame_post_draw
@@ -220,12 +227,13 @@ func run() -> void:
 	app.free()
 	quit()
 
-func _add_stage(app: Node3D) -> void:
+func _add_stage(app: Node3D, roofed: bool) -> void:
 	_stage_box(app, Vector3(11, 0.28, 7), Vector3(0, 0.14, 0), Color("#42484e"))
-	_stage_box(app, Vector3(5, 0.25, 4), Vector3(-2, 4.65, -1), Color("#333b47"))
-	for x in [-4.3, 0.3]:
-		for z in [-2.7, 0.7]:
-			_stage_box(app, Vector3(0.12, 4.4, 0.12), Vector3(x, 2.45, z), Color("#a3acb2"), 0.7)
+	if roofed:
+		_stage_box(app, Vector3(5, 0.25, 4), Vector3(-2, 4.65, -1), Color("#333b47"))
+		for x in [-4.3, 0.3]:
+			for z in [-2.7, 0.7]:
+				_stage_box(app, Vector3(0.12, 4.4, 0.12), Vector3(x, 2.45, z), Color("#a3acb2"), 0.7)
 	for x in [-3.6, 3.6]:
 		_stage_box(app, Vector3(0.9, 0.55, 0.6), Vector3(x, 0.55, 1.8), Color("#181c20"))
 	_stage_box(app, Vector3(2.2, 1.8, 0.12), Vector3(-2.2, 1.18, -2.55), Color("#c1c6c6"))
@@ -245,10 +253,14 @@ func _stage_box(app: Node3D, dimensions: Vector3, placement: Vector3, color: Col
 func _send_dmx(frame: int) -> void:
 	if _audit_dmx == null: return
 	var packet := PackedByteArray([65,114,116,45,78,101,116,0,0,80,0,14,0,0,0,0,2,0])
+	if str(options.get("dmx", "")) == "0":
+		packet.resize(packet.size() + 512)
+		_audit_dmx.put_packet(packet)
+		return
 	var pattern := PackedStringArray()
 	if options.has("dmx-pattern"): pattern = str(options["dmx-pattern"]).split(",", false)
 	for slot in range(512):
-		if not pattern.is_empty() and str(options.get("dmx", "")) != "0":
+		if not pattern.is_empty():
 			packet.append(clampi(int(pattern[slot % pattern.size()]), 0, 255))
 			continue
 		match slot % 3:

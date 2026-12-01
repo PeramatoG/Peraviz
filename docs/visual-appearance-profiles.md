@@ -11,8 +11,8 @@ clears outgoing edits. Selecting the active profile preserves them.
 | ID | Diffuse ambient energy | Directional energy and elevation | Fallback floor | Contrast / saturation |
 | --- | ---: | --- | --- | --- |
 | `standard` | Live day/night value, 0.08 in default Day | Live day/night value, 0.70 at 52° in Day | Matte grey 0.40, roughness 1 | Scene baseline, 1.05 / 1.05 |
-| `studio` | 0.18 | 0.60 at 35°, warm ivory | `#CECFD0`, roughness 0.32, specular 0.35 | 1.08 / 1.10 |
-| `technical_neutral` | 0.35 | 0.75 at 45°, neutral | Matte `#DDDDDD`, roughness 1 | 1.12 / 0.00 |
+| `studio` | 0.18 | 0.60 at 35°, warm ivory | `#CECFD0`, roughness 0.14, specular 0.68 | 1.08 / 1.10 |
+| `technical_neutral` | 0.35 | 0.75 at 45°, neutral | Matte `#DDDDDD`, roughness 1 | 1.08 / 1.10 |
 | `programming` | 0.02 | Disabled | Matte `#303030` | Scene baseline |
 
 The existing day/night controller owns sky, ambient and directional light.
@@ -27,27 +27,33 @@ Studio samples a static world-space gradient between `#819DBA` and
 is 0.65. The warm axis is the normalized world XZ direction (0.707, −0.707).
 A cached sky provides visible background and reflection radiance. Its
 direction-only shader has no camera position, clock or animated texture.
-The satin ground uses the same linear radiance function. It fades outside
+The polished ground uses the same linear radiance function. It fades outside
 the fitted stage and safety margin over a Studio-only range of 20–150 m.
-The shader uses the view direction for orthographic views. Reflections
-represent sky radiance without any extra scene render.
+The shader uses the view direction for orthographic views. In Forward+,
+screen-space reflections add on-screen opaque geometry to the sky highlights.
+They fade where the reflected geometry leaves the screen and do not capture
+transparent fixture shafts. Other renderers use the sky highlights. Studio also
+polishes eligible opaque imported materials with shared presentation copies
+that retain their textures.
 
-Technical Neutral uses a solid white background with energy 5 to reach
-near-white through ACES. It uses monochromatic scene adjustments, matte
-ground and directional shadows. The matte ground fades into the white
-background over 8–65 m beyond the protected stage. Its outline shader reads four adjacent
-depth and normal samples in Forward+. Relative view depth and normal angles
-select structural edges and foreground silhouettes. A same-plane test
-limits false depth edges at grazing angles. The effect fades from
-160 to 220 m to avoid drawing the distant ground. Compatibility and Mobile
-use the grayscale profile without outlines. Bump detail may produce lines
-where normals change sharply, and coplanar semantic edges require source
-geometry. The scene UI remains in its normal colors.
+Technical Neutral uses a neutral paper background with energy 2.4 to leave
+room for shaft highlights through ACES. Eligible opaque meshes share a matte
+gray material lit by the environment and directional light. Keeping positional
+fixture lighting off the clay gives illuminated and unilluminated areas the
+same finish. Forward+ adds contact occlusion and a subtle outline from
+adjacent depth and normal samples. Relative depth and
+normal angles select structural edges and foreground silhouettes. A same-plane
+test limits false edges at grazing angles. The outline fades from 160 to 220 m
+and the matte ground fades into white over 8–65 m beyond the protected stage.
+Mobile and Compatibility retain the clay material without screen-space
+occlusion or outlines. Transparent and custom materials and optical nodes
+keep their own rendering. Profile changes restore the original surface
+materials, and mode-switched fixture geometry receives the active finish.
 
 Programming uses a `#050609` background with sky reflection disabled.
 Standard and Programming use the original matte shader and horizon values.
-Both leave the outline mesh hidden. All profiles retain opaque ground depth,
-footprint receiving and the existing shadow quality. The ambient slider
+Both leave the outline mesh hidden. All profiles retain opaque ground depth
+and the existing shadow quality. The ambient slider
 updates only diffuse environmental energy.
 [Godot sky shaders](https://docs.godotengine.org/en/stable/tutorials/shaders/shader_reference/sky_shader.html)
 [Godot depth and normal textures](https://docs.godotengine.org/en/stable/tutorials/shaders/screen-reading_shaders.html)
@@ -78,10 +84,13 @@ Presets adjust the underlying values and keep the current appearance and its
 adjustments. The saved project base never receives the Programming overlay.
 [Godot volumetric fog](https://docs.godotengine.org/en/stable/tutorials/3d/volumetric_fog.html)
 
-Technical Neutral defaults to zero on both supported haze paths. The quick
-slider can restore atmospheric visibility temporarily. Reset returns to zero
-and other profiles recover the underlying project settings. Independent
-global volumetric fog and decorative Fake Smoke remain separately configured.
+Studio and Technical Neutral inherit the project haze and share the same
+Vector Prism shaft density gain, color saturation and scene tone adjustments.
+The environment behind a shaft affects its apparent contrast. Lens emission,
+in-air gobo patterns and the DMX intensity response retain their separate
+controls. Technical Neutral suppresses the custom surface projection pass and
+restores it when leaving the profile. Legacy and diagnostic optical paths
+retain their existing response.
 
 ## Projects and extension
 

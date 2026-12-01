@@ -86,6 +86,8 @@ static func load_scene(app: Node, path: String, loaded_file_type: String, rememb
 		if not app.app_shell.document.install_activation():
 			import_result["ok"] = false
 			import_result["error"] = "Saved object activation could not be installed."
+	if bool(import_result.get("ok", false)) and budget.valid():
+		app._appearance.apply_scene_surfaces(app.proxies_root)
 	if render_readiness == null:
 		render_readiness = preload("res://scripts/scene_loading/scene_render_readiness.gd").new()
 	var first_render_started := Time.get_ticks_usec()

@@ -1568,6 +1568,7 @@ func _classify_gdtf_primitive_shape(primitive_type: String) -> String:
 	return "box"
 
 func _clear_scene() -> void:
+	_appearance.clear_scene_surfaces()
 	_scene_load_generation += 1
 	if app_shell != null and app_shell._configured: app_shell.retire_scene()
 	if _fixture_light_apply_service != null:

@@ -164,6 +164,7 @@ static func install(owner: Node, document: RefCounted, candidate: Dictionary, ge
 		for node in previous_roots: node.free()
 		_prune_geometry_bindings(owner)
 		owner._rebuild_loaded_bounds()
+		owner._appearance.apply_scene_surfaces(root)
 
 	runtime.refresh_after_mode_edit(candidate.payload, affected, registry.get_summary())
 	if suspended: edit_service.activation.apply({uuid.to_lower(): false})

@@ -30,7 +30,7 @@ void fragment() {
 	// No ALPHA, discard, vertex displacement, depth override or normal override.
 	ALBEDO = ground_color.rgb * (1.0 - blend);
 	ROUGHNESS = mix(ground_roughness, 1.0, blend);
-	METALLIC = 0.0;
+	METALLIC = 0.10 * (1.0 - blend);
 	SPECULAR = ground_specular * (1.0 - blend);
 	EMISSION = studio_radiance(normalize(camera_ray)) * blend;
 }
