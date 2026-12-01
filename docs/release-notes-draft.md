@@ -1,5 +1,7 @@
 # Peraviz v0.x.x
 
+- Updated the README and project documentation to reflect the implemented editing, rendering, project activation and build workflows, with explicit standards and support boundaries.
+
 - Studio pairs a distinct pastel sky with a reflective floor and polished scenery. Technical Neutral shows matte gray mesh faces with restrained shadows, colored fixture projections and Forward+ outlines. Both profiles give colored shafts more separation from bright backgrounds.
 - Added the Visual appearance lightbulb with Peraviz Standard, Studio, Technical Neutral and Programming. Ambient and haze adjustments update live and can be saved with the PVZ.
 - Scene Explorer now offers By Type and authored Hierarchy views, natural Name and Fixture ID sorting, contextual search, and Layer and category activation. UUID references in vendor metadata no longer disqualify valid scene objects. The toolbar keeps workspace toggles together and wraps at narrower widths.

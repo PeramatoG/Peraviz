@@ -1,4 +1,4 @@
-# Application UI and editing handoff
+# Application UI and scene editing
 
 ## Layout and interaction
 
@@ -126,13 +126,12 @@ The Transform section accepts numerical MVR position and rotation for published 
 `SceneSelection` is the sole application selection state. Its `ids` contain
 stable imported IDs, normally canonical MVR UUIDs. It borrows the application's
 published node index and derives reverse node identity at scene publication.
-`SceneRegistry` remains the fixture/anchor authority. Explorer TreeItems are a
-presentation of the actual reconstructed node parents, not a second editable
-MVR graph. Internal GDTF/geometry shells are omitted from the explorer. Source
-layers are not emitted as nodes by the current native parser; the explorer
-preserves the hierarchy exposed by that parser, including GroupObjects.
+`SceneRegistry` remains the fixture/anchor authority. Explorer TreeItems present the authored scene projection or type categories,
+not a second editable MVR graph. Internal GDTF/geometry shells are omitted.
+Authored Layers and GroupObjects are represented in Hierarchy, including Layers
+without a Node3D. See [Scene object activation](scene-activation-and-runtime-suspension.md).
 
-`changed` updates the explorer, the one contextual inspector (only MVR inversion is editable) and a
+`changed` updates the explorer, the one contextual inspector (supported inversion, Patch, Mode, Transform and project-local activation controls) and a
 bright amber geometry overlay with a yellow/orange silhouette. Manual fixture diagnostics read/write the same
 selection and only apply manual values when the user enables manual testing.
 Scene retirement clears selection before target destruction. The inspector
@@ -216,13 +215,13 @@ The shell remains presentation and interaction code. The native document and
 runtime own the editing semantics described below. Import performance
 investigations remain out of scope.
 
-## MVR document editing · phase 1
+## MVR document editing
 
 The Inspector exposes **Invert Pan** and **Invert Tilt** for validated canonical
 source fixtures. A single OFF/ON toggle per property applies to the whole
 selection; mixed values show an explicit **Mixed → ON** action. Missing/duplicated identities, malformed inversion
-metadata and unsafe document structures disable editing with a reason. Other
-Inspector identity and Transform information remain read-only.
+metadata and unsafe document structures disable editing with a reason. Identity fields remain read-only. Transform, Patch and Mode have their own
+validated editing contracts; project-local activation is documented separately.
 
 `AppShell.selection.ids` supplies the existing UUID selection. The scene-owned
 native document retains original XML ranges and archive resources; Godot only
@@ -230,8 +229,8 @@ coordinates validated commands. A successful native runtime transaction precedes
 document publication. No scene reconstruction, camera reset or source-material
 replacement is needed for an inversion toggle operation.
 
-Edit > Undo/Redo and Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z operate on MVR commands;
-text editors keep their own shortcuts. The title's `*` marks document changes
+Edit > Undo/Redo and Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z operate on canonical MVR and project-local activation commands;
+text editors keep their own shortcuts. The title's `*` marks pending canonical or project activation changes
 since the last successful PVZ save. Opening another scene or closing with pending
 edits asks whether to discard them. Cancel and failed saves preserve the session.
 
