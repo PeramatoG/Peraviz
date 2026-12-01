@@ -11,8 +11,8 @@ clears outgoing edits. Selecting the active profile preserves them.
 | ID | Diffuse ambient energy | Directional energy and elevation | Fallback floor | Contrast / saturation |
 | --- | ---: | --- | --- | --- |
 | `standard` | Live day/night value, 0.08 in default Day | Live day/night value, 0.70 at 52° in Day | Matte grey 0.40, roughness 1 | Scene baseline, 1.05 / 1.05 |
-| `studio` | 0.32 | 0.85 at 35°, warm ivory | `#E5E4DF`, roughness 0.42, specular 0.45 | 1.02 / 1.02 |
-| `technical_neutral` | 0.42 | 0.50 at 55°, neutral | `#A4A7AA`, roughness 0.85, specular 0.15 | 1.00 / 1.00 |
+| `studio` | 0.18 | 0.60 at 35°, warm ivory | `#CECFD0`, roughness 0.32, specular 0.35 | 1.08 / 1.10 |
+| `technical_neutral` | 0.35 | 0.75 at 45°, neutral | Matte `#DDDDDD`, roughness 1 | 1.12 / 0.00 |
 | `programming` | 0.02 | Disabled | Matte `#303030` | Scene baseline |
 
 The existing day/night controller owns sky, ambient and directional light.
@@ -22,21 +22,35 @@ tab still edits the underlying Standard cycle and also exposes the effective
 ambient control. Raising ambient in BlackoutNight is an explicit inspection
 override. It leaves the directional and fixture contributions intact.
 
-Studio uses `#A9BDCE` and `#F8EBDD` for the sky, with `#E2E0DA` and
-`#D8D7D3` below the horizon. Technical Neutral uses `#81868C` and
-`#BFC2C5` for the sky, with `#A2A5A8` and `#96999C` below the horizon.
-Godot's procedural sky provides a vertical gradient. Studio explicitly uses sky
-radiance for specular reflection. It provides no reflection of scene geometry
-or live beams. Technical Neutral suppresses the sky reflection. Programming
-uses a `#050609` background with sky reflection disabled.
+Studio samples a static world-space gradient between `#819DBA` and
+`#E9D1B8`, with `#91A6BD` above and a `#BBC8D2` horizon anchor. Its energy
+is 0.65. The warm axis is the normalized world XZ direction (0.707, −0.707).
+A cached sky provides visible background and reflection radiance. Its
+direction-only shader has no camera position, clock or animated texture.
+The satin ground uses the same linear radiance function. It fades outside
+the fitted stage and safety margin over a Studio-only range of 20–150 m.
+The shader uses the view direction for orthographic views. Reflections
+represent sky radiance without any extra scene render.
 
-Only the generated ground changes material. The two retained shaders share the
-same fitted plane and horizon parameters. Satin fades its PBR contribution
-toward the horizon. Standard and Programming use the original matte shader.
-All appearances retain opaque depth, footprint receiving and the existing
-shadow settings. The ambient slider writes one environment scalar. It performs
-no sky or material update. ACES, exposure, white point, bloom and graphics
-quality remain independently configured.
+Technical Neutral uses a solid white background with energy 5 to reach
+near-white through ACES. It uses monochromatic scene adjustments, matte
+ground and directional shadows. The matte ground fades into the white
+background over 8–65 m beyond the protected stage. Its outline shader reads four adjacent
+depth and normal samples in Forward+. Relative view depth and normal angles
+select structural edges and foreground silhouettes. A same-plane test
+limits false depth edges at grazing angles. The effect fades from
+160 to 220 m to avoid drawing the distant ground. Compatibility and Mobile
+use the grayscale profile without outlines. Bump detail may produce lines
+where normals change sharply, and coplanar semantic edges require source
+geometry. The scene UI remains in its normal colors.
+
+Programming uses a `#050609` background with sky reflection disabled.
+Standard and Programming use the original matte shader and horizon values.
+Both leave the outline mesh hidden. All profiles retain opaque ground depth,
+footprint receiving and the existing shadow quality. The ambient slider
+updates only diffuse environmental energy.
+[Godot sky shaders](https://docs.godotengine.org/en/stable/tutorials/shaders/shader_reference/sky_shader.html)
+[Godot depth and normal textures](https://docs.godotengine.org/en/stable/tutorials/shaders/screen-reading_shaders.html)
 [Godot Environment](https://docs.godotengine.org/en/stable/classes/class_environment.html)
 [Godot ProceduralSkyMaterial](https://docs.godotengine.org/en/stable/classes/class_proceduralskymaterial.html)
 
@@ -63,6 +77,11 @@ override. Otherwise it edits the underlying optical setting. Optical Quick
 Presets adjust the underlying values and keep the current appearance and its
 adjustments. The saved project base never receives the Programming overlay.
 [Godot volumetric fog](https://docs.godotengine.org/en/stable/tutorials/3d/volumetric_fog.html)
+
+Technical Neutral defaults to zero on both supported haze paths. The quick
+slider can restore atmospheric visibility temporarily. Reset returns to zero
+and other profiles recover the underlying project settings. Independent
+global volumetric fog and decorative Fake Smoke remain separately configured.
 
 ## Projects and extension
 
@@ -99,7 +118,7 @@ and available GPU timer samples. The test packet is tailored to the synthetic
 three-channel fixture. For other synthetic fixtures, `--dmx-pattern`
 accepts comma-separated bytes repeated across one Art-Net universe.
 
-## Executed validation
+## Phase 1 reference audit (before Studio and Technical refinement)
 
 The reference was Peraviz `7934cee`. The images use Godot 4.7.1, Linux X11
 and Forward+ through Mesa lavapipe. No hardware GPU was available. The
@@ -171,3 +190,72 @@ not produce a sufficiently readable floor projection for visual sign-off.
 ![Programming with the same cue](images/application-ui/appearance-programming.png)
 
 ![Covered stage with Technical Neutral and fixtures off](images/application-ui/appearance-covered.png)
+
+## Studio and Technical Neutral refinement audit
+
+Generate the stage and run the pinned Godot 4.7.1 Windows build with the
+native extension in place. The audit adds a stage platform, a roof, steel
+posts and equipment cases to an MVR with two trusses and eight RGB/gobo
+fixtures. All captures use the same camera, geometry and cue.
+
+```powershell
+python tests/integration/generate_appearance_stage.py appearance-stage.mvr
+$godot = '.\Godot_v4.7.1-stable_win64.exe'
+$cue = '190,255,12,65,125,155,40,170,170,40,110,255,130,200,65,0,220,10,250,100,128,100,75,170,160,120,28,255,134,170,32,0'
+$common = @('--mvr=appearance-stage.mvr', '--stage', '--dmx=1', "--dmx-pattern=$cue", '--resolution=800x450', '--warmup=8', '--frames=12', '--gpu-time', '--out=audit')
+foreach ($profile in @('standard', 'studio', 'technical_neutral', 'programming')) {
+  & $godot --path . --rendering-method forward_plus --script tests/manual/ambient_render_audit.gd -- "--profile=$profile" @common
+}
+& $godot --path . --rendering-method forward_plus --script tests/manual/ambient_render_audit.gd -- --profile=technical_neutral @common --no-edges
+& $godot --path . --rendering-method forward_plus --script tests/manual/ambient_render_audit.gd -- --profile=technical_neutral @common --orthographic --dmx=0
+& $godot --path . --rendering-method forward_plus --script tests/manual/ambient_render_audit.gd -- --profile=studio @common --view=flat --heading=140
+```
+
+For the previous appearance, run the same audit script and MVR in a
+worktree of `af93eaa` with that revision's native extension. The audit
+arguments affect this process only. `--view=distant --heading=320` samples the
+other side of Studio. `--no-edges` isolates the Technical overlay cost.
+
+### Graphical results
+
+Godot 4.7.1 ran in Forward+ on Linux via Mesa lavapipe. The eight-fixture
+cue produced colored beams and square and round projections on the stage.
+Studio has a cooler side, a warm side and a soft floor transition, with the
+original optical gains. The Technical white background and matte transition
+remove the first candidate's dark horizon band. The outline comparison
+changed 4,951 of 360,000 pixels, confined to the stage and its structures
+in this shot. Orthographic blackout and shallow and distant Studio views
+were also rendered.
+
+| Capture | Reference | Refined |
+| --- | --- | --- |
+| Studio | [Previous](images/application-ui/refinement-before-studio.png) | [Refined](images/application-ui/refinement-after-studio.png) |
+| Technical Neutral | [Previous](images/application-ui/refinement-before-technical_neutral.png) | [No edges](images/application-ui/refinement-technical-no-edges.png) · [With edges](images/application-ui/refinement-after-technical_neutral.png) |
+| Standard | [Before](images/application-ui/refinement-before-standard.png) | [After](images/application-ui/refinement-after-standard.png) |
+| Programming | [Before](images/application-ui/refinement-before-programming.png) | [After](images/application-ui/refinement-after-programming.png) |
+
+Standard and Programming each matched their reference in all 360,000
+RGB pixels. Additional views show [shallow Studio](images/application-ui/refinement-studio-shallow.png),
+[distant Studio](images/application-ui/refinement-studio-distant.png)
+and [orthographic Technical blackout](images/application-ui/refinement-technical-ortho.png).
+
+| Stationary 800×450 sample | Frame interval | Software render timer | Draw calls |
+| --- | ---: | ---: | ---: |
+| Previous Studio | 81.93 ms | 98.10 ms | 81 |
+| Refined Studio | 98.16 ms | 88.69 ms | 81 |
+| Previous Technical | 87.37 ms | 94.80 ms | 80 |
+| Refined Technical without edges | 62.29 ms | 59.81 ms | 80 |
+| Refined Technical with edges | 71.00 ms | 65.24 ms | 81 |
+
+The edge effect added one draw call. Short software-rendered samples vary
+with scheduling and do not establish hardware GPU cost. Windows and GPU
+hardware validation remain open. The Technical effect cannot outline joints
+absent from the source mesh. Global fog and Fake Smoke remain project
+settings.
+
+Ran `ctest --test-dir native/build -j 1 --output-on-failure` (18/18),
+the repository's `run_gdscript_tests.py` runner (74/74), and
+`godot --headless --path . --rendering-method forward_plus --script
+tests/gdscript/test_visual_appearance_profiles.gd` with a separate
+`gl_compatibility` run. Pinned editor import, runtime architecture,
+large-file guardrails and `git diff --check` passed.

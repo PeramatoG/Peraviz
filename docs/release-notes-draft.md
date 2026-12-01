@@ -1,5 +1,6 @@
 # Peraviz v0.x.x
 
+- Refined Studio with a directional cool-to-warm sky and matching satin horizon. Technical Neutral uses monochromatic shading, zero default haze and subtle Forward+ geometry outlines.
 - Added the Visual appearance lightbulb with Peraviz Standard, Studio, Technical Neutral and Programming. Ambient and haze adjustments update live and can be saved with the PVZ.
 - Scene Explorer now offers By Type and authored Hierarchy views, natural Name and Fixture ID sorting, contextual search, and Layer and category activation. UUID references in vendor metadata no longer disqualify valid scene objects. The toolbar keeps workspace toggles together and wraps at narrower widths.
 - Added project-local fixture and scenery activation in the Explorer and Inspector, with PVZ persistence, shared Undo/Redo, and fresh Art-Net after reactivation.

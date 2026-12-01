@@ -578,3 +578,7 @@ Peraviz Standard reads this baseline through the existing day/night controller.
 Appearance profiles use the existing tonemapper, exposure, shadows and
 graphics quality. Studio and Technical Neutral can use the separate opaque
 satin fallback ground. See [Visual Appearance Profiles](visual-appearance-profiles.md).
+
+Studio uses a cached directional sky and matched ground radiance. Technical
+Neutral adds a Forward+ edge draw, with a monochrome fallback on renderers
+without depth and normal sampling support. See the [refinement audit](visual-appearance-profiles.md#studio-and-technical-neutral-refinement-audit).
