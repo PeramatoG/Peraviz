@@ -69,8 +69,6 @@ var _fixture_inspection_panel: FixtureInspectionPanel
 var _loaded_mvr_path: String = ""
 var last_loaded_file_type: String = ""
 var _visual_environment_baseline := {
-	"ambient_light_energy": 0.2,
-	"ambient_light_sky_contribution": 0.0,
 	"glow_bloom": 0.05,
 	"glow_intensity": 0.55,
 	"glow_strength": 0.55,
@@ -158,6 +156,7 @@ var _active_beam_renderer: BeamRendererBase
 var _active_beam_mode: int = -1
 var _active_beam_presentation: int = 1
 var _shared_haze_controller: SharedHazeController
+var _appearance := preload("res://scripts/runtime/visual_appearance.gd").new()
 
 const BeamRendererBaseScript = preload("res://scripts/beam_renderers/beam_renderer_base.gd")
 const LegacyConeBeamRendererScript = preload("res://scripts/beam_renderers/legacy_cone_beam_renderer.gd")
@@ -165,7 +164,6 @@ const VolumetricBeamRendererScript = preload("res://scripts/beam_renderers/volum
 const SurfaceFootprintPresentation = preload("res://scripts/beam_renderers/surface_footprint_presentation.gd")
 const VisualSettingsMigration = preload("res://scripts/visual_settings_migration.gd")
 const FixtureGoboProjectorScript = preload("res://scripts/fixture_gobo_projector.gd")
-const SharedHazeControllerScript = preload("res://scripts/shared_haze_controller.gd")
 const BeamOpticsControllerScript = preload("res://scripts/beam_optics_controller.gd")
 const BeamApertureMeasurementServiceScript = preload("res://scripts/beam_aperture_measurement_service.gd")
 const BeamGeometryCalculatorScript = preload("res://scripts/beam_geometry_calculator.gd")
@@ -411,7 +409,7 @@ func _initialize_runtime(progress: Callable) -> void:
 	_setup_dmx_fixture_runtime()
 	_apply_environment_quality_preset()
 	_capture_visual_environment_baseline()
-	_load_visual_settings_from_project()
+	_appearance.configure(self)
 	_initialize_beam_renderers()
 	if startup_managed:
 		await _startup_checkpoint(progress, "renderer setup", "Applying visual settings...")
@@ -424,7 +422,7 @@ func _initialize_runtime(progress: Callable) -> void:
 	else:
 		push_warning("VisualSettingsWindow is not ready for configure(); initial visual settings not pushed.")
 	_apply_visual_settings(_visual_settings, true)
-	_refresh_day_night_environment_controller()
+	if visual_settings_window != null: visual_settings_window.bind_appearance(_appearance, day_night_environment_controller)
 	if startup_managed:
 		await _startup_checkpoint(progress, "visual settings", "Finishing interface...")
 	app_shell.configure(self, _user_preferences, _fixture_inspection_panel)
@@ -464,23 +462,11 @@ func _apply_environment_quality_preset() -> void:
 func _capture_visual_environment_baseline() -> void:
 	if world_environment == null or world_environment.environment == null:
 		return
-	_visual_environment_baseline["ambient_light_energy"] = float(world_environment.environment.ambient_light_energy)
-	if _environment_has_property(world_environment.environment, "ambient_light_sky_contribution"):
-		_visual_environment_baseline["ambient_light_sky_contribution"] = float(world_environment.environment.ambient_light_sky_contribution)
 	_visual_environment_baseline["glow_bloom"] = float(world_environment.environment.glow_bloom)
 	_visual_environment_baseline["glow_intensity"] = float(world_environment.environment.glow_intensity)
 	_visual_environment_baseline["glow_strength"] = float(world_environment.environment.glow_strength)
 	_visual_environment_baseline["background_color"] = world_environment.environment.background_color
 	_visual_settings["background_color"] = _visual_environment_baseline["background_color"]
-
-func _load_visual_settings_from_project() -> void:
-	# Debug workflow: keep visual settings ephemeral during runtime.
-	# Do not read prior persisted overrides from project settings.
-	return
-
-func _save_visual_settings_to_project() -> void:
-	# Debug workflow: avoid writing visual overrides to project.godot.
-	return
 
 func _initialize_beam_renderers() -> void:
 	_beam_renderers[BEAM_RENDER_MODE_LEGACY] = LegacyConeBeamRendererScript.new()
@@ -505,36 +491,8 @@ func _apply_visual_settings(settings: Dictionary, initialize_environment: bool =
 	var counters_before: Dictionary = updates.counters(self) if trace else {}
 	_live_settings_trace = {}
 	if initialize_environment or updates.environment_changed(changed):
-		if world_environment != null and world_environment.environment != null:
-			if _environment_has_property(world_environment.environment, "ambient_light_source"):
-				world_environment.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-			world_environment.environment.ambient_light_color = Color(1.0, 1.0, 1.0, 1.0)
-			var ambient_multiplier: float = float(_visual_settings.get("ambient_multiplier", 0.08))
-			world_environment.environment.ambient_light_energy = ambient_multiplier
-			if _environment_has_property(world_environment.environment, "ambient_light_sky_contribution"):
-				world_environment.environment.ambient_light_sky_contribution = 0.0
-			var bloom_multiplier: float = float(_visual_settings.get("bloom_multiplier", 0.0))
-			world_environment.environment.glow_enabled = bloom_multiplier > 0.001
-			world_environment.environment.glow_bloom = float(_visual_environment_baseline.get("glow_bloom", 0.05)) * bloom_multiplier
-			world_environment.environment.glow_intensity = float(_visual_environment_baseline.get("glow_intensity", 0.55)) * bloom_multiplier
-			world_environment.environment.glow_strength = float(_visual_environment_baseline.get("glow_strength", 0.55)) * bloom_multiplier
-			world_environment.environment.background_color = _visual_settings.get("background_color", _visual_environment_baseline.get("background_color", Color(0.129412, 0.137255, 0.156863, 1.0)))
-			var ambient_fog_density: float = max(float(_visual_settings.get("ambient_fog_density", 0.0)), 0.0)
-			world_environment.environment.fog_enabled = ambient_fog_density > 0.0001
-			if world_environment.environment.fog_enabled:
-				world_environment.environment.fog_density = ambient_fog_density
-			var volumetric_fog_density: float = max(float(_visual_settings.get("volumetric_fog_density", 0.0)), 0.0)
-			var presentation_uses_fog: bool = int(_visual_settings.get("beam_presentation", 1)) in [0, 2]
-			world_environment.environment.volumetric_fog_enabled = volumetric_fog_density > 0.0001 or presentation_uses_fog
-			world_environment.environment.volumetric_fog_density = volumetric_fog_density
-			if _environment_has_property(world_environment.environment, "volumetric_fog_length"):
-				world_environment.environment.volumetric_fog_length = clamp(float(_visual_settings.get("volumetric_fog_length", 110.0)), 1.0, 500.0)
-			if _environment_has_property(world_environment.environment, "volumetric_fog_fade"):
-				world_environment.environment.volumetric_fog_fade = max(float(_visual_settings.get("volumetric_fog_fade", 0.02)), 0.005)
-		if _shared_haze_controller == null:
-			_shared_haze_controller = SharedHazeControllerScript.new()
-		_shared_haze_controller.update(self, _loaded_bounds, _has_loaded_bounds and int(_visual_settings.get("beam_presentation", 1)) in [0, 2], _visual_settings)
-		_refresh_day_night_environment_controller()
+		updates.apply_environment(self, changed, initialize_environment)
+	_appearance.apply_haze()
 	_fake_smoke.apply_changed(_visual_settings, changed, initialize_environment)
 	if updates.structural(changed):
 		_beam_params_template_cache.clear()
@@ -544,7 +502,7 @@ func _apply_visual_settings(settings: Dictionary, initialize_environment: bool =
 		_fixture_light_apply_service.refresh_dense_renderer()
 	else:
 		updates.apply_values(self, changed)
-	_save_visual_settings_to_project()
+	_appearance.notify_settings_changed()
 	if trace:
 		_live_settings_trace["settings_apply_us"] = Time.get_ticks_usec() - started
 		_live_settings_trace["structural_refreshes"] = 1 if updates.structural(changed) else 0
@@ -553,37 +511,6 @@ func _apply_visual_settings(settings: Dictionary, initialize_environment: bool =
 		print("[PeravizLiveSettings] ", JSON.stringify(_live_settings_trace))
 
 
-
-func _environment_has_property(environment: Environment, property_name: String) -> bool:
-	if environment == null:
-		return false
-	for entry in environment.get_property_list():
-		if str(entry.get("name", "")) == property_name:
-			return true
-	return false
-
-func _refresh_day_night_environment_controller() -> void:
-	if day_night_environment_controller == null:
-		return
-	_apply_day_night_settings_from_visual_controls()
-	day_night_environment_controller.apply_now()
-
-func _apply_day_night_settings_from_visual_controls() -> void:
-	day_night_environment_controller.enabled = bool(_visual_settings.get("environment_enabled", true))
-	day_night_environment_controller.use_continuous_cycle = bool(_visual_settings.get("environment_use_continuous_cycle", false))
-	day_night_environment_controller.current_preset = int(clamp(int(_visual_settings.get("environment_current_preset", 1)), 0, 4)) as DayNightEnvironmentController.EnvironmentPreset
-	day_night_environment_controller.time_of_day = clampf(float(_visual_settings.get("environment_time_of_day", 0.4)), 0.0, 1.0)
-	day_night_environment_controller.auto_advance = bool(_visual_settings.get("environment_auto_advance", false))
-	day_night_environment_controller.cycle_speed = max(float(_visual_settings.get("environment_cycle_speed", 0.02)), 0.0)
-	day_night_environment_controller.allow_blackout_night = bool(_visual_settings.get("environment_allow_blackout_night", true))
-	day_night_environment_controller.day_light_intensity = max(float(_visual_settings.get("environment_day_light_intensity", 0.7)), 0.0)
-	day_night_environment_controller.dusk_light_intensity = max(float(_visual_settings.get("environment_dusk_light_intensity", 0.18)), 0.0)
-	day_night_environment_controller.night_light_intensity = max(float(_visual_settings.get("environment_night_light_intensity", 0.02)), 0.0)
-	day_night_environment_controller.moon_light_intensity = max(float(_visual_settings.get("environment_moon_light_intensity", 0.012)), 0.0)
-	day_night_environment_controller.ambient_energy_day = max(float(_visual_settings.get("environment_ambient_energy_day", 0.08)), 0.0)
-	day_night_environment_controller.ambient_energy_night = max(float(_visual_settings.get("environment_ambient_energy_night", 0.008)), 0.0)
-	day_night_environment_controller.horizon_warmth = clampf(float(_visual_settings.get("environment_horizon_warmth", 0.6)), 0.0, 1.0)
-	day_night_environment_controller.horizon_intensity = clampf(float(_visual_settings.get("environment_horizon_intensity", 1.0)), 0.0, 2.0)
 
 func _update_beam_renderer_mode(force_refresh: bool) -> void:
 	var requested_mode: int = int(clamp(int(_visual_settings.get("beam_render_mode", BEAM_RENDER_MODE_VOLUMETRIC)), BEAM_RENDER_MODE_VOLUMETRIC, BEAM_RENDER_MODE_LEGACY))
@@ -770,7 +697,7 @@ func _on_save_project_selected(path: String) -> void:
 		path,
 		_loaded_mvr_path,
 		_read_peraviz_version(),
-		_visual_settings,
+		_appearance.with_saved_appearance(_visual_settings),
 		_collect_dmx_project_settings(),
 		_collect_app_state("pvz"),
 		app_shell.document.native,
@@ -828,7 +755,8 @@ func _restore_visual_project_settings(settings: Variant) -> void:
 		return
 	var visual_settings: Dictionary = VisualSettingsWindow.DEFAULT_SETTINGS.duplicate(true)
 	visual_settings.merge(VisualSettingsMigration.migrate_saved(settings as Dictionary), true)
-	_apply_visual_settings(visual_settings)
+	_apply_visual_settings(visual_settings, true)
+	_appearance.restore(settings.get("appearance"))
 	if visual_settings_window != null and visual_settings_window.has_method("configure"):
 		visual_settings_window.call("configure", _visual_settings)
 
@@ -1264,7 +1192,7 @@ func _rebuild_loaded_bounds() -> void:
 			_expand_loaded_bounds_from_node(child)
 	preload("res://scripts/rendering/ambient_ground.gd").fit($Ground, _loaded_bounds, _has_loaded_bounds)
 	if _shared_haze_controller != null:
-		_shared_haze_controller.update(self, _loaded_bounds, _has_loaded_bounds and int(_visual_settings.get("beam_presentation", 1)) in [0, 2], _visual_settings)
+		preload("res://scripts/runtime/visual_settings_update.gd").update_shared_haze(self)
 
 func _create_scene_node(data: Dictionary) -> Node3D:
 	return _node_factory.create_scene_node(data, _loader, _asset_cache)
@@ -1640,6 +1568,7 @@ func _classify_gdtf_primitive_shape(primitive_type: String) -> String:
 	return "box"
 
 func _clear_scene() -> void:
+	_appearance.clear_scene_surfaces()
 	_scene_load_generation += 1
 	if app_shell != null and app_shell._configured: app_shell.retire_scene()
 	if _fixture_light_apply_service != null:

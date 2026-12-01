@@ -24,6 +24,7 @@ static func load_scene(app: Node, path: String, loaded_file_type: String, rememb
 	app._node_factory.fixture_casing_lod = app._user_preferences == null or app._user_preferences.fixture_casing_lod
 	app.get_viewport().mesh_lod_threshold = 1.0 if app._node_factory.fixture_casing_lod else 0.0
 	if project_context.is_empty() and loaded_file_type == "mvr":
+		app._appearance.open_plain_scene(app.last_loaded_file_type == "pvz")
 		# A new MVR document has no saved presentation policy. PVZ restoration
 		# below instead preserves explicit and migrated legacy settings.
 		app._apply_visual_settings({"beam_render_mode": 0, "beam_presentation": 1, "footprint_backend": "custom", "enable_realtime_spotlights": false, "footprint_multiplier": 0.6, "footprint_softness": 0.10, "wash_intersection_width_m": 0.5, "lens_emission_multiplier": 1.0})
@@ -85,6 +86,8 @@ static func load_scene(app: Node, path: String, loaded_file_type: String, rememb
 		if not app.app_shell.document.install_activation():
 			import_result["ok"] = false
 			import_result["error"] = "Saved object activation could not be installed."
+	if bool(import_result.get("ok", false)) and budget.valid():
+		app._appearance.apply_scene_surfaces(app.proxies_root)
 	if render_readiness == null:
 		render_readiness = preload("res://scripts/scene_loading/scene_render_readiness.gd").new()
 	var first_render_started := Time.get_ticks_usec()

@@ -7,6 +7,8 @@ var options := {}
 var atlas_size := 4096
 var depth_bits := 16
 var filter_quality := 3
+const PROFILES = preload("res://scripts/rendering/appearance_profiles.gd")
+var _audit_dmx: PacketPeerUDP
 
 func _initialize() -> void:
 	for arg in OS.get_cmdline_user_args():
@@ -25,7 +27,8 @@ func run() -> void:
 		quit(1)
 		return
 	root.mode = Window.MODE_WINDOWED
-	root.size = Vector2i(1280, 720)
+	var resolution: PackedStringArray = str(options.get("resolution", "1280x720")).split("x")
+	root.size = Vector2i(int(resolution[0]), int(resolution[1])) if resolution.size() == 2 else Vector2i(1280, 720)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = 0
 	var app = load("res://test.tscn").instantiate()
@@ -71,6 +74,22 @@ func run() -> void:
 	if view == "distant": camera_scale *= 3.0
 	camera.global_position = center + Vector3(24, 18, 24) * camera_scale
 	camera.look_at(center)
+	var audit_stage: Node3D
+	if options.has("stage"):
+		audit_stage = Node3D.new()
+		app.add_child(audit_stage)
+		_add_stage(audit_stage, not options.has("open-stage"))
+		if options.has("facet-sample"): _add_facet_sample(audit_stage)
+		var heading := deg_to_rad(float(options.get("heading", "48")))
+		var distance := 32.0 if view == "distant" else 14.0
+		if view == "close": distance = 10.0
+		var height := 1.1 if view == "flat" else 6.5
+		center = Vector3(0, 1.7, 0)
+		camera.global_position = center + Vector3(cos(heading) * distance, height, sin(heading) * distance)
+		camera.look_at(center)
+		if options.has("orthographic"):
+			camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+			camera.size = 15.0
 	var light: DirectionalLight3D = app.get_node("DirectionalLight3D")
 	var environment: Environment = app.get_node("WorldEnvironment").environment
 	var ground: MeshInstance3D = app.get_node("Ground")
@@ -105,6 +124,33 @@ func run() -> void:
 			mesh.position = Vector3((i % 6) * 2 - 5, 1.5, (i / 6) * 4 - 2)
 	if candidate == "lod_original": app._asset_cache.derived_lods.set_automatic(false, root)
 	apply_case(candidate, light, environment, ground, camera)
+	var appearance: String = options.get("profile", "standard")
+	if not PROFILES.FACTORY.has(appearance):
+		push_error("Unknown visual appearance: " + appearance)
+		quit(1)
+		return
+	app._appearance.select_profile(appearance)
+	if audit_stage != null and app._appearance.has_method("apply_scene_surfaces"):
+		app._appearance.apply_scene_surfaces(audit_stage)
+	var edges := app.day_night_environment_controller.get_node_or_null("TechnicalEdges") as MeshInstance3D
+	if edges != null and options.has("no-edges"): edges.hide()
+	if options.has("covered"):
+		var roof := MeshInstance3D.new()
+		var roof_mesh := BoxMesh.new()
+		roof_mesh.size = Vector3(12.0, 0.2, 8.0)
+		roof.mesh = roof_mesh
+		app.add_child(roof)
+		roof.position = center + Vector3(0, 4.0, -3.0)
+	if options.has("dmx"):
+		var receiver = app._dmx_controller._dmx_receiver
+		if not receiver.start("127.0.0.1", 14654):
+			push_error("Cannot start audit Art-Net receiver on port 14654")
+			quit(1)
+			return
+		_audit_dmx = PacketPeerUDP.new()
+		_audit_dmx.connect_to_host("127.0.0.1", 14654)
+		app._dmx_controller.process_dmx(0.016)
+		_send_dmx(0)
 	app.day_night_environment_controller._sync_ground_horizon()
 	if candidate in FOLLOWUP_CASES: isolate_geometry(app, candidate)
 	var inventory := geometry_inventory(app.proxies_root)
@@ -121,7 +167,16 @@ func run() -> void:
 	var frame_count := maxi(10, int(options.get("frames", "300")))
 	var previous := Time.get_ticks_usec()
 	var initial_transform := camera.global_transform
+	var profiles: Array = PROFILES.FACTORY.keys()
+	var control_samples: Array[float] = []
 	for i in range(frame_count):
+		if options.has("dmx-motion"): _send_dmx(i)
+		var control_started := Time.get_ticks_usec()
+		match options.get("sweep", ""):
+			"profiles": app._appearance.select_profile(profiles[i % profiles.size()])
+			"ambient": app._appearance.set_ambient(float(i) / float(frame_count - 1))
+			"haze": app._appearance.set_haze(float(i) / float(frame_count - 1))
+		if options.has("sweep"): control_samples.append(float(Time.get_ticks_usec() - control_started) / 1000.0)
 		if options.has("moving"):
 			var angle := float(i) / float(frame_count) * TAU
 			camera.global_position = center + Vector3(34.0 * sin(angle), 18.0, 34.0 * cos(angle)) * camera_scale * (1.0 + 0.15 * sin(angle * 2.0))
@@ -139,9 +194,24 @@ func run() -> void:
 	for value in samples: variance += pow(value - average, 2.0) / samples.size()
 	var report := snapshot(light, environment, ground, camera)
 	report.merge({"geometry_inventory": inventory, "target": options.get("target", "bounds center"), "target_cast_disabled": options.has("no-target-cast"), "hidden_node": options.get("hide-node", ""), "view": view, "world_offset": options.get("world-offset", "0"), "case": candidate, "mvr": options.get("mvr", "synthetic"), "moving": options.has("moving"), "initial_camera": str(initial_transform), "frame_ms_mean": average, "frame_ms_stddev": sqrt(variance), "fps_from_mean": 1000.0 / maxf(average, 0.001), "headless": DisplayServer.get_name() == "headless", "gpu_frame_ms": gpu_samples.reduce(func(total: float, value: float) -> float: return total + value, 0.0) / gpu_samples.size() if not gpu_samples.is_empty() else null, "gpu_timing_requested": options.has("gpu-time"), "gpu_sample_count": gpu_samples.size(), "sample_frames": frame_count, "objects": Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME), "primitives": Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME), "draw_calls": Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)})
+	report.merge({"appearance": appearance, "sweep": options.get("sweep", ""), "dmx": options.get("dmx", ""),
+		"covered": options.has("covered"), "effective_haze_ratio": app._appearance.haze_ratio(),
+		"mean_adjustment_cpu_ms": control_samples.reduce(func(total: float, value: float) -> float: return total + value, 0.0) / control_samples.size() if not control_samples.is_empty() else null})
+	if _audit_dmx != null:
+		var receiver_stats: Dictionary = app._dmx_controller._dmx_receiver.get_stats()
+		report["artdmx_accepted"] = receiver_stats.valid_artdmx_accepted
+		report["artdmx_states_applied"] = receiver_stats.scene_states_consumed
 	var output: String = options.get("out", "user://ambient-audit")
 	DirAccess.make_dir_recursive_absolute(output)
 	var suffix := candidate + "-" + view + ("-moving" if options.has("moving") else "-stationary")
+	if appearance != "standard" or options.has("profile"): suffix += "-" + appearance
+	if options.has("sweep"): suffix += "-" + str(options.sweep)
+	if options.has("no-edges"): suffix += "-no-edges"
+	if options.has("orthographic"): suffix += "-ortho"
+	if options.has("heading"): suffix += "-" + str(options.heading)
+	if options.has("open-stage"): suffix += "-open-stage"
+	if options.has("facet-sample"): suffix += "-facets"
+	if str(options.get("dmx", "")) == "0": suffix += "-blackout"
 	if DisplayServer.get_name() != "headless":
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png(output.path_join(suffix + ".png"))
@@ -152,8 +222,65 @@ func run() -> void:
 		return
 	file.store_string(JSON.stringify(report, "\t"))
 	print(JSON.stringify(report))
+	if _audit_dmx != null:
+		_audit_dmx.close()
+		app._dmx_controller._dmx_receiver.stop()
+	app._clear_scene()
 	app.free()
 	quit()
+
+func _add_stage(app: Node3D, roofed: bool) -> void:
+	_stage_box(app, Vector3(11, 0.28, 7), Vector3(0, 0.14, 0), Color("#42484e"))
+	if roofed:
+		_stage_box(app, Vector3(5, 0.25, 4), Vector3(-2, 4.65, -1), Color("#333b47"))
+		for x in [-4.3, 0.3]:
+			for z in [-2.7, 0.7]:
+				_stage_box(app, Vector3(0.12, 4.4, 0.12), Vector3(x, 2.45, z), Color("#a3acb2"), 0.7)
+	for x in [-3.6, 3.6]:
+		_stage_box(app, Vector3(0.9, 0.55, 0.6), Vector3(x, 0.55, 1.8), Color("#181c20"))
+	_stage_box(app, Vector3(2.2, 1.8, 0.12), Vector3(-2.2, 1.18, -2.55), Color("#c1c6c6"))
+
+func _add_facet_sample(stage: Node3D) -> void:
+	var source := SphereMesh.new()
+	source.radius = 0.72
+	source.height = 1.44
+	source.radial_segments = 12
+	source.rings = 5
+	var sample := MeshInstance3D.new()
+	sample.mesh = source
+	sample.position = Vector3(0.65, 1.0, 0.95)
+	stage.add_child(sample)
+
+func _stage_box(app: Node3D, dimensions: Vector3, placement: Vector3, color: Color, metallic := 0.0) -> void:
+	var mesh := BoxMesh.new()
+	mesh.size = dimensions
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	material.metallic = metallic
+	mesh.material = material
+	var shape := MeshInstance3D.new()
+	shape.mesh = mesh
+	app.add_child(shape)
+	shape.position = placement
+
+func _send_dmx(frame: int) -> void:
+	if _audit_dmx == null: return
+	var packet := PackedByteArray([65,114,116,45,78,101,116,0,0,80,0,14,0,0,0,0,2,0])
+	if str(options.get("dmx", "")) == "0":
+		packet.resize(packet.size() + 512)
+		_audit_dmx.put_packet(packet)
+		return
+	var pattern := PackedStringArray()
+	if options.has("dmx-pattern"): pattern = str(options["dmx-pattern"]).split(",", false)
+	for slot in range(512):
+		if not pattern.is_empty():
+			packet.append(clampi(int(pattern[slot % pattern.size()]), 0, 255))
+			continue
+		match slot % 3:
+			0: packet.append(clampi(int(options.get("dmx", 160)), 0, 255))
+			1: packet.append((64 + 3 * frame) % 256)
+			2: packet.append((32 + 2 * frame) % 256)
+	_audit_dmx.put_packet(packet)
 
 func apply_case(candidate: String, light: DirectionalLight3D, environment: Environment, ground: MeshInstance3D, camera: Camera3D) -> void:
 	if candidate in FOLLOWUP_CASES:
@@ -259,7 +386,7 @@ func apply_case(candidate: String, light: DirectionalLight3D, environment: Envir
 		"msaa2": root.msaa_3d = Viewport.MSAA_2X
 
 func snapshot(light: DirectionalLight3D, environment: Environment, ground: MeshInstance3D, camera: Camera3D) -> Dictionary:
-	var report := {"godot": Engine.get_version_info(), "renderer": RenderingServer.get_current_rendering_method(), "viewport_size": str(root.size), "window_size": str(DisplayServer.window_get_size()), "camera_transform": str(camera.global_transform), "resolution_3d": str(Vector2i(Vector2(root.size) * root.scaling_3d_scale)), "sky_debanding": (environment.sky.sky_material as ProceduralSkyMaterial).use_debanding, "directional_transform": str(light.global_transform), "directional_energy": light.light_energy, "directional_color": str(light.light_color), "ambient_energy": environment.ambient_light_energy, "ground_size": str((ground.mesh as PlaneMesh).size), "ground_position": str(ground.global_position), "ground_cast_shadow": ground.cast_shadow, "ground_material": str(ground.material_override.albedo_color) if ground.material_override is StandardMaterial3D else str(ground.material_override.get_shader_parameter("ground_color")) if ground.material_override.shader.resource_path == "res://scripts/shaders/ambient_ground.gdshader" else "diagnostic shader", "ground_visible": ground.visible, "background_mode": environment.background_mode, "sun_visible": light.visible, "directional_filter_effective": filter_quality, "directional_depth_bits_effective": depth_bits, "directional_atlas_effective": atlas_size}
+	var report := {"godot": Engine.get_version_info(), "renderer": RenderingServer.get_current_rendering_method(), "viewport_size": str(root.size), "window_size": str(DisplayServer.window_get_size()), "camera_transform": str(camera.global_transform), "resolution_3d": str(Vector2i(Vector2(root.size) * root.scaling_3d_scale)), "sky_debanding": (environment.sky.sky_material as ProceduralSkyMaterial).use_debanding if environment.sky.sky_material is ProceduralSkyMaterial else null, "directional_transform": str(light.global_transform), "directional_energy": light.light_energy, "directional_color": str(light.light_color), "ambient_energy": environment.ambient_light_energy, "ground_size": str((ground.mesh as PlaneMesh).size), "ground_position": str(ground.global_position), "ground_cast_shadow": ground.cast_shadow, "ground_material": str(ground.material_override.albedo_color) if ground.material_override is StandardMaterial3D else str(ground.material_override.get_shader_parameter("ground_color")) if ground.material_override.shader.resource_path == "res://scripts/shaders/ambient_ground.gdshader" else "diagnostic shader", "ground_visible": ground.visible, "background_mode": environment.background_mode, "sun_visible": light.visible, "directional_filter_effective": filter_quality, "directional_depth_bits_effective": depth_bits, "directional_atlas_effective": atlas_size}
 	for pair in [[root, ["msaa_3d", "screen_space_aa", "use_taa", "use_debanding", "scaling_3d_scale", "scaling_3d_mode", "positional_shadow_atlas_size"]], [light, ["light_angular_distance", "shadow_enabled", "shadow_bias", "shadow_normal_bias", "shadow_blur", "directional_shadow_mode", "directional_shadow_max_distance", "directional_shadow_split_1", "directional_shadow_split_2", "directional_shadow_split_3"]], [environment, ["ssao_enabled", "ssao_radius", "ssao_intensity", "ssil_enabled", "ssr_enabled"]], [camera, ["near", "far"]]]:
 		for key in pair[1]: report[key] = pair[0].get(key)
 	for key in ["lights_and_shadows/directional_shadow/size", "environment/ssao/quality"]:

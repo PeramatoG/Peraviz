@@ -1,5 +1,9 @@
 shader_type spatial;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
 render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled;
+#else
+render_mode unshaded, blend_premul_alpha, cull_disabled, depth_draw_never, shadows_disabled;
+#endif
 
 // Shared presentation only; the uniform branch skips all smoke work when off.
 global uniform bool peraviz_fake_smoke_enabled;
@@ -19,6 +23,8 @@ instance uniform float topology_far_radius = 1.0;
 instance uniform bool use_normalized_gobo_topology = false;
 instance uniform float longitudinal_falloff = 1.0;
 instance uniform float haze_density = 0.22;
+global uniform float peraviz_appearance_shaft_density;
+global uniform vec2 peraviz_presentation_beams;
 // x = resolved exponent, y = coefficient, zw = rectangle half extents (or zero).
 instance uniform vec4 profile_parameters = vec4(8.0, 2.606038, 0.0, 0.0);
 
@@ -112,7 +118,8 @@ void fragment() {
 	float decay = exp2(-0.07934823 * strength * d) / (1.0 + 0.015 * strength * d * d);
 	float tail = (1.0 - smoothstep(0.72, 0.98, d / cone_height)) * (1.0 - smoothstep(0.72, 0.98, optical_position.y / cone_height));
 	if (!has_gobo_energy) { topology_gain = sqrt(max(1.0 - radius * radius, 0.0)); }
-	float density = radial * decay * tail * max(haze_density, 0.0) * intensity_response * 0.8 * gobo_transmission * topology_gain;
+	float medium_density = peraviz_appearance_shaft_density >= 0.0 ? peraviz_appearance_shaft_density : haze_density;
+	float density = radial * decay * tail * max(medium_density, 0.0) * intensity_response * 0.8 * gobo_transmission * topology_gain;
 	if (peraviz_fake_smoke_enabled) {
 		float modulation = 1.0;
 		if (peraviz_fake_smoke_shape.y > 0.0) {
@@ -141,10 +148,29 @@ void fragment() {
 		}
 	}
 	#endif // PERAVIZ_WASH_DEPTH
-	// Additive blending multiplies emission by alpha; split density equally so
-	// the displayed radial envelope retains the shared photometric anchors.
+	// The default is additive: premultiply by the original source weight and
+	// use zero coverage so the destination passes through unchanged.
+	vec3 beam_rgb = (use_control_group_state ? control_group_dynamic_state : beam_dynamic_state).rgb;
+	float coverage = 0.0;
+	if (peraviz_presentation_beams.x > 1.0) {
+		float peak = max(max(beam_rgb.r, beam_rgb.g), beam_rgb.b);
+		float neutral = min(min(beam_rgb.r, beam_rgb.g), beam_rgb.b);
+		float chroma = smoothstep(0.025, 0.38, (peak - neutral) / max(peak, 0.0001));
+		float luma = dot(beam_rgb, vec3(0.2126, 0.7152, 0.0722));
+		beam_rgb = max(mix(vec3(luma), beam_rgb, 1.0 + 0.45 * chroma), vec3(0.0));
+		float remaining_neutral = min(min(beam_rgb.r, beam_rgb.g), beam_rgb.b);
+		beam_rgb -= vec3(remaining_neutral * chroma * peraviz_presentation_beams.y);
+		density *= peraviz_presentation_beams.x;
+		// Chromatic shafts absorb some of a bright background through the haze.
+		// White and nearly neutral cues keep their additive appearance.
+		coverage = min(density * 0.60, 0.34) * chroma;
+	}
 	float response = sqrt(max(density, 0.0));
-	ALBEDO = (use_control_group_state ? control_group_dynamic_state : beam_dynamic_state).rgb * response;
-	EMISSION = ALBEDO;
-	ALPHA = clamp(response, 0.0, 1.0);
+	ALBEDO = beam_rgb * response;
+	#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	ALPHA = min(response, 1.0);
+	#else
+	PREMUL_ALPHA_FACTOR = min(response, 1.0);
+	ALPHA = coverage;
+	#endif
 }

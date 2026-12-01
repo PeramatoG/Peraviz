@@ -70,6 +70,157 @@ var _runtime_environment: Environment
 var _runtime_sky: Sky
 var _runtime_sky_material: ProceduralSkyMaterial
 
+const STUDIO_SKY := preload("res://scripts/shaders/studio_sky.gdshader")
+const TECHNICAL_GROUND := preload("res://scripts/shaders/technical_ground.gdshader")
+const TECHNICAL_EDGES := preload("res://scripts/shaders/technical_edges.gdshader")
+const SATIN_GROUND := preload("res://scripts/shaders/satin_ground.gdshader")
+const GROUND_UNIFORMS := ["horizon_enabled", "stage_min", "stage_max"]
+
+signal ambient_changed
+
+var _fixed: Dictionary = {}
+var _ambient_override: Variant
+var _updating := false
+var _standard_surface: Dictionary = {}
+var _matte: ShaderMaterial
+var _satin: ShaderMaterial
+var _studio_sky: Sky
+var _technical_ground: ShaderMaterial
+var _technical_edges: MeshInstance3D
+var _standard_ground_color: Color
+var _project_background := Color(0.129412, 0.137255, 0.156863, 1.0)
+
+func apply_project_settings(settings: Dictionary, changed: Dictionary, initialize: bool) -> void:
+	_updating = true
+	enabled = bool(settings.get("environment_enabled", true))
+	use_continuous_cycle = bool(settings.get("environment_use_continuous_cycle", false))
+	current_preset = clampi(int(settings.get("environment_current_preset", 1)), 0, 4) as EnvironmentPreset
+	if initialize or changed.has("environment_time_of_day"):
+		time_of_day = float(settings.get("environment_time_of_day", 0.4))
+	auto_advance = bool(settings.get("environment_auto_advance", false))
+	cycle_speed = maxf(float(settings.get("environment_cycle_speed", 0.02)), 0.0)
+	allow_blackout_night = bool(settings.get("environment_allow_blackout_night", true))
+	day_light_intensity = maxf(float(settings.get("environment_day_light_intensity", 0.7)), 0.0)
+	dusk_light_intensity = maxf(float(settings.get("environment_dusk_light_intensity", 0.18)), 0.0)
+	night_light_intensity = maxf(float(settings.get("environment_night_light_intensity", 0.02)), 0.0)
+	moon_light_intensity = maxf(float(settings.get("environment_moon_light_intensity", 0.012)), 0.0)
+	ambient_energy_day = maxf(float(settings.get("environment_ambient_energy_day", 0.08)), 0.0)
+	ambient_energy_night = maxf(float(settings.get("environment_ambient_energy_night", 0.008)), 0.0)
+	horizon_warmth = clampf(float(settings.get("environment_horizon_warmth", 0.6)), 0.0, 1.0)
+	horizon_intensity = clampf(float(settings.get("environment_horizon_intensity", 1.0)), 0.0, 2.0)
+	_updating = false
+	if _fixed.is_empty(): apply_now()
+
+func set_ambient_override(value: Variant) -> void:
+	_ambient_override = value
+	if value != null:
+		_apply_ambient_energy(0.0)
+		return
+	var default_energy: float = _fixed.get("ambient_energy") if not _fixed.is_empty() else (
+		_compute_target_state().ambient_energy if enabled else ambient_energy_day)
+	_apply_ambient_energy(default_energy)
+
+func set_appearance(fixed: Dictionary, ambient: Variant) -> void:
+	if _fixed == fixed:
+		if _ambient_override != ambient: set_ambient_override(ambient)
+		return
+	if _fixed.is_empty():
+		_standard_surface = {"reflection": _runtime_environment.reflected_light_source,
+			"contrast": _runtime_environment.adjustment_contrast, "saturation": _runtime_environment.adjustment_saturation,
+			"adjustments": _runtime_environment.adjustment_enabled, "background_energy": _runtime_environment.background_energy_multiplier,
+			"ssr": _runtime_environment.ssr_enabled, "ssao": _runtime_environment.ssao_enabled,
+			"ao_radius": _runtime_environment.ssao_radius, "ao_intensity": _runtime_environment.ssao_intensity,
+			"ao_direct": _runtime_environment.ssao_light_affect}
+	_fixed = fixed
+	_ambient_override = ambient
+	_runtime_environment.reflected_light_source = (
+		Environment.REFLECTION_SOURCE_SKY if fixed.get("reflected_sky", false) else
+		(Environment.REFLECTION_SOURCE_DISABLED if not fixed.is_empty() else _standard_surface.reflection))
+	_runtime_environment.adjustment_contrast = fixed.get("contrast", _standard_surface.contrast)
+	_runtime_environment.adjustment_saturation = fixed.get("saturation", _standard_surface.saturation)
+	_runtime_environment.adjustment_enabled = fixed.get("adjustments", _standard_surface.adjustments)
+	_runtime_environment.background_energy_multiplier = fixed.get("background_energy", _standard_surface.background_energy)
+	var forward: bool = RenderingServer.get_current_rendering_method() == "forward_plus"
+	var technical_ao: bool = forward and fixed.get("ambient_occlusion", false)
+	_runtime_environment.ssr_enabled = (forward and fixed.get("reflections", false)) or _standard_surface.ssr
+	_runtime_environment.ssao_enabled = technical_ao or _standard_surface.ssao
+	_runtime_environment.ssao_radius = 0.75 if technical_ao else _standard_surface.ao_radius
+	_runtime_environment.ssao_intensity = 0.9 if technical_ao else _standard_surface.ao_intensity
+	_runtime_environment.ssao_light_affect = 0.18 if technical_ao else _standard_surface.ao_direct
+	_apply_ground()
+	_apply_sky()
+	_set_technical_edges(fixed.get("technical_edges", false))
+	_apply_environment_state()
+
+func _apply_ground() -> void:
+	var current := _ground.material_override as ShaderMaterial if _ground != null else null
+	if current == null: return
+	if _matte == null:
+		_matte = current
+		_standard_ground_color = current.get_shader_parameter("ground_color")
+	var target := _matte
+	if _fixed.has("roughness"):
+		if _satin == null:
+			_satin = ShaderMaterial.new()
+			_satin.shader = SATIN_GROUND
+		target = _satin
+		target.set_shader_parameter("ground_roughness", _fixed.roughness)
+		target.set_shader_parameter("ground_specular", _fixed.specular)
+	elif _fixed.get("technical_edges", false):
+		if _technical_ground == null:
+			_technical_ground = ShaderMaterial.new()
+			_technical_ground.shader = TECHNICAL_GROUND
+		target = _technical_ground
+	if target != current:
+		for key: String in GROUND_UNIFORMS: target.set_shader_parameter(key, current.get_shader_parameter(key))
+		_ground.material_override = target
+	target.set_shader_parameter("ground_color", _fixed.get("ground_color", _standard_ground_color))
+
+func _apply_sky() -> void:
+	if not _fixed.has("studio_gradient"):
+		_runtime_environment.sky = _runtime_sky
+		return
+	if _studio_sky == null:
+		var material := ShaderMaterial.new()
+		material.shader = STUDIO_SKY
+		for parameter: String in _fixed.studio_gradient:
+			material.set_shader_parameter(parameter, _fixed.studio_gradient[parameter])
+			if _satin != null: _satin.set_shader_parameter(parameter, _fixed.studio_gradient[parameter])
+		_studio_sky = Sky.new()
+		_studio_sky.process_mode = Sky.PROCESS_MODE_QUALITY
+		_studio_sky.sky_material = material
+	_runtime_environment.sky = _studio_sky
+
+func _set_technical_edges(active: bool) -> void:
+	if active and RenderingServer.get_current_rendering_method() == "forward_plus" and _technical_edges == null:
+		var quad := QuadMesh.new()
+		quad.size = Vector2(2.0, 2.0)
+		var material := ShaderMaterial.new()
+		material.shader = TECHNICAL_EDGES
+		# Composite the graphite lines before the additive fixture passes.
+		material.render_priority = -2
+		_technical_edges = MeshInstance3D.new()
+		_technical_edges.name = "TechnicalEdges"
+		_technical_edges.mesh = quad
+		_technical_edges.material_override = material
+		_technical_edges.extra_cull_margin = 16384.0
+		_technical_edges.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_technical_edges.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		add_child(_technical_edges)
+	if _technical_edges != null: _technical_edges.visible = active
+
+func set_project_background(color: Color) -> void:
+	_project_background = color
+	if enabled or not _fixed.is_empty():
+		if not _fixed.has("background_color"): _runtime_environment.background_color = color
+
+func _apply_ambient_energy(default_energy: float) -> void:
+	var value: float = default_energy if _ambient_override == null else float(_ambient_override)
+	value = maxf(value, 0.0)
+	if not is_equal_approx(_runtime_environment.ambient_light_energy, value):
+		_runtime_environment.ambient_light_energy = value
+		ambient_changed.emit()
+
 
 func _ready() -> void:
 	_resolve_nodes()
@@ -78,13 +229,12 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	if not enabled:
+	if not enabled or not _fixed.is_empty():
 		return
 	if not _can_run_runtime_updates():
 		return
 	if use_continuous_cycle and auto_advance:
 		time_of_day = wrapf(time_of_day + delta * cycle_speed, 0.0, 1.0)
-		_apply_environment_state()
 
 
 func apply_now() -> void:
@@ -111,6 +261,7 @@ func _prepare_environment_resources() -> void:
 	if _world_environment.environment == null:
 		_world_environment.environment = Environment.new()
 	_runtime_environment = _world_environment.environment
+	if _runtime_environment.sky == _studio_sky and _studio_sky != null: return
 	if _runtime_environment.sky == null:
 		_runtime_sky = Sky.new()
 		_runtime_environment.sky = _runtime_sky
@@ -124,9 +275,16 @@ func _prepare_environment_resources() -> void:
 
 
 func _apply_environment_state() -> void:
-	if _world_environment == null or _runtime_environment == null or _runtime_sky_material == null:
+	if _updating or _world_environment == null or _runtime_environment == null or _runtime_sky_material == null:
 		return
 
+	if not _fixed.is_empty():
+		_runtime_environment.background_mode = Environment.BG_COLOR if _fixed.has("background_color") else Environment.BG_SKY
+		_runtime_environment.background_color = _fixed.get("background_color", _project_background)
+		_apply_ambient_energy(_fixed.ambient_energy)
+		_sync_ground_horizon()
+		_apply_directional(_fixed)
+		return
 	if not enabled:
 		_apply_disabled_fallback()
 		return
@@ -141,9 +299,8 @@ func _apply_disabled_fallback() -> void:
 	_sync_ground_horizon()
 	_runtime_environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	_runtime_environment.ambient_light_color = Color(1.0, 1.0, 1.0, 1.0)
-	_runtime_environment.ambient_light_energy = ambient_energy_day
-	if _environment_has_property(_runtime_environment, "ambient_light_sky_contribution"):
-		_runtime_environment.ambient_light_sky_contribution = 0.0
+	_apply_ambient_energy(ambient_energy_day)
+	_runtime_environment.ambient_light_sky_contribution = 0.0
 	if _directional_light != null:
 		_directional_light.visible = false
 		_directional_light.light_energy = 0.0
@@ -256,30 +413,40 @@ func _lerp_states(start: Dictionary, target: Dictionary, t: float) -> Dictionary
 
 func _apply_environment_dict(state: Dictionary) -> void:
 	_runtime_environment.background_mode = Environment.BG_SKY
+	if _runtime_environment.background_color != _project_background: _runtime_environment.background_color = _project_background
 	_runtime_environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	_runtime_environment.ambient_light_color = Color(1.0, 1.0, 1.0, 1.0)
-	_runtime_environment.ambient_light_energy = max(float(state["ambient_energy"]), 0.0)
-	if _environment_has_property(_runtime_environment, "ambient_light_sky_contribution"):
-		_runtime_environment.ambient_light_sky_contribution = 0.0
+	_apply_ambient_energy(state["ambient_energy"])
+	_runtime_environment.ambient_light_sky_contribution = 0.0
 
-	_runtime_sky_material.sky_top_color = state["sky_top_color"]
-	_runtime_sky_material.sky_horizon_color = state["sky_horizon_color"]
-	_runtime_sky_material.ground_bottom_color = state["ground_bottom_color"]
-	# Fill below the horizon with the preset ground tone, not a fixed black band.
-	_runtime_sky_material.ground_horizon_color = state["ground_bottom_color"]
-	_runtime_sky_material.sky_curve = 0.18
-	_runtime_sky_material.ground_curve = 0.20
-	_runtime_sky_material.sun_curve = 0.015
-	_runtime_sky_material.use_debanding = false
-	_runtime_sky_material.energy_multiplier = max(float(state["sky_energy"]), 0.0)
+	var lower_horizon: Color = state.get("ground_horizon_color", state["ground_bottom_color"])
+	if _runtime_sky_material.sky_top_color != state.sky_top_color:
+		_runtime_sky_material.sky_top_color = state.sky_top_color
+	if _runtime_sky_material.sky_horizon_color != state.sky_horizon_color:
+		_runtime_sky_material.sky_horizon_color = state.sky_horizon_color
+	if _runtime_sky_material.ground_bottom_color != state.ground_bottom_color:
+		_runtime_sky_material.ground_bottom_color = state.ground_bottom_color
+	if _runtime_sky_material.ground_horizon_color != lower_horizon:
+		_runtime_sky_material.ground_horizon_color = lower_horizon
+	var sky_curve: float = state.get("sky_curve", 0.18)
+	var ground_curve: float = state.get("ground_curve", 0.20)
+	var energy := maxf(state.sky_energy, 0.0)
+	if not is_equal_approx(_runtime_sky_material.sky_curve, sky_curve): _runtime_sky_material.sky_curve = sky_curve
+	if not is_equal_approx(_runtime_sky_material.ground_curve, ground_curve): _runtime_sky_material.ground_curve = ground_curve
+	if not is_equal_approx(_runtime_sky_material.sun_curve, 0.015): _runtime_sky_material.sun_curve = 0.015
+	if _runtime_sky_material.use_debanding: _runtime_sky_material.use_debanding = false
+	if not is_equal_approx(_runtime_sky_material.energy_multiplier, energy): _runtime_sky_material.energy_multiplier = energy
 	_sync_ground_horizon()
 
+	_apply_directional(state)
+
+func _apply_directional(state: Dictionary) -> void:
 	if _directional_light != null:
 		var directional_energy: float = max(float(state["directional_energy"]), 0.0)
 		_directional_light.visible = directional_energy > 0.0005
 		_directional_light.light_energy = directional_energy
-		_directional_light.light_color = state["directional_color"]
-		_directional_light.rotation_degrees = Vector3(-float(state["sun_elevation_deg"]), -45.0, 0.0)
+		if state.has("directional_color"): _directional_light.light_color = state.directional_color
+		if state.has("sun_elevation_deg"): _directional_light.rotation_degrees = Vector3(-float(state.sun_elevation_deg), -45.0, 0.0)
 
 
 func _warm_horizon_color(base_intensity: float, dusk_factor: float) -> Color:
@@ -294,18 +461,9 @@ func _warm_horizon_color(base_intensity: float, dusk_factor: float) -> Color:
 	)
 
 
-func _environment_has_property(environment: Environment, property_name: String) -> bool:
-	if environment == null:
-		return false
-	for entry in environment.get_property_list():
-		if str(entry.get("name", "")) == property_name:
-			return true
-	return false
-
-
 # Match the distant opaque receiver to the lower sky in linear HDR, before tonemapping.
 func _sync_ground_horizon() -> void:
-	if _ground == null or not (_ground.material_override is ShaderMaterial):
+	if _fixed.has("studio_gradient") or _ground == null or not (_ground.material_override is ShaderMaterial):
 		return
 	var material := _ground.material_override as ShaderMaterial
 	if _runtime_environment.background_mode == Environment.BG_COLOR:

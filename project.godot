@@ -46,6 +46,21 @@ anti_aliasing/quality/screen_space_aa=2
 
 [shader_globals]
 
+peraviz_clay_surfaces={
+"type": "bool",
+"value": false
+}
+
+peraviz_presentation_beams={
+"type": "vec2",
+"value": Vector2(1, 1)
+}
+
+peraviz_appearance_shaft_density={
+"type": "float",
+"value": -1.0
+}
+
 peraviz_fake_smoke_enabled={
 "type": "bool",
 "value": false

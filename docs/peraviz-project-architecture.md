@@ -130,3 +130,12 @@ checks document revision and staged-command identity before exchanging the
 runtime core. A diagnosed rollback failure triggers a controlled rebuild of the
 previous canonical presentation. An unrecoverable rebuild failure stops playback
 and leaves the canonical document available for save, export, or scene reopen.
+
+## Visual appearance
+
+The project owns the selected profile ID and the user's temporary appearance
+adjustments. The native document continues to own the MVR snapshot and
+canonical edits. Environment and optics resolve appearance during application
+from the project visual configuration and the selected factory description.
+Future global Custom slots can live in an application preset store. A PVZ should
+capture the slot's relevant values for reproducible project playback.
