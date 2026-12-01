@@ -81,10 +81,10 @@ func _open() -> void:
 func _slider(parent: Control, label_text: String, action: Callable, increment: float) -> HSlider:
 	var row := HBoxContainer.new()
 	parent.add_child(row)
-	var title := Label.new()
-	title.text = label_text
-	title.custom_minimum_size.x = 88
-	row.add_child(title)
+	var caption := Label.new()
+	caption.text = label_text
+	caption.custom_minimum_size.x = 88
+	row.add_child(caption)
 	var slider := HSlider.new()
 	slider.max_value = 1.0
 	slider.step = increment

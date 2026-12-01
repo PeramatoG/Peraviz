@@ -199,8 +199,8 @@ func _activation_clicked(item: TreeItem, _column: int, _id: int, mouse_button: i
 		var type := key.trim_prefix("category:")
 		var targets := PackedStringArray()
 		for member: String in _projection.categories[type]:
-			var id: String = _projection.rows[member].activation
-			if not id.is_empty(): targets.append(id)
+			var member_id: String = _projection.rows[member].activation
+			if not member_id.is_empty(): targets.append(member_id)
 		var totals: Vector3i = _category_totals[type]
 		_document.apply_activation(targets, totals.y != totals.x)
 		return
