@@ -70,8 +70,11 @@ var _runtime_environment: Environment
 var _runtime_sky: Sky
 var _runtime_sky_material: ProceduralSkyMaterial
 
+const STUDIO_SKY := preload("res://scripts/shaders/studio_sky.gdshader")
+const TECHNICAL_GROUND := preload("res://scripts/shaders/technical_ground.gdshader")
+const TECHNICAL_EDGES := preload("res://scripts/shaders/technical_edges.gdshader")
 const SATIN_GROUND := preload("res://scripts/shaders/satin_ground.gdshader")
-const GROUND_UNIFORMS := ["horizon_color", "horizon_energy", "horizon_enabled", "horizon_begin", "horizon_end", "stage_min", "stage_max"]
+const GROUND_UNIFORMS := ["horizon_enabled", "stage_min", "stage_max"]
 
 signal ambient_changed
 
@@ -81,6 +84,9 @@ var _updating := false
 var _standard_surface: Dictionary = {}
 var _matte: ShaderMaterial
 var _satin: ShaderMaterial
+var _studio_sky: Sky
+var _technical_ground: ShaderMaterial
+var _technical_edges: MeshInstance3D
 var _standard_ground_color: Color
 var _project_background := Color(0.129412, 0.137255, 0.156863, 1.0)
 
@@ -120,7 +126,8 @@ func set_appearance(fixed: Dictionary, ambient: Variant) -> void:
 		return
 	if _fixed.is_empty():
 		_standard_surface = {"reflection": _runtime_environment.reflected_light_source,
-			"contrast": _runtime_environment.adjustment_contrast, "saturation": _runtime_environment.adjustment_saturation}
+			"contrast": _runtime_environment.adjustment_contrast, "saturation": _runtime_environment.adjustment_saturation,
+			"adjustments": _runtime_environment.adjustment_enabled, "background_energy": _runtime_environment.background_energy_multiplier}
 	_fixed = fixed
 	_ambient_override = ambient
 	_runtime_environment.reflected_light_source = (
@@ -128,7 +135,11 @@ func set_appearance(fixed: Dictionary, ambient: Variant) -> void:
 		(Environment.REFLECTION_SOURCE_DISABLED if not fixed.is_empty() else _standard_surface.reflection))
 	_runtime_environment.adjustment_contrast = fixed.get("contrast", _standard_surface.contrast)
 	_runtime_environment.adjustment_saturation = fixed.get("saturation", _standard_surface.saturation)
+	_runtime_environment.adjustment_enabled = fixed.get("adjustments", _standard_surface.adjustments)
+	_runtime_environment.background_energy_multiplier = fixed.get("background_energy", _standard_surface.background_energy)
 	_apply_ground()
+	_apply_sky()
+	_set_technical_edges(fixed.get("technical_edges", false))
 	_apply_environment_state()
 
 func _apply_ground() -> void:
@@ -145,10 +156,47 @@ func _apply_ground() -> void:
 		target = _satin
 		target.set_shader_parameter("ground_roughness", _fixed.roughness)
 		target.set_shader_parameter("ground_specular", _fixed.specular)
+	elif _fixed.get("technical_edges", false):
+		if _technical_ground == null:
+			_technical_ground = ShaderMaterial.new()
+			_technical_ground.shader = TECHNICAL_GROUND
+		target = _technical_ground
 	if target != current:
 		for key: String in GROUND_UNIFORMS: target.set_shader_parameter(key, current.get_shader_parameter(key))
 		_ground.material_override = target
 	target.set_shader_parameter("ground_color", _fixed.get("ground_color", _standard_ground_color))
+
+func _apply_sky() -> void:
+	if not _fixed.has("studio_gradient"):
+		_runtime_environment.sky = _runtime_sky
+		return
+	if _studio_sky == null:
+		var material := ShaderMaterial.new()
+		material.shader = STUDIO_SKY
+		for parameter: String in _fixed.studio_gradient:
+			material.set_shader_parameter(parameter, _fixed.studio_gradient[parameter])
+			if _satin != null: _satin.set_shader_parameter(parameter, _fixed.studio_gradient[parameter])
+		_studio_sky = Sky.new()
+		_studio_sky.process_mode = Sky.PROCESS_MODE_QUALITY
+		_studio_sky.sky_material = material
+	_runtime_environment.sky = _studio_sky
+
+func _set_technical_edges(active: bool) -> void:
+	if active and RenderingServer.get_current_rendering_method() == "forward_plus" and _technical_edges == null:
+		var quad := QuadMesh.new()
+		quad.size = Vector2(2.0, 2.0)
+		var material := ShaderMaterial.new()
+		material.shader = TECHNICAL_EDGES
+		material.render_priority = Material.RENDER_PRIORITY_MAX
+		_technical_edges = MeshInstance3D.new()
+		_technical_edges.name = "TechnicalEdges"
+		_technical_edges.mesh = quad
+		_technical_edges.material_override = material
+		_technical_edges.extra_cull_margin = 16384.0
+		_technical_edges.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_technical_edges.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		add_child(_technical_edges)
+	if _technical_edges != null: _technical_edges.visible = active
 
 func set_project_background(color: Color) -> void:
 	_project_background = color
@@ -202,6 +250,7 @@ func _prepare_environment_resources() -> void:
 	if _world_environment.environment == null:
 		_world_environment.environment = Environment.new()
 	_runtime_environment = _world_environment.environment
+	if _runtime_environment.sky == _studio_sky and _studio_sky != null: return
 	if _runtime_environment.sky == null:
 		_runtime_sky = Sky.new()
 		_runtime_environment.sky = _runtime_sky
@@ -219,16 +268,11 @@ func _apply_environment_state() -> void:
 		return
 
 	if not _fixed.is_empty():
-		if _fixed.has("background_color"):
-			_runtime_environment.background_mode = Environment.BG_COLOR
-			_runtime_environment.background_color = _fixed.background_color
-			_apply_ambient_energy(_fixed.ambient_energy)
-			_sync_ground_horizon()
-			if _directional_light != null:
-				_directional_light.visible = false
-				_directional_light.light_energy = 0.0
-		else:
-			_apply_environment_dict(_fixed)
+		_runtime_environment.background_mode = Environment.BG_COLOR if _fixed.has("background_color") else Environment.BG_SKY
+		_runtime_environment.background_color = _fixed.get("background_color", _project_background)
+		_apply_ambient_energy(_fixed.ambient_energy)
+		_sync_ground_horizon()
+		_apply_directional(_fixed)
 		return
 	if not enabled:
 		_apply_disabled_fallback()
@@ -383,12 +427,15 @@ func _apply_environment_dict(state: Dictionary) -> void:
 	if not is_equal_approx(_runtime_sky_material.energy_multiplier, energy): _runtime_sky_material.energy_multiplier = energy
 	_sync_ground_horizon()
 
+	_apply_directional(state)
+
+func _apply_directional(state: Dictionary) -> void:
 	if _directional_light != null:
 		var directional_energy: float = max(float(state["directional_energy"]), 0.0)
 		_directional_light.visible = directional_energy > 0.0005
 		_directional_light.light_energy = directional_energy
-		_directional_light.light_color = state["directional_color"]
-		_directional_light.rotation_degrees = Vector3(-float(state["sun_elevation_deg"]), -45.0, 0.0)
+		if state.has("directional_color"): _directional_light.light_color = state.directional_color
+		if state.has("sun_elevation_deg"): _directional_light.rotation_degrees = Vector3(-float(state.sun_elevation_deg), -45.0, 0.0)
 
 
 func _warm_horizon_color(base_intensity: float, dusk_factor: float) -> Color:
@@ -405,7 +452,7 @@ func _warm_horizon_color(base_intensity: float, dusk_factor: float) -> Color:
 
 # Match the distant opaque receiver to the lower sky in linear HDR, before tonemapping.
 func _sync_ground_horizon() -> void:
-	if _ground == null or not (_ground.material_override is ShaderMaterial):
+	if _fixed.has("studio_gradient") or _ground == null or not (_ground.material_override is ShaderMaterial):
 		return
 	var material := _ground.material_override as ShaderMaterial
 	if _runtime_environment.background_mode == Environment.BG_COLOR:

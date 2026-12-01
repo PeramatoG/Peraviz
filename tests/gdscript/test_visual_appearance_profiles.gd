@@ -46,8 +46,8 @@ func run() -> void:
 		"haze_density_multiplier": 0.31, "beam_multiplier": 12.0})
 	state.select_profile("studio")
 	var satin: ShaderMaterial = ground.material_override
-	test.check(satin != matte and is_equal_approx(float(satin.get_shader_parameter("ground_roughness")), 0.42)
-		and environment.reflected_light_source == Environment.REFLECTION_SOURCE_SKY and is_equal_approx(state.ambient(), 0.32),
+	test.check(satin != matte and is_equal_approx(float(satin.get_shader_parameter("ground_roughness")), 0.32)
+		and environment.reflected_light_source == Environment.REFLECTION_SOURCE_SKY and is_equal_approx(state.ambient(), 0.18),
 		"Studio installs an opaque satin receiver and sky reflections")
 	var paused := clock.time_of_day
 	await process_frame
@@ -58,9 +58,30 @@ func run() -> void:
 	state.set_ambient(0.55)
 	state.select_profile("studio")
 	test.check(state.is_modified() and is_equal_approx(state.ambient(), 0.55), "Reselecting Studio leaves adjustments intact")
+	var studio_sky := environment.sky
+	clock.apply_now()
+	test.check(environment.sky == studio_sky and studio_sky.sky_material is ShaderMaterial,
+		"Studio uses its cached directional sky after explicit refresh")
 	state.select_profile("technical_neutral")
-	test.check(not state.is_modified() and ground.material_override == satin and is_equal_approx(state.ambient(), 0.42),
-		"Profile switches clear temporary edits and reuse the opaque ground variant")
+	var edges := clock.get_node_or_null("TechnicalEdges") as MeshInstance3D
+	var supported := RenderingServer.get_current_rendering_method() == "forward_plus"
+	test.check((edges != null and edges.visible) == supported, "Technical outlines follow renderer capability")
+	test.check(not state.is_modified() and ground.material_override.shader.resource_path.ends_with("technical_ground.gdshader")
+		and is_equal_approx(state.ambient(), 0.35),
+		"Technical uses the opaque matte ground and clears outgoing edits")
+	test.check(environment.background_mode == Environment.BG_COLOR and environment.background_energy_multiplier == 5.0
+		and environment.adjustment_enabled and environment.adjustment_saturation == 0.0 and light.visible,
+		"Solid white background can coexist with grayscale directional lighting")
+	test.check(state.haze_value(Profiles.SHAFT_HAZE) == 0.0 and app._visual_settings.haze_density_multiplier == 0.31,
+		"Technical suspends shaft haze while retaining the project value")
+	state.set_haze(0.25)
+	state.reset_adjustments()
+	test.check(state.haze_value(Profiles.SHAFT_HAZE) == 0.0, "Technical reset returns to zero haze")
+	state.select_profile("studio")
+	test.check(environment.sky == studio_sky and ground.material_override == satin and (edges == null or not edges.visible),
+		"Studio restores the same gradient and releases the edge effect")
+	state.select_profile("technical_neutral")
+	test.check(clock.get_node_or_null("TechnicalEdges") == edges, "Repeated Technical switches reuse the edge mesh")
 	state.select_profile("programming")
 	test.check(ground.material_override == matte and matte.get_shader_parameter("stage_max") == stage_bounds,
 		"Switching ground shaders preserves stage protection")
@@ -76,8 +97,12 @@ func run() -> void:
 	optical._apply_quick_preset(optical.BeamPresentationOptionsScript.PRESET_NAMES[0])
 	test.check(state.profile == "programming" and state.haze_override != null and clock.time_of_day == paused,
 		"Optical presets preserve profile, clock and temporary adjustments")
+	state.select_profile("technical_neutral")
+	state.select_profile("programming")
+	test.check(environment.background_energy_multiplier == 1.0 and not light.visible and (edges == null or not edges.visible),
+		"Programming restores its dark background without Technical edges")
 	state.select_profile("standard")
-	test.check(environment.background_mode == Environment.BG_SKY and environment.reflected_light_source == reflection
+	test.check(environment.sky.sky_material == sky and environment.background_mode == Environment.BG_SKY and environment.reflected_light_source == reflection
 		and is_equal_approx(environment.adjustment_contrast, 1.05) and clock.time_of_day == paused,
 		"Returning restores Standard contrast, reflection, sky and clock")
 	test.check(Profiles.FACTORY == factory, "Factory settings stay immutable")

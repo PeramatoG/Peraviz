@@ -74,6 +74,17 @@ func run() -> void:
 	if view == "distant": camera_scale *= 3.0
 	camera.global_position = center + Vector3(24, 18, 24) * camera_scale
 	camera.look_at(center)
+	if options.has("stage"):
+		_add_stage(app)
+		var heading := deg_to_rad(float(options.get("heading", "48")))
+		var distance := 32.0 if view == "distant" else 14.0
+		var height := 1.1 if view == "flat" else 6.5
+		center = Vector3(0, 1.7, 0)
+		camera.global_position = center + Vector3(cos(heading) * distance, height, sin(heading) * distance)
+		camera.look_at(center)
+		if options.has("orthographic"):
+			camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+			camera.size = 15.0
 	var light: DirectionalLight3D = app.get_node("DirectionalLight3D")
 	var environment: Environment = app.get_node("WorldEnvironment").environment
 	var ground: MeshInstance3D = app.get_node("Ground")
@@ -114,6 +125,8 @@ func run() -> void:
 		quit(1)
 		return
 	app._appearance.select_profile(appearance)
+	var edges := app.day_night_environment_controller.get_node_or_null("TechnicalEdges") as MeshInstance3D
+	if edges != null and options.has("no-edges"): edges.hide()
 	if options.has("covered"):
 		var roof := MeshInstance3D.new()
 		var roof_mesh := BoxMesh.new()
@@ -186,6 +199,10 @@ func run() -> void:
 	var suffix := candidate + "-" + view + ("-moving" if options.has("moving") else "-stationary")
 	if appearance != "standard" or options.has("profile"): suffix += "-" + appearance
 	if options.has("sweep"): suffix += "-" + str(options.sweep)
+	if options.has("no-edges"): suffix += "-no-edges"
+	if options.has("orthographic"): suffix += "-ortho"
+	if options.has("heading"): suffix += "-" + str(options.heading)
+	if str(options.get("dmx", "")) == "0": suffix += "-blackout"
 	if DisplayServer.get_name() != "headless":
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png(output.path_join(suffix + ".png"))
@@ -203,13 +220,35 @@ func run() -> void:
 	app.free()
 	quit()
 
+func _add_stage(app: Node3D) -> void:
+	_stage_box(app, Vector3(11, 0.28, 7), Vector3(0, 0.14, 0), Color("#42484e"))
+	_stage_box(app, Vector3(5, 0.25, 4), Vector3(-2, 4.65, -1), Color("#333b47"))
+	for x in [-4.3, 0.3]:
+		for z in [-2.7, 0.7]:
+			_stage_box(app, Vector3(0.12, 4.4, 0.12), Vector3(x, 2.45, z), Color("#a3acb2"), 0.7)
+	for x in [-3.6, 3.6]:
+		_stage_box(app, Vector3(0.9, 0.55, 0.6), Vector3(x, 0.55, 1.8), Color("#181c20"))
+	_stage_box(app, Vector3(2.2, 1.8, 0.12), Vector3(-2.2, 1.18, -2.55), Color("#c1c6c6"))
+
+func _stage_box(app: Node3D, dimensions: Vector3, placement: Vector3, color: Color, metallic := 0.0) -> void:
+	var mesh := BoxMesh.new()
+	mesh.size = dimensions
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	material.metallic = metallic
+	mesh.material = material
+	var shape := MeshInstance3D.new()
+	shape.mesh = mesh
+	app.add_child(shape)
+	shape.position = placement
+
 func _send_dmx(frame: int) -> void:
 	if _audit_dmx == null: return
 	var packet := PackedByteArray([65,114,116,45,78,101,116,0,0,80,0,14,0,0,0,0,2,0])
 	var pattern := PackedStringArray()
 	if options.has("dmx-pattern"): pattern = str(options["dmx-pattern"]).split(",", false)
 	for slot in range(512):
-		if not pattern.is_empty():
+		if not pattern.is_empty() and str(options.get("dmx", "")) != "0":
 			packet.append(clampi(int(pattern[slot % pattern.size()]), 0, 255))
 			continue
 		match slot % 3:
@@ -322,7 +361,7 @@ func apply_case(candidate: String, light: DirectionalLight3D, environment: Envir
 		"msaa2": root.msaa_3d = Viewport.MSAA_2X
 
 func snapshot(light: DirectionalLight3D, environment: Environment, ground: MeshInstance3D, camera: Camera3D) -> Dictionary:
-	var report := {"godot": Engine.get_version_info(), "renderer": RenderingServer.get_current_rendering_method(), "viewport_size": str(root.size), "window_size": str(DisplayServer.window_get_size()), "camera_transform": str(camera.global_transform), "resolution_3d": str(Vector2i(Vector2(root.size) * root.scaling_3d_scale)), "sky_debanding": (environment.sky.sky_material as ProceduralSkyMaterial).use_debanding, "directional_transform": str(light.global_transform), "directional_energy": light.light_energy, "directional_color": str(light.light_color), "ambient_energy": environment.ambient_light_energy, "ground_size": str((ground.mesh as PlaneMesh).size), "ground_position": str(ground.global_position), "ground_cast_shadow": ground.cast_shadow, "ground_material": str(ground.material_override.albedo_color) if ground.material_override is StandardMaterial3D else str(ground.material_override.get_shader_parameter("ground_color")) if ground.material_override.shader.resource_path == "res://scripts/shaders/ambient_ground.gdshader" else "diagnostic shader", "ground_visible": ground.visible, "background_mode": environment.background_mode, "sun_visible": light.visible, "directional_filter_effective": filter_quality, "directional_depth_bits_effective": depth_bits, "directional_atlas_effective": atlas_size}
+	var report := {"godot": Engine.get_version_info(), "renderer": RenderingServer.get_current_rendering_method(), "viewport_size": str(root.size), "window_size": str(DisplayServer.window_get_size()), "camera_transform": str(camera.global_transform), "resolution_3d": str(Vector2i(Vector2(root.size) * root.scaling_3d_scale)), "sky_debanding": (environment.sky.sky_material as ProceduralSkyMaterial).use_debanding if environment.sky.sky_material is ProceduralSkyMaterial else null, "directional_transform": str(light.global_transform), "directional_energy": light.light_energy, "directional_color": str(light.light_color), "ambient_energy": environment.ambient_light_energy, "ground_size": str((ground.mesh as PlaneMesh).size), "ground_position": str(ground.global_position), "ground_cast_shadow": ground.cast_shadow, "ground_material": str(ground.material_override.albedo_color) if ground.material_override is StandardMaterial3D else str(ground.material_override.get_shader_parameter("ground_color")) if ground.material_override.shader.resource_path == "res://scripts/shaders/ambient_ground.gdshader" else "diagnostic shader", "ground_visible": ground.visible, "background_mode": environment.background_mode, "sun_visible": light.visible, "directional_filter_effective": filter_quality, "directional_depth_bits_effective": depth_bits, "directional_atlas_effective": atlas_size}
 	for pair in [[root, ["msaa_3d", "screen_space_aa", "use_taa", "use_debanding", "scaling_3d_scale", "scaling_3d_mode", "positional_shadow_atlas_size"]], [light, ["light_angular_distance", "shadow_enabled", "shadow_bias", "shadow_normal_bias", "shadow_blur", "directional_shadow_mode", "directional_shadow_max_distance", "directional_shadow_split_1", "directional_shadow_split_2", "directional_shadow_split_3"]], [environment, ["ssao_enabled", "ssao_radius", "ssao_intensity", "ssil_enabled", "ssr_enabled"]], [camera, ["near", "far"]]]:
 		for key in pair[1]: report[key] = pair[0].get(key)
 	for key in ["lights_and_shadows/directional_shadow/size", "environment/ssao/quality"]:
