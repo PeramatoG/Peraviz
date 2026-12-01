@@ -6,6 +6,8 @@ Peraviz loads MVR scenes, interprets GDTF fixture definitions and visualizes liv
 
 Peraviz is a standalone application and a companion to [Perastage](https://github.com/PeramatoG/Perastage). Perastage focuses on lighting design, technical planning and documentation; Peraviz focuses on live visualization, fixture behavior and selected scene adjustments.
 
+<img width="1890" height="1002" alt="Peraviz" src="https://github.com/user-attachments/assets/68ff7d73-55f4-4252-9eec-6d9de47bdcb4" />
+
 **Development status:** experimental, pre-release software under active development. No official packaged release is available yet. Fixture and rendering coverage is incremental; consult the [GDTF support matrix](docs/gdtf-support-matrix.md) before relying on a particular feature.
 
 ## Standards and interoperability
