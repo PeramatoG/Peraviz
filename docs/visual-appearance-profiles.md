@@ -268,3 +268,35 @@ the repository's `run_gdscript_tests.py` runner (74/74), and
 tests/gdscript/test_visual_appearance_profiles.gd` with a separate
 `gl_compatibility` run. Pinned editor import, runtime architecture,
 large-file guardrails and `git diff --check` passed.
+
+## Polished Studio and Technical Neutral clay audit
+
+Use the same stage generator and Art-Net cue above. Add `--view=close
+--open-stage` to both presentation profiles to see the shafts without the
+test canopy. Repeat Technical Neutral with `--dmx=0` for an all-zero
+Art-Net universe and a direct comparison of geometry with the shafts off.
+Keep the roofed overview for the Standard and Programming reference checks.
+
+| Profile | Captures |
+| --- | --- |
+| Studio | [Polished floor and colored shafts](images/application-ui/appearance-polished-studio.png) |
+| Technical Neutral | [Same Art-Net cue](images/application-ui/appearance-sketch-technical.png) · [Blackout](images/application-ui/appearance-sketch-blackout.png) |
+
+Standard and Programming each matched the previous roofed overview in all
+360,000 RGB pixels. Both presentation profiles consumed the same Art-Net cue.
+The Technical blackout and lit frames keep the clay geometry readable while
+the active cue adds the colored shafts and fixture emission.
+
+The graphical runs used Godot 4.7.1, Forward+, Linux X11 and Mesa lavapipe.
+The following 800×450 software-rendered samples used 12 frames after eight
+warmup frames. Windows and GPU hardware were outside this test environment.
+
+| Open stage | Mean frame interval | Godot render timer on lavapipe | Draw calls |
+| --- | ---: | ---: | ---: |
+| Studio | 97.30 ms | 93.84 ms | 71 |
+| Technical Neutral | 83.73 ms | 79.04 ms | 71 |
+| Technical Neutral blackout | 84.80 ms | 80.82 ms | 55 |
+
+All 74 GDScript tests and 18 native CTests passed. The focused appearance
+regression also passed in headless Forward+ and Compatibility. The pinned
+editor import, architecture check, size guardrails and whitespace check passed.
