@@ -16,6 +16,26 @@ inline bool parse_shutter_physical_number(std::string_view text, double &out) {
     if (text.empty()) return false;
     if (text.front() == '+') text.remove_prefix(1);
     if (text.empty()) return false;
+    // The full GDTF numeric spelling must be ASCII decimal (including an
+    // optional exponent). This also avoids platform-specific iostream
+    // acceptance of suffixes, whitespace, separators or non-finite tokens.
+    size_t i = 0;
+    if (text[i] == '-') ++i;
+    size_t digits = 0;
+    while (i < text.size() && text[i] >= '0' && text[i] <= '9') { ++digits; ++i; }
+    if (i < text.size() && text[i] == '.') {
+        ++i;
+        while (i < text.size() && text[i] >= '0' && text[i] <= '9') { ++digits; ++i; }
+    }
+    if (digits == 0) return false;
+    if (i < text.size() && (text[i] == 'e' || text[i] == 'E')) {
+        ++i;
+        if (i < text.size() && (text[i] == '+' || text[i] == '-')) ++i;
+        const size_t exp_start = i;
+        while (i < text.size() && text[i] >= '0' && text[i] <= '9') ++i;
+        if (i == exp_start) return false;
+    }
+    if (i != text.size()) return false;
     double parsed = 0.0;
 #if defined(__APPLE__) || defined(PERAVIZ_FORCE_PORTABLE_MVR_FLOAT_IO)
     // Classic locale prevents global/user decimal settings from changing GDTF
