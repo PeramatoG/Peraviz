@@ -53,7 +53,8 @@ jobs:
             xvfb xauth libgl1 libgl1-mesa-dri libx11-6 libxext6 libxrandr2 \
             libxi6 libxcursor1 libxinerama1 libxkbcommon0 libxkbcommon-x11-0 \
             libwayland-client0 libasound2 libpulse0 libudev1 libdbus-1-3 \
-            libfontconfig1 libfreetype6 libglib2.0-0
+            libfontconfig1 libfreetype6 libglib2.0-0 \
+            libvulkan1 mesa-vulkan-drivers vulkan-tools
           ldd --version | head -1
           cmake --version | head -1
           gcc --version | head -1
@@ -260,22 +261,45 @@ jobs:
             2>&1 | tee "$LOG_DIR/final-headless-smoke.log"
           grep -q 'PeravizStartup.*Viewer ready' "$LOG_DIR/final-headless-smoke.log"
 
-      - name: Smoke-test AppImage through an X11 virtual display
-        run: |
-          set -euo pipefail
-          artifact="$GITHUB_WORKSPACE/dist/Peraviz-$APP_VERSION-x86_64.AppImage"
-          LIBGL_ALWAYS_SOFTWARE=1 APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a \
-            "$artifact" --rendering-method gl_compatibility --rendering-driver opengl3 --quit-after 75 \
-            2>&1 | tee "$LOG_DIR/final-x11-smoke.log"
-          grep -q 'PeravizStartup.*Viewer ready' "$LOG_DIR/final-x11-smoke.log"
-
-      - name: Upload Linux AppImage
+      # Retain this complete ABI-checked experimental artifact even if the
+      # graphical smoke test fails; keep the run red until GUI startup passes.
+      - name: Upload ABI-checked experimental Linux AppImage
         uses: actions/upload-artifact@v4
         with:
-          name: Peraviz-Linux-x86_64-AppImage-${{ github.run_number }}
+          name: Peraviz-Linux-x86_64-AppImage-experimental-${{ github.run_number }}
           path: dist/Peraviz-*-x86_64.AppImage
           if-no-files-found: error
           retention-days: 21
+
+      - name: Smoke-test actual AppImage under X11 with software Vulkan Forward+
+        run: |
+          set -euo pipefail
+          artifact="$GITHUB_WORKSPACE/dist/Peraviz-$APP_VERSION-x86_64.AppImage"
+          # Production rendering is Godot Forward+ (Vulkan). Check this actual
+          # renderer under Xvfb with lavapipe, not a different OpenGL backend.
+          icd="$(find /usr/share/vulkan/icd.d -maxdepth 1 -name 'lvp_icd*.json' -print -quit)"
+          test -s "$icd" || { echo "Mesa lavapipe Vulkan ICD unavailable" >&2; exit 1; }
+          export VK_ICD_FILENAMES="$icd"
+          export HOME="$(mktemp -d)"
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          export XDG_CONFIG_HOME="$HOME/.config"
+          export XDG_CACHE_HOME="$HOME/.cache"
+          mkdir -p "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
+          vulkaninfo --summary 2>&1 | tee "$LOG_DIR/vulkaninfo.log"
+          APPIMAGE_EXTRACT_AND_RUN=1 timeout --signal=INT --kill-after=10s 180s \
+            xvfb-run -a -s '-screen 0 1600x900x24' \
+              "$artifact" --audio-driver Dummy --rendering-method forward_plus \
+                --rendering-driver vulkan --quit-after 75 \
+            2>&1 | tee "$LOG_DIR/final-x11-smoke.log"
+          grep -q 'PeravizStartup.*Viewer ready' "$LOG_DIR/final-x11-smoke.log" || {
+            echo "Packaged Viewer did not initialize under virtual X11" >&2
+            exit 1
+          }
+          if grep -Eq 'SCRIPT ERROR:|Failed to load script|Could not preload resource file|GDExtension dynamic library not found' "$LOG_DIR/final-x11-smoke.log"; then
+            echo "Packaged application reported script/native errors" >&2
+            exit 1
+          fi
 
       - name: Upload diagnostics even on failure
         if: always()
