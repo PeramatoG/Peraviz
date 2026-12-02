@@ -43,6 +43,19 @@ jobs:
         with:
           persist-credentials: false
 
+      # Fail fast before building native code if Godot cannot export ARM64 textures.
+      - name: Preflight macOS ARM64 Godot texture import requirements
+        run: |
+          set -euo pipefail
+          grep -Fqx 'textures/vram_compression/import_etc2_astc=true' project.godot || {
+            echo "Godot requires rendering/textures/vram_compression/import_etc2_astc=true for macOS ARM64 export" >&2
+            exit 1
+          }
+          grep -Fqx 'binary_format/architecture="arm64"' export_presets.cfg || {
+            echo "macOS ARM64 export preset is missing" >&2
+            exit 1
+          }
+
       - name: Validate Apple Silicon runner and prepare tools
         run: |
           set -euo pipefail
