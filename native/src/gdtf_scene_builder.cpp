@@ -153,6 +153,22 @@ std::string safe_name(tinyxml2::XMLElement *node, const std::string &fallback) {
     return fallback;
 }
 
+// Preserves the authored aperture token and accepts only a complete numeric value.
+void read_beam_radius(tinyxml2::XMLElement *geometry, peraviz::SceneNode &node) {
+    const char *raw = geometry->Attribute("BeamRadius");
+    if (!raw) raw = geometry->Attribute("beamradius");
+    if (!raw) return;
+    node.beam_radius_authored = true;
+    node.beam_radius_raw = raw;
+    char *end = nullptr;
+    const float parsed = std::strtof(raw, &end);
+    if (end == raw) return;
+    while (*end && std::isspace(static_cast<unsigned char>(*end))) ++end;
+    if (*end) return;
+    node.has_beam_radius = true;
+    node.beam_radius = parsed;
+}
+
 bool parse_float_attr(tinyxml2::XMLElement *node, const char *name,
                       const char *alt_name, float &out_value) {
     const char *raw = node->Attribute(name);
@@ -401,8 +417,7 @@ GdtfGeometryBuildResult build_fixture_geometry_nodes(const GdtfBuildRequest &req
                                                    node.beam_angle);
             node.has_field_angle = parse_float_attr(geometry, "FieldAngle", "fieldangle",
                                                     node.field_angle);
-            node.has_beam_radius = parse_float_attr(geometry, "BeamRadius", "beamradius",
-                                                    node.beam_radius);
+            read_beam_radius(geometry, node);
             const char *beam_type = geometry->Attribute("BeamType");
             if (!beam_type) beam_type = geometry->Attribute("beamtype");
             if (beam_type) {

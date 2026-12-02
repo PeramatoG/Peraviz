@@ -321,7 +321,8 @@ struct CompiledBeamOpticalProfile {
     double color_temperature = 6000.0;
     std::string beam_angle_source = "gdtf-default";
     std::string field_angle_source = "gdtf-default";
-    std::string beam_radius_source = "fallback";
+    std::string beam_radius_source = "gdtf-default";
+    std::string beam_radius_raw;
     std::string aperture_source = "official_beam_type";
     bool has_projected_beam = true;
     bool valid = true;

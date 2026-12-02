@@ -43,7 +43,7 @@ func update_for_light(light: SpotLight3D, params: Dictionary, texture: Texture2D
 		return {"changed": writes > 0, "resource_created": created, "parameter_write_count": writes}
 	var beam_range: float = max(float(params.get("beam_range", 0.1)), 0.01)
 	var beam_angle: float = max(float(params.get("beam_angle", 1.0)), 0.1)
-	var aperture: float = max(float(params.get("lens_radius", params.get("aperture_radius", 0.0085))), 0.001)
+	var aperture: float = max(float(params.get("render_near_radius_m", params.get("lens_radius", params.get("aperture_radius", 0.03)))), 0.001)
 	var radius_end: float = aperture + tan(deg_to_rad(beam_angle * 0.5)) * beam_range
 	var transform_signature: Vector3 = Vector3(radius_end, beam_range, aperture)
 	var state: Dictionary = proxy.get_meta(STATE_META, {})

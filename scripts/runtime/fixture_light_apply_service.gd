@@ -4,6 +4,8 @@ class_name FixtureLightApplyService
 # Production snapshots use required native dense composition. Dictionary helpers
 # below remain only for manual fixture controls and explicit unbound API callers.
 
+const Aperture = preload("res://scripts/beam_geometry_calculator.gd")
+
 const VISUAL_CHANGE_TRANSFORM: int = 1 << 0
 const VISUAL_CHANGE_DIMMER: int = 1 << 1
 const VISUAL_CHANGE_COLOR: int = 1 << 2
@@ -462,12 +464,9 @@ func apply_beam_optics(loader: Node, fixture_uuid: String, optics_target_id: int
 func _beam_params_from_target_record(light: SpotLight3D, target_record: Dictionary, beam_angle: float, beam_color: Color, dimmer_norm: float, beam_intensity: float) -> Dictionary:
 	var profile: Dictionary = target_record.get("beam_optical_profile", {})
 	var scaled_beam_intensity: float = _clamped_beam_intensity(_scaled_projected_value(beam_intensity, profile))
-	var diagnostics: Dictionary = light.get_meta("peraviz_beam_radius_diagnostics", {}) if light != null and light.has_meta("peraviz_beam_radius_diagnostics") else {}
+	var diagnostics := Aperture.cache_aperture(light, profile) if light != null else {}
 	var beam_range: float = clamp(float(profile.get("beam_visual_length_m", profile.get("beam_range", light.spot_range if light != null else 75.0))), 1.0, 150.0)
-	var measured_radius: float = max(float(light.get_meta("peraviz_lens_radius", 0.0)), 0.0) if light != null else 0.0
-	var near_radius: float = max(float(diagnostics.get("render_near_radius_m", measured_radius)), 0.0)
-	if near_radius <= 0.0:
-		near_radius = max(float(profile.get("render_near_radius_m", profile.get("official_beam_radius_m", 0.03))), 0.001)
+	var near_radius: float = diagnostics.get("render_near_radius_m", Aperture.GDTF_DEFAULT_RADIUS_M)
 	return {
 		"beam_angle": beam_angle,
 		"beam_type_explicit": bool(profile.get("beam_type_explicit", false)),
@@ -481,8 +480,8 @@ func _beam_params_from_target_record(light: SpotLight3D, target_record: Dictiona
 		"lens_radius": near_radius,
 		"render_near_radius_m": near_radius,
 		"official_beam_radius_m": float(profile.get("official_beam_radius_m", diagnostics.get("official_beam_radius_m", 0.0))),
-		"measured_model_aperture_radius_m": float(diagnostics.get("measured_model_aperture_radius_m", measured_radius)),
-		"render_near_radius_source": str(diagnostics.get("render_near_radius_source", "measured_model_lens" if measured_radius > 0.0 else "official_beam_radius_no_model")),
+		"measured_model_aperture_radius_m": float(diagnostics.get("measured_model_aperture_radius_m", 0.0)),
+		"render_near_radius_source": str(diagnostics.get("render_near_radius_source", "gdtf-default")),
 		"radius_mismatch_ratio": float(diagnostics.get("radius_mismatch_ratio", 1.0)),
 		"beam_type": str(profile.get("beam_type", "Wash")),
 		"rectangle_ratio": float(profile.get("rectangle_ratio", 1.7777)),
@@ -897,8 +896,8 @@ func _apply_visual_frame_beam_topology(loader: Node, light: SpotLight3D, visible
 	loader._ensure_beam_runtime_for_light(light)
 	var beam_params: Dictionary = light.get_meta("peraviz_beam_last_params", {}).duplicate(false) if light.has_meta("peraviz_beam_last_params") else {}
 	if beam_params.is_empty():
-		var diagnostics: Dictionary = light.get_meta("peraviz_beam_radius_diagnostics", {}) if light.has_meta("peraviz_beam_radius_diagnostics") else {}
-		var lens_radius: float = max(float(diagnostics.get("render_near_radius_m", light.get_meta("peraviz_lens_radius", 0.03))), 0.005)
+		var diagnostics := Aperture.cache_aperture(light, light.get_meta("peraviz_beam_optical_profile", {}))
+		var lens_radius: float = diagnostics.render_near_radius_m
 		var beam_defaults: Dictionary = loader.get("_cached_beam_defaults") if loader.get("_cached_beam_defaults") is Dictionary else {}
 		beam_params = loader._build_cached_beam_params(light, beam_angle, beam_color, dimmer_norm, beam_intensity, lens_radius, beam_defaults)
 	beam_params["beam_angle"] = beam_angle

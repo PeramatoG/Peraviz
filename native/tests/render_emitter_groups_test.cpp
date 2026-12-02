@@ -172,6 +172,12 @@ int main() {
     auto render=groups(rig);
     check(render.size()==1 && render[0].presentation==RenderPresentationClass::Aggregated && render[0].physical_ids.size()==50,"Compact common-aperture sources classify as one aggregate");
     check(render[0].control_group_ids.size()==1 && render[0].nominal_flux==16000 && render[0].beam_angle==25,"Inverse controls, summed flux and unchanged optical angles remain exact");
+    auto shallow=rig;
+    for (size_t i=1;i<shallow.model.nodes.size();++i)
+        shallow.model.nodes[i].local_transform.position.y=(i%2==0?0.004f:-0.004f);
+    const auto shallow_groups=groups(shallow);
+    check(shallow_groups.size()==1 && std::abs(shallow_groups[0].aperture_radius-render[0].aperture_radius)<1e-8,
+          "Accepted shallow axial offsets do not inflate the transverse enclosure");
     const auto fixed_origin=render[0].origin;
     auto aura=rig.scene.beam_profiles[0]; aura.render_target_id=999; aura.beam_type="None"; aura.has_projected_beam=false; aura.projected_lumen_scale=0;
     rig.scene.beam_profiles.push_back(aura);

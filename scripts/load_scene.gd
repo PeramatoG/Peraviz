@@ -110,8 +110,8 @@ var _visual_settings := {
 	"beam_gobo_alignment_rotation_deg": 0.0,
 	"beam_gobo_mirror_x": true,
 	"beam_gobo_mirror_z": false,
-	"lens_offset_m": 0.015,
-	"near_offset": 0.015,
+	"lens_offset_m": 0.0,
+	"near_offset": 0.0,
 	"lens_shift_x": 0.0,
 	"lens_shift_y": 0.0,
 	"beam_debug_optics": false,
@@ -552,6 +552,9 @@ func _cleanup_light_beam_renderers(light: SpotLight3D) -> void:
 	for renderer in _beam_renderers.values():
 		if renderer is BeamRendererBase:
 			renderer.cleanup_beam(light)
+	if light.has_meta(&"peraviz_optical_projection_state"):
+		var projection: RefCounted = light.get_meta(&"peraviz_optical_projection_state")
+		projection.release_footprint(light)
 
 func _refresh_emitter_light_scalars(budget: SceneLoadBudget = null) -> bool:
 	for fixture_uuid in _fixture_emitter_light_cache.keys():
@@ -1688,6 +1691,7 @@ func _configure_native_target_registry() -> void:
 			"prepare_deferred_shaft": Callable(self, "_prepare_deferred_shaft"),
 			"get_beam_resource": Callable(self, "_get_beam_resource_for_light"),
 			"apply_beam_optics": Callable(self, "_apply_beam_optics_for_light"),
+			"initial_aperture_params": Callable(self, "_initial_aperture_params"),
 			"present_native_gobo": Callable(self, "_present_native_gobo"),
 		},
 	})
@@ -1794,6 +1798,9 @@ func _get_native_target_failure(target_id: int) -> Variant:
 
 func _get_native_target_registry_summary() -> Dictionary:
 	return _native_target_registry.get_summary()
+
+func _initial_aperture_params(light: SpotLight3D, beam_angle: float, aperture: float) -> Dictionary:
+	return _build_cached_beam_params(light, beam_angle, Color.WHITE, 0.0, 0.0, aperture, _cached_beam_defaults)
 
 func _apply_beam_optics_for_light(light: SpotLight3D, beam_params: Dictionary) -> Dictionary:
 	if _fixture_light_apply_service._render_diagnostic_mode != "full": return {"applied": false, "diagnostic_suppressed": true}
@@ -2021,7 +2028,6 @@ func _resolve_fixture_beam_color(emitter_photometrics: Array, controls: Dictiona
 	return Color(accumulated_color.r * inverse_samples, accumulated_color.g * inverse_samples, accumulated_color.b * inverse_samples, 1.0)
 
 func _find_or_create_emitter_light(emitter_node: Node3D) -> SpotLight3D:
-	var lens_radius: float = _estimate_emitter_lens_radius(emitter_node)
 	for child in emitter_node.get_children():
 		if child is SpotLight3D and child.name == "PeravizEmitterLight":
 			# Discovery preserves a live dense-bound light, including projector roll.
@@ -2042,40 +2048,13 @@ func _find_or_create_emitter_light(emitter_node: Node3D) -> SpotLight3D:
 	light.spot_range = 60.0
 	light.spot_angle = 25.0
 	light.spot_attenuation = 2.0
-	light.set_meta("peraviz_lens_radius", lens_radius)
-	emitter_node.add_child(light)
-	return light
-
-func _estimate_emitter_lens_radius(emitter_node: Node3D) -> float:
-	var default_radius: float = 0.03
-	if emitter_node == null:
-		return default_radius
-
-	var hinted_radius: float = _estimate_emitter_lens_radius_from_root(emitter_node, true)
-	if hinted_radius > 0.0:
-		return hinted_radius
-
-	# Some fixtures do not name the lens geometry explicitly; fallback to nearest
-	# mesh around the emitter origin so we still keep beam base and lens width aligned.
-	var fallback_radius: float = _estimate_emitter_lens_radius_from_root(emitter_node, false)
-	if fallback_radius > 0.0:
-		return fallback_radius
-
-	if emitter_node.get_parent() is Node3D:
-		var parent_node: Node3D = emitter_node.get_parent() as Node3D
-		var parent_hinted_radius: float = _estimate_emitter_lens_radius_from_root(parent_node, true)
-		if parent_hinted_radius > 0.0:
-			return parent_hinted_radius
-		var parent_fallback_radius: float = _estimate_emitter_lens_radius_from_root(parent_node, false)
-		if parent_fallback_radius > 0.0:
-			return parent_fallback_radius
-	return default_radius
-
-func _estimate_emitter_lens_radius_from_root(root: Node3D, require_name_hints: bool) -> float:
 	if _beam_aperture_measurement_service == null:
 		_beam_aperture_measurement_service = BeamApertureMeasurementServiceScript.new()
-	var measurement: Dictionary = _beam_aperture_measurement_service.measure_circular_aperture(root, require_name_hints)
-	return float(measurement.get("measured_model_aperture_radius_m", -1.0))
+	var measurement: Dictionary = _beam_aperture_measurement_service.measure_circular_aperture(emitter_node)
+	light.set_meta("peraviz_aperture_measurement", measurement)
+	light.set_meta("peraviz_lens_radius", measurement.get("measured_model_aperture_radius_m", 0.0))
+	emitter_node.add_child(light)
+	return light
 
 func _get_fixture_emitter_photometrics(fixture_uuid: String) -> Array:
 	if _fixture_emitter_photometrics.has(fixture_uuid):
@@ -2106,6 +2085,9 @@ func _extract_emitter_photometrics(item: Dictionary) -> Dictionary:
 		data["official_beam_radius_m"] = data["beam_radius"]
 		data["beam_radius_from_gdtf"] = true
 		data["beam_radius_source"] = "explicit"
+	elif bool(item.get("beam_radius_authored", false)):
+		data["beam_radius_source"] = "malformed"
+	data["beam_radius_raw"] = item.get("beam_radius_raw", "")
 	if bool(item.get("has_beam_type", false)):
 		data["beam_type"] = str(item.get("beam_type", "Spot"))
 	if bool(item.get("has_throw_ratio", false)):
@@ -2158,9 +2140,6 @@ func _build_cached_beam_params(light: SpotLight3D, beam_angle: float, beam_color
 	params["beam_intensity"] = scaled_intensity
 	return params
 
-func _select_render_near_radius(photometric: Dictionary, measured_lens_radius: float) -> Dictionary:
-	return BeamGeometryCalculatorScript.select_render_near_radius(photometric, measured_lens_radius)
-
 func _apply_emitter_light_state(light: SpotLight3D, photometric: Dictionary, normalized_dimmer: float, controls: Dictionary = {}) -> void:
 	var last_state: Dictionary = _get_or_create_emitter_last_state(light)
 	var render_ready_values: PackedFloat32Array = _get_render_ready_values(controls)
@@ -2192,10 +2171,8 @@ func _apply_emitter_light_state(light: SpotLight3D, photometric: Dictionary, nor
 	var light_color: Color = _render_ready_color(render_ready_values) if has_render_ready else _derive_emitter_color(photometric, controls)
 	_set_light_property_color(light, "light_color", light_color, last_state)
 	var beam_color: Color = light_color if has_render_ready else _derive_emitter_color(photometric, controls, BEAM_COLOR_TEMPERATURE_STRENGTH)
-	var measured_lens_radius: float = max(float(light.get_meta("peraviz_lens_radius", 0.03)), 0.005)
-	var radius_decision: Dictionary = _select_render_near_radius(photometric, measured_lens_radius)
-	var lens_radius: float = float(radius_decision.get("render_near_radius_m", measured_lens_radius))
-	light.set_meta("peraviz_beam_radius_diagnostics", radius_decision)
+	var radius_decision := BeamGeometryCalculatorScript.cache_aperture(light, photometric)
+	var lens_radius: float = radius_decision.render_near_radius_m
 	_set_light_meta_float(light, "peraviz_beam_base_intensity", clamp(normalized_dimmer, 0.0, 1.0), last_state)
 	_set_light_meta_variant(light, "peraviz_beam_angle_source", "gdtf_full_angle_deg", last_state)
 	var scaled_intensity: float = clamp(render_ready_values[7], 0.0, BEAM_INTENSITY_MAX) if has_render_ready else clamp(normalized_dimmer * float(_visual_settings.get("beam_multiplier", 20.0)), 0.0, BEAM_INTENSITY_MAX)
@@ -2576,9 +2553,9 @@ func _update_emitter_beam_cone(light: SpotLight3D, beam_angle: float, beam_range
 
 	var beam_multiplier: float = float(_visual_settings.get("beam_multiplier", 20.0))
 	var scaled_intensity: float = clamp(intensity * beam_multiplier, 0.0, BEAM_INTENSITY_MAX)
-	var lens_radius: float = max(float(light.get_meta("peraviz_lens_radius", 0.03)), 0.005)
-	if gdtf_beam_radius > 0.0:
-		lens_radius = max(gdtf_beam_radius, 0.005)
+	var radius := BeamGeometryCalculatorScript.cache_aperture(light,
+		{"beam_radius": gdtf_beam_radius, "beam_radius_from_gdtf": true} if gdtf_beam_radius > 0.0 else {})
+	var lens_radius: float = radius.render_near_radius_m
 	var bottom_radius: float = float(BeamGeometryCalculatorScript.far_radius_for_full_angle(lens_radius, beam_angle, beam_range).get("far_radius_m", lens_radius))
 
 	_update_beam_cone_geometry(cone, lens_radius, bottom_radius, beam_range, 1.0)

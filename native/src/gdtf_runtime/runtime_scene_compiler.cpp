@@ -132,6 +132,7 @@ void check_generated_id(std::unordered_set<int32_t> &ids, runtime::CompiledRunti
 std::string normalize_beam_type(const std::string &beam_type) {
     const std::string lower = dmx::lower_ascii(dmx::trim_ascii(beam_type));
     if (lower == "wash") return "Wash";
+    if (lower == "spot") return "Spot";
     if (lower == "pc") return "PC";
     if (lower == "fresnel") return "Fresnel";
     if (lower == "rectangle") return "Rectangle";
@@ -186,10 +187,12 @@ void append_beam_profiles(runtime::CompiledRuntimeScene &out, const std::vector<
         profile.color_temperature = node.has_color_temperature ? node.color_temperature : profile.color_temperature;
         profile.beam_angle_source = node.has_beam_angle ? "explicit" : "gdtf-default";
         profile.field_angle_source = node.has_field_angle ? "explicit" : "gdtf-default";
-        profile.beam_radius_source = node.has_beam_radius ? "explicit" : "fallback";
+        profile.beam_radius_source = node.has_beam_radius ? "explicit" :
+            node.beam_radius_authored ? "malformed" : "gdtf-default";
+        profile.beam_radius_raw = node.beam_radius_raw;
         profile.has_projected_beam = is_projected_beam_type(profile.beam_type);
         resolve_luminous_flux(out, profile, node, patch);
-        if (profile.beam_radius_m <= 0.0 || profile.beam_angle_deg < 0.0 || profile.rectangle_ratio <= 0.0) {
+        if (profile.beam_radius_source == "malformed" || !std::isfinite(profile.beam_radius_m) || profile.beam_radius_m <= 0.0 || profile.beam_angle_deg < 0.0 || profile.rectangle_ratio <= 0.0) {
             profile.valid = false;
             out.diagnostics.push_back({"PVZ-GDTF-BEAM-PROFILE-INVALID", "warning", "Beam geometry profile contains invalid optical values.", patch.fixture_uuid + " geometry=" + node.gdtf_geometry_path});
         }

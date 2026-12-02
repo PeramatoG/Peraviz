@@ -413,6 +413,8 @@ Array PeravizLoader::serialize_node_records(const std::vector<peraviz::SceneNode
         d["has_field_angle"] = node.has_field_angle;
         d["field_angle"] = node.field_angle;
         d["has_beam_radius"] = node.has_beam_radius;
+        d["beam_radius_authored"] = node.beam_radius_authored;
+        d["beam_radius_raw"] = String::utf8(node.beam_radius_raw.c_str());
         d["beam_radius"] = node.beam_radius;
         d["has_beam_type"] = node.has_beam_type;
         d["beam_type"] = String::utf8(node.beam_type.c_str());
@@ -696,6 +698,7 @@ Dictionary PeravizLoader::serialize_compiled_scene(const peraviz::runtime::Compi
             optical["field_angle"] = profile.field_angle_deg;
             optical["official_beam_radius_m"] = profile.beam_radius_m;
             optical["beam_radius_source"] = String::utf8(profile.beam_radius_source.c_str());
+            optical["beam_radius_raw"] = String::utf8(profile.beam_radius_raw.c_str());
             optical["throw_ratio"] = profile.throw_ratio;
             optical["rectangle_ratio"] = profile.rectangle_ratio;
             optical["luminous_flux"] = profile.luminous_flux;

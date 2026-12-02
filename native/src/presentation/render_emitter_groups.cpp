@@ -191,8 +191,11 @@ std::vector<RenderEmitterGroup> compile_render_emitter_groups(const runtime::Com
         double depth=0;
         for (size_t i:candidate) {
             const auto offset=add(descriptors[i].origin,mul(group.origin,-1));
-            group.aperture_radius=std::max(group.aperture_radius,length(offset)+descriptors[i].aperture_radius);
-            depth=std::max(depth,std::abs(dot(offset,group.direction)));
+            // The aperture encloses circles projected onto the shared optical plane.
+            const double axial = dot(offset,group.direction);
+            const auto transverse = add(offset,mul(group.direction,-axial));
+            group.aperture_radius=std::max(group.aperture_radius,length(transverse)+descriptors[i].aperture_radius);
+            depth=std::max(depth,std::abs(axial));
         }
         group.packing_density=group.aperture_radius>0?area/(group.aperture_radius*group.aperture_radius):0;
         const bool compact=candidate.size()>=AggregationPolicy::minimum_members && first.reliable &&

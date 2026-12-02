@@ -44,6 +44,9 @@ varying vec3 optical_position;
 varying flat vec3 optical_camera;
 varying flat float intensity_response;
 varying flat float inside_volume;
+#ifdef PERAVIZ_WASH_DEPTH
+varying flat vec3 view_to_axial;
+#endif // PERAVIZ_WASH_DEPTH
 
 void vertex() {
 	float axial = use_normalized_gobo_topology ? clamp(0.5 - VERTEX.y, 0.0, 1.0) : clamp(0.5 - VERTEX.y / cone_height, 0.0, 1.0);
@@ -52,7 +55,12 @@ void vertex() {
 	}
 	// Cached topology Y is normalized; all attenuation coordinates are metres.
 	optical_position = vec3(VERTEX.x, axial * cone_height, VERTEX.z);
-	vec3 camera_local = (inverse(MODEL_MATRIX) * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz;
+	mat4 world_to_local = inverse(MODEL_MATRIX);
+	vec3 camera_local = (world_to_local * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz;
+	#ifdef PERAVIZ_WASH_DEPTH
+	vec3 local_y = vec3(world_to_local[0].y, world_to_local[1].y, world_to_local[2].y);
+	view_to_axial = -(local_y * mat3(INV_VIEW_MATRIX)) * (use_normalized_gobo_topology ? cone_height : 1.0);
+	#endif // PERAVIZ_WASH_DEPTH
 	float camera_axial = use_normalized_gobo_topology ? (0.5 - camera_local.y) * cone_height : 0.5 * cone_height - camera_local.y;
 	optical_camera = vec3(camera_local.x, camera_axial, camera_local.z);
 	float camera_radius = mix(topology_near_radius, topology_far_radius, camera_axial / cone_height);
@@ -142,9 +150,23 @@ void fragment() {
 			vec3 scene_view = scene_h.xyz / scene_h.w;
 			vec4 shell_h = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, FRAGCOORD.z, 1.0);
 			vec3 shell_view = shell_h.xyz / shell_h.w;
-			float ray_scale = length(scene_view) / max(-scene_view.z, 0.0001);
-			float gap = max((shell_view.z - scene_view.z) * ray_scale, 0.0);
-			density *= smoothstep(0.0, wash_intersection_width, gap);
+			// Samples share a pixel. The view-space distance is valid for both
+			// perspective and orthographic cameras, with Reverse-Z resolved above.
+			vec3 delta = scene_view - shell_view;
+			float feather = delta.z > 0.0 ? 0.0 : smoothstep(0.0, wash_intersection_width, length(delta));
+			// A shallow band behind the optical plane can be the emitting
+			// fixture itself. Release its feather near the aperture while
+			// opaque depth testing continues to occlude the complete shaft.
+			float protected_length = clamp(topology_near_radius * 2.0, 0.015, 0.20);
+			if (delta.z <= 0.0 && d < protected_length) {
+				float scene_axial = optical_position.y + dot(delta, view_to_axial);
+				float band = clamp(topology_near_radius * 0.5, 0.004, 0.025);
+				float at_origin = smoothstep(-band, -band * 0.35, scene_axial)
+					* (1.0 - smoothstep(0.0, 0.0005, scene_axial));
+				float release = at_origin * (1.0 - smoothstep(protected_length * 0.35, protected_length, d));
+				feather = mix(feather, 1.0, release);
+			}
+			density *= feather;
 		}
 	}
 	#endif // PERAVIZ_WASH_DEPTH

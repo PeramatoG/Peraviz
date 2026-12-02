@@ -13,6 +13,8 @@ static func migrate(settings: Dictionary) -> Dictionary:
 # partial live updates never introduce defaults or change the backend.
 static func migrate_saved(settings: Dictionary) -> Dictionary:
 	var result := migrate(settings)
+	if not result.has("lens_offset_m") and result.has("near_offset"):
+		result["lens_offset_m"] = result.near_offset
 	var profiles := preload("res://scripts/rendering/appearance_profiles.gd")
 	if result.has("appearance"): result["appearance"] = preload("res://scripts/rendering/appearance_snapshot.gd").read_project(result.appearance)
 	if not result.has("environment_ambient_energy_day"):
