@@ -5,6 +5,9 @@
 #include <charconv>
 #include <cmath>
 #include <limits>
+#include <iomanip>
+#include <locale>
+#include <sstream>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -42,11 +45,26 @@ inline std::optional<Placement> read_placement(std::string_view text) {
             skip();
             if (text.empty()) return {};
             if (text.front() == '+') text.remove_prefix(1);
+            // Apple's libc++ floating-point from_chars requires macOS 26.
+            // Keep the native library deployable to older macOS versions.
+#if defined(__APPLE__) || defined(PERAVIZ_FORCE_PORTABLE_MVR_FLOAT_IO)
+            std::istringstream number_stream{std::string(text)};
+            number_stream.imbue(std::locale::classic());
+            number_stream >> std::noskipws >> column[axis];
+            if (number_stream.fail() || !std::isfinite(column[axis]) || std::abs(column[axis]) > 1e30)
+                return {};
+            const size_t consumed = number_stream.eof()
+                ? text.size()
+                : static_cast<size_t>(number_stream.tellg());
+            if (consumed == 0) return {};
+            text.remove_prefix(consumed);
+#else
             const auto end = text.data() + text.size();
             const auto result = std::from_chars(text.data(), end, column[axis]);
             if (result.ec != std::errc() || !std::isfinite(column[axis]) || std::abs(column[axis]) > 1e30)
                 return {};
             text.remove_prefix(result.ptr - text.data());
+#endif
             if (!consume(axis == 2 ? '}' : ',')) return {};
         }
     }
@@ -56,6 +74,16 @@ inline std::optional<Placement> read_placement(std::string_view text) {
 
 // Produces locale-independent, round-trip-safe decimal spelling.
 inline std::string write_column(const Axis3 &column) {
+#if defined(__APPLE__) || defined(PERAVIZ_FORCE_PORTABLE_MVR_FLOAT_IO)
+    // Floating-point to_chars is only available from macOS 13.3. Use a
+    // classic-locale stream with enough digits for exact double round-trips.
+    std::ostringstream stream;
+    stream.imbue(std::locale::classic());
+    stream << std::setprecision(std::numeric_limits<double>::max_digits10) << '{';
+    for (int i = 0; i < 3; ++i)
+        stream << (column[i] == 0 ? 0.0 : column[i]) << (i == 2 ? '}' : ',');
+    return stream.str();
+#else
     std::string result = "{";
     for (int i = 0; i < 3; ++i) {
         char number[64];
@@ -65,6 +93,7 @@ inline std::string write_column(const Axis3 &column) {
         result += i == 2 ? '}' : ',';
     }
     return result;
+#endif
 }
 
 // Combines basis columns as an affine vector transform.

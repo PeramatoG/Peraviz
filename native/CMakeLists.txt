@@ -245,6 +245,15 @@ if(PERAVIZ_BUILD_GDEXTENSION AND WIN32)
 endif()
 
 if(BUILD_TESTING)
+    # No Godot or third-party link dependencies: also exercises the macOS
+    # fallback for floating-point charconv on Linux/Windows CI.
+    add_executable(peraviz_native_mvr_transform_portability_tests
+        tests/mvr_transform_portability_test.cpp
+    )
+    target_include_directories(peraviz_native_mvr_transform_portability_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_definitions(peraviz_native_mvr_transform_portability_tests PRIVATE PERAVIZ_FORCE_PORTABLE_MVR_FLOAT_IO=1)
+    add_test(NAME peraviz_native_mvr_transform_portability_tests COMMAND peraviz_native_mvr_transform_portability_tests)
+
     add_executable(peraviz_native_render_emitter_group_tests
         tests/render_emitter_groups_test.cpp
         src/presentation/control_groups.cpp

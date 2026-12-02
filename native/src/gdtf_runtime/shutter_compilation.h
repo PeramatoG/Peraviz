@@ -5,6 +5,7 @@
 #include "dmx/gdtf_xml_reader.h"
 #include "gdtf_runtime/shutter_contract.h"
 #include "gdtf_runtime/shutter_timing.h"
+#include "gdtf_runtime/shutter_physical_number.h"
 #include <algorithm>
 #include <charconv>
 #include <unordered_map>
@@ -17,11 +18,8 @@ inline double shutter_physical(tinyxml2::XMLElement *node,const char *name,doubl
     if (!raw) raw=node->Attribute(dmx::lower_ascii(name).c_str());
     if (!raw) return fallback;
     const auto text=dmx::trim_ascii(raw);
-    const char *first=text.data(),*last=first+text.size();
-    if (first!=last && *first=='+') ++first;
     double value=fallback;
-    const auto parsed=std::from_chars(first,last,value,std::chars_format::general);
-    if (parsed.ec!=std::errc() || parsed.ptr!=last || !std::isfinite(value)) { valid=false; return fallback; }
+    if (!parse_shutter_physical_number(text, value)) { valid=false; return fallback; }
     return value;
 }
 // Reads activation-container identity without interpreting manufacturer labels.

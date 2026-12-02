@@ -1,0 +1,303 @@
+name: macOS 26 ARM64 DMG (experimental)
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/package-macos26.yml'
+      - 'packaging/macos/**'
+      - 'export_presets.cfg'
+      - 'peraviz.gdextension'
+      - 'native/**'
+      - 'project.godot'
+      - 'startup_splash.tscn'
+      - 'scripts/ui/startup_splash.gd'
+      - 'assets/icons/app/peraviz_app.icns'
+      - 'VERSION'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos26-peraviz-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos-arm64:
+    runs-on: macos-26
+    timeout-minutes: 120
+    env:
+      GODOT_VERSION: '4.7.1'
+      VCPKG_COMMIT: '9d7f79f56ae1a9b4704d6a7fb8237e347a974133'
+      VCPKG_ROOT: ${{ github.workspace }}/.tools/vcpkg
+      VCPKG_DOWNLOADS: ${{ github.workspace }}/.cache/vcpkg-downloads
+      VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/.cache/vcpkg-binary,readwrite
+      LOG_DIR: ${{ github.workspace }}/out/macos26-logs
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # Fail fast before building native code if Godot cannot export ARM64 textures.
+      - name: Preflight macOS ARM64 Godot texture import requirements
+        run: |
+          set -euo pipefail
+          # No macOS-specific texture setting in the shared project:
+          # activate ASTC only in the macOS export job below.
+          if grep -Fqx 'textures/vram_compression/import_etc2_astc=true' project.godot; then
+            echo "Do not enable ASTC globally: it can break Windows/Linux packaging" >&2
+            exit 1
+          fi
+          grep -Fqx 'binary_format/architecture="arm64"' export_presets.cfg || {
+            echo "macOS ARM64 export preset is missing" >&2
+            exit 1
+          }
+
+      - name: Validate Apple Silicon runner and prepare tools
+        run: |
+          set -euo pipefail
+          test "$(uname -s)" = Darwin
+          test "$(uname -m)" = arm64
+          sw_vers
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-path
+          cmake --version
+          for p in ninja pkg-config autoconf automake libtool; do
+            brew list "$p" >/dev/null 2>&1 || brew install "$p"
+          done
+          version="$(tr -d '[:space:]' < VERSION)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "APP_VERSION=$version" >> "$GITHUB_ENV"
+          mkdir -p .tools .cache/vcpkg-downloads .cache/vcpkg-binary "$LOG_DIR" dist
+          git rev-parse HEAD | tee "$LOG_DIR/source.txt"
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .cache/vcpkg-downloads
+            .cache/vcpkg-binary
+          key: peraviz-macos26-arm64-v1-${{ env.VCPKG_COMMIT }}-${{ hashFiles('native/vcpkg.json') }}
+          restore-keys: |
+            peraviz-macos26-arm64-v1-${{ env.VCPKG_COMMIT }}-
+
+      - name: Bootstrap pinned vcpkg
+        run: |
+          set -euo pipefail
+          git clone --filter=blob:none https://github.com/microsoft/vcpkg.git "$VCPKG_ROOT"
+          git -C "$VCPKG_ROOT" checkout --detach "$VCPKG_COMMIT"
+          "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
+
+      - name: Verify portable MVR floating-point conversions (macOS 13 minimum)
+        run: |
+          set -euo pipefail
+          c++ -std=c++17 -O2 -Wall -Wextra -Werror \
+            -DPERAVIZ_FORCE_PORTABLE_MVR_FLOAT_IO=1 \
+            -I native/src native/tests/mvr_transform_portability_test.cpp \
+            -o out/mvr_transform_portability_test
+          ./out/mvr_transform_portability_test | tee "$LOG_DIR/mvr-transform-portability.log"
+
+      - name: Install matching Godot and export templates
+        run: |
+          set -euo pipefail
+          base="https://github.com/godotengine/godot-builds/releases/download/$GODOT_VERSION-stable"
+          prefix="Godot_v$GODOT_VERSION-stable"
+          mkdir -p out/godot-editor out/godot-templates
+          curl --fail --location --retry 3 "$base/$prefix"_macos.universal.zip -o out/godot-editor.zip
+          unzip -q out/godot-editor.zip -d out/godot-editor
+          godot_bin="$(find "$GITHUB_WORKSPACE/out/godot-editor" -type f -path '*/Contents/MacOS/Godot' -print -quit)"
+          test -n "$godot_bin" && test -s "$godot_bin"
+          chmod +x "$godot_bin"
+          "$godot_bin" --version | tee "$LOG_DIR/godot-version.log"
+          grep -q "^$GODOT_VERSION.stable" "$LOG_DIR/godot-version.log"
+          echo "GODOT_BIN=$godot_bin" >> "$GITHUB_ENV"
+          curl --fail --location --retry 3 "$base/$prefix"_export_templates.tpz -o out/godot-templates.tpz
+          unzip -q out/godot-templates.tpz -d out/godot-templates
+          test -s out/godot-templates/templates/macos.zip
+          template_dir="$HOME/Library/Application Support/Godot/export_templates/$GODOT_VERSION.stable"
+          mkdir -p "$template_dir"
+          cp -a out/godot-templates/templates/. "$template_dir/"
+          # Godot 4.7.1's official macOS ZIP contains only Universal 2
+          # executables; its ARM64 preset requires a named ARM64 executable.
+          # Derive a custom template with the ARM64 slice, and verify its ZIP.
+          python3 packaging/macos/make_arm64_template.py \
+            "$template_dir/macos.zip" "out/godot-arm64-macos-template.zip" \
+            2>&1 | tee "$LOG_DIR/arm64-template.log"
+          test -s out/godot-arm64-macos-template.zip
+
+      - name: Set version in CI export preset
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          path = Path("export_presets.cfg")
+          body = path.read_text()
+          prefix, rest = body.split("[preset.2.options]", 1)
+          for k in ("application/short_version", "application/version"):
+              old = f'{k}=""'
+              if rest.count(old) != 1:
+                  raise SystemExit(f"Unexpected export option {k}")
+              rest = rest.replace(old, f'{k}="{os.environ["APP_VERSION"]}"', 1)
+          # The ARM64 template is created from Godot's official Universal 2
+          # binary: keep the canonical ARM64 preset, don't silently create an
+          # unusable Universal 2 app with an ARM64-only GDExtension.
+          template = str(Path("out/godot-arm64-macos-template.zip").resolve())
+          key = 'custom_template/release=""'
+          if rest.count(key) != 1:
+              raise SystemExit("Unexpected macOS custom release template option")
+          rest = rest.replace(key, f'custom_template/release="{template}"', 1)
+          path.write_text(prefix + "[preset.2.options]" + rest)
+          project = Path("project.godot")
+          config = project.read_text()
+          if config.count("[rendering]\n") != 1:
+              raise SystemExit("Unexpected project rendering section")
+          astc = "textures/vram_compression/import_etc2_astc=true"
+          if astc in config:
+              raise SystemExit("ASTC should not be enabled globally")
+          project.write_text(config.replace("[rendering]\n", "[rendering]\n\n" + astc + "\n", 1))
+          PY
+          grep -Fqx 'textures/vram_compression/import_etc2_astc=true' project.godot
+          test -s out/godot-arm64-macos-template.zip
+          test -s assets/icons/app/peraviz_app.icns
+
+      - name: Build ARM64 Release GDExtension
+        run: |
+          set -euo pipefail
+          cmake -S native -B out/macos26-native -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+            -DVCPKG_TARGET_TRIPLET=arm64-osx \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
+            -DBUILD_TESTING=OFF \
+            2>&1 | tee "$LOG_DIR/cmake-configure.log"
+          cmake --build out/macos26-native --target peraviz_native --parallel 4 \
+            2>&1 | tee "$LOG_DIR/cmake-build.log"
+          test -s bin/libperaviz_native.dylib
+          test "$(lipo -archs bin/libperaviz_native.dylib)" = arm64
+          otool -L bin/libperaviz_native.dylib | tee "$LOG_DIR/native-dependencies.txt"
+
+      - name: Export macOS app and inspect native library
+        run: |
+          set -euo pipefail
+          "$GODOT_BIN" --headless --path . --import --log-file "$LOG_DIR/godot-import.log" \
+            2>&1 | tee "$LOG_DIR/godot-import-console.log"
+          "$GODOT_BIN" --headless --path . --export-release "macOS ARM64" "dist/Peraviz.app" \
+            --log-file "$LOG_DIR/godot-export.log" \
+            2>&1 | tee "$LOG_DIR/godot-export-console.log"
+          app=dist/Peraviz.app
+          test -s "$app/Contents/Info.plist"
+          plist="$app/Contents/Info.plist"
+          name="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" = "org.peramato.peraviz"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" = "$APP_VERSION"
+          test -x "$app/Contents/MacOS/$name"
+          test "$(lipo -archs "$app/Contents/MacOS/$name")" = arm64
+          test -s "$app/Contents/Resources/$name.pck"
+          find "$app/Contents" -maxdepth 3 -type f -print | sort | tee "$LOG_DIR/app-contents.log"
+          native="$app/Contents/Frameworks/libperaviz_native.dylib"
+          test -s "$native" || { echo "GDExtension not staged under Frameworks" >&2; exit 1; }
+          # Godot's ad-hoc signing changes dylib bytes; compare the Mach-O
+          # UUID, which identifies the native build and survives signing.
+          source_uuid="$(dwarfdump --uuid bin/libperaviz_native.dylib | awk '{print $2}')"
+          exported_uuid="$(dwarfdump --uuid "$native" | awk '{print $2}')"
+          test -n "$source_uuid" && test "$source_uuid" = "$exported_uuid" || {
+            echo "Exported dylib UUID does not match the compiled Release library" >&2
+            exit 1
+          }
+          test "$(lipo -archs "$native")" = arm64
+          otool -L "$native" | tee "$LOG_DIR/exported-native-dependencies.txt"
+
+      - name: Stage licenses and ad-hoc sign
+        run: |
+          set -euo pipefail
+          app=dist/Peraviz.app
+          for notice in LICENSE.txt LICENSE-NDI-EXCEPTION.txt THIRD_PARTY_NOTICES.md assets/ui/LICENSE.txt scripts/shaders/custom_footprint.LICENSE.txt; do
+            dst="$app/Contents/Resources/Notices/$notice"
+            mkdir -p "$(dirname "$dst")"
+            cp "$notice" "$dst"
+          done
+          while IFS= read -r -d '' dylib; do
+            codesign --force --sign - --timestamp=none "$dylib"
+          done < <(find "$app/Contents/Frameworks" -type f -name '*.dylib' -print0)
+          codesign --force --deep --sign - --timestamp=none "$app"
+          codesign --verify --deep --verbose=2 "$app" 2>&1 | tee "$LOG_DIR/codesign-verify.log"
+          plutil -lint "$app/Contents/Info.plist"
+
+      - name: Smoke-test exported ARM64 app headlessly
+        run: |
+          set -euo pipefail
+          app=dist/Peraviz.app
+          name="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
+          "$GITHUB_WORKSPACE/$app/Contents/MacOS/$name" --headless --audio-driver Dummy --quit-after 12 \
+            2>&1 | tee "$LOG_DIR/app-headless-smoke.log"
+          grep -q 'PeravizStartup.*Viewer ready' "$LOG_DIR/app-headless-smoke.log"
+          if grep -Eq 'SCRIPT ERROR:|Failed to load script|Could not preload resource file|GDExtension dynamic library not found' "$LOG_DIR/app-headless-smoke.log"; then
+            echo "Packaged macOS app reported startup errors" >&2
+            exit 1
+          fi
+
+      - name: Package DMG and ZIP
+        run: |
+          set -euo pipefail
+          dmg="dist/Peraviz-$APP_VERSION-macOS26-arm64.dmg"
+          stage="$(mktemp -d)"
+          cp -R dist/Peraviz.app "$stage/Peraviz.app"
+          ln -s /Applications "$stage/Applications"
+          hdiutil create -volname Peraviz -srcfolder "$stage" -ov -format UDZO "$dmg" \
+            2>&1 | tee "$LOG_DIR/dmg-create.log"
+          test -s "$dmg"
+          ditto -c -k --sequesterRsrc --keepParent dist/Peraviz.app \
+            "dist/Peraviz-$APP_VERSION-macOS26-arm64-app.zip"
+          rm -rf "$stage"
+          shasum -a 256 "$dmg" "dist/Peraviz-$APP_VERSION-macOS26-arm64-app.zip" | tee "$LOG_DIR/package-hashes.log"
+
+      - name: Verify mounted DMG
+        run: |
+          set -euo pipefail
+          dmg="$GITHUB_WORKSPACE/dist/Peraviz-$APP_VERSION-macOS26-arm64.dmg"
+          hdiutil verify "$dmg" 2>&1 | tee "$LOG_DIR/dmg-verify.log"
+          mountpoint="$(mktemp -d)"
+          cleanup() {
+            hdiutil detach "$mountpoint" >/dev/null 2>&1 || true
+            rmdir "$mountpoint" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          hdiutil attach "$dmg" -readonly -nobrowse -mountpoint "$mountpoint" \
+            2>&1 | tee "$LOG_DIR/dmg-mount.log"
+          app="$mountpoint/Peraviz.app"
+          test -s "$app/Contents/Info.plist"
+          test -s "$app/Contents/Frameworks/libperaviz_native.dylib"
+          name="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
+          test -x "$app/Contents/MacOS/$name"
+          test "$(lipo -archs "$app/Contents/MacOS/$name")" = arm64
+          codesign --verify --deep --verbose=2 "$app"
+          test -L "$mountpoint/Applications"
+          test "$(readlink "$mountpoint/Applications")" = /Applications
+
+      - name: Upload experimental macOS DMG + ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: Peraviz-macOS26-arm64-${{ github.run_number }}
+          path: |
+            dist/Peraviz-*-macOS26-arm64.dmg
+            dist/Peraviz-*-macOS26-arm64-app.zip
+          if-no-files-found: error
+          retention-days: 21
+
+      - name: Upload diagnostics even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Peraviz-macOS26-logs-${{ github.run_number }}
+          path: |
+            out/macos26-logs
+            out/macos26-native/CMakeCache.txt
+          if-no-files-found: warn
+          retention-days: 14
