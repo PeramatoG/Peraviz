@@ -57,12 +57,21 @@ Canonical placement edits are included as Matrix children in scene.mvr. See [Sce
 
 Peraviz visual settings captured from the current runtime settings where available. The file is a JSON object and is ready for future expansion as additional visual-only project state becomes stable.
 
-An optional `appearance` object records `version: 1`, a stable profile ID in
-`profile`, and optional finite `ambient` and `haze` values between 0 and 1.
-An absent value derives from the selected profile and the underlying project
-configuration. Explicit zero persists. Older files and unsupported profile
-IDs use Standard. The project saves the underlying beam and fog density
-settings independently of the appearance object.
+An optional `appearance` object records `version: 2` and a stable
+`profile` ID. Built-in profiles save only optional working overrides.
+`custom_1` through `custom_4` require a self-contained `snapshot` with its
+schema version, name, source, environment and captured optical settings.
+A live Custom can save a separate `playhead`. Optional `ambient`, `haze`
+and `gains` preserve working adjustments, including explicit zero. Custom
+`haze` is keyed by medium and uses internal density units, while the
+factory `haze` field uses a normalized ratio.
+
+A reader validates the primitive snapshot fields, including RGBA arrays,
+two-component directions, bounded numbers and known identifiers. The
+underlying visual settings remain independent. Missing or unsupported
+appearance records use Standard. A version 1 factory record, including
+optional normalized ambient and haze, migrates on read. Reopening a Custom
+project uses its embedded snapshot irrespective of global slot contents.
 [Visual Appearance Profiles](visual-appearance-profiles.md)
 
 ### `fixture_overrides.json`

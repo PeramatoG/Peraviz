@@ -1,5 +1,7 @@
 # Peraviz v0.x.x
 
+- Added four named Custom appearance slots with save, overwrite, rename and clear. PVZ projects preserve their own copies. The lightbulb adds lens, footprint and beam intensity controls alongside ambient and haze.
+
 - Updated the README and project documentation to reflect the implemented editing, rendering, project activation and build workflows, with explicit standards and support boundaries.
 
 - Studio pairs a distinct pastel sky with a reflective floor and polished scenery. Technical Neutral shows matte gray mesh faces with restrained shadows, colored fixture projections and Forward+ outlines. Both profiles give colored shafts more separation from bright backgrounds.
