@@ -102,23 +102,6 @@ jobs:
             -o out/mvr_transform_portability_test
           ./out/mvr_transform_portability_test | tee "$LOG_DIR/mvr-transform-portability.log"
 
-      - name: Build ARM64 Release GDExtension
-        run: |
-          set -euo pipefail
-          cmake -S native -B out/macos26-native -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
-            -DVCPKG_TARGET_TRIPLET=arm64-osx \
-            -DCMAKE_OSX_ARCHITECTURES=arm64 \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
-            -DBUILD_TESTING=OFF \
-            2>&1 | tee "$LOG_DIR/cmake-configure.log"
-          cmake --build out/macos26-native --target peraviz_native --parallel 4 \
-            2>&1 | tee "$LOG_DIR/cmake-build.log"
-          test -s bin/libperaviz_native.dylib
-          test "$(lipo -archs bin/libperaviz_native.dylib)" = arm64
-          otool -L bin/libperaviz_native.dylib | tee "$LOG_DIR/native-dependencies.txt"
-
       - name: Install matching Godot and export templates
         run: |
           set -euo pipefail
@@ -182,6 +165,23 @@ jobs:
           grep -Fqx 'textures/vram_compression/import_etc2_astc=true' project.godot
           test -s out/godot-arm64-macos-template.zip
           test -s assets/icons/app/peraviz_app.icns
+
+      - name: Build ARM64 Release GDExtension
+        run: |
+          set -euo pipefail
+          cmake -S native -B out/macos26-native -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+            -DVCPKG_TARGET_TRIPLET=arm64-osx \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
+            -DBUILD_TESTING=OFF \
+            2>&1 | tee "$LOG_DIR/cmake-configure.log"
+          cmake --build out/macos26-native --target peraviz_native --parallel 4 \
+            2>&1 | tee "$LOG_DIR/cmake-build.log"
+          test -s bin/libperaviz_native.dylib
+          test "$(lipo -archs bin/libperaviz_native.dylib)" = arm64
+          otool -L bin/libperaviz_native.dylib | tee "$LOG_DIR/native-dependencies.txt"
 
       - name: Export macOS app and inspect native library
         run: |
