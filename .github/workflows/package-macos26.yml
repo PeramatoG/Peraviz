@@ -77,6 +77,15 @@ jobs:
           git -C "$VCPKG_ROOT" checkout --detach "$VCPKG_COMMIT"
           "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
 
+      - name: Verify portable MVR floating-point conversions (macOS 13 minimum)
+        run: |
+          set -euo pipefail
+          c++ -std=c++17 -O2 -Wall -Wextra -Werror \
+            -DPERAVIZ_FORCE_PORTABLE_MVR_FLOAT_IO=1 \
+            -I native/src native/tests/mvr_transform_portability_test.cpp \
+            -o out/mvr_transform_portability_test
+          ./out/mvr_transform_portability_test | tee "$LOG_DIR/mvr-transform-portability.log"
+
       - name: Build ARM64 Release GDExtension
         run: |
           set -euo pipefail
