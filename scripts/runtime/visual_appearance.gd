@@ -34,8 +34,8 @@ func choices() -> Array[Dictionary]:
 	for id: String in Profiles.factory_ids():
 		rows.append({"id": id, "name": Profiles.label(id), "factory": true, "populated": true})
 	for id: String in Profiles.CUSTOM_IDS:
-		var slot := _prefs.custom_profile(id)
-		rows.append({"id": id, "name": slot.get("name", Profiles.label(id)), "factory": false, "populated": not slot.is_empty()})
+		var snapshot := _prefs.custom_profile(id)
+		rows.append({"id": id, "name": snapshot.get("name", Profiles.label(id)), "factory": false, "populated": not snapshot.is_empty()})
 	return rows
 
 func slot(id: String) -> Dictionary:

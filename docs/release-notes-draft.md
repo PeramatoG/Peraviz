@@ -1,6 +1,6 @@
 # Peraviz v0.x.x
 
-- Added four named Custom appearance slots with save, overwrite, rename and clear. PVZ projects preserve their own copies. The lightbulb adds lens, footprint and beam intensity controls alongside ambient and haze.
+- Added four named Custom appearance slots with per-slot save and rename icons. Saving updates the slot in place and keeps its name. The rename dialog also offers clearing the slot. PVZ projects preserve their own copies. The lightbulb adds lens, footprint and beam intensity controls alongside ambient and haze.
 
 - Updated the README and project documentation to reflect the implemented editing, rendering, project activation and build workflows, with explicit standards and support boundaries.
 

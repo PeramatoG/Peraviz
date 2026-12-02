@@ -156,10 +156,24 @@ func _exercise_controls() -> void:
 	app._apply_visual_settings({"beam_presentation": 3, "enable_realtime_spotlights": false})
 	test.check(not popup._footprint.editable and not popup._haze.editable, "Unavailable controls are disabled")
 	var destination: Dictionary = state.slot("custom_3")
-	popup._slot_action(0, "custom_3")
-	test.check(popup._dialog.visible and popup._dialog.title == "Overwrite appearance" and state.slot("custom_3") == destination,
-		"Overwriting a populated slot waits for an explicit confirmation")
-	popup._dialog.hide()
+	popup._save_buttons["custom_3"].pressed.emit()
+	test.check(popup.visible and not popup._dialog.visible and state.profile == "custom_3"
+		and state.slot("custom_3").name == destination.name and not state.is_modified(),
+		"Save overwrites directly and retains the slot name")
+	popup._rename_buttons["custom_3"].pressed.emit()
+	test.check(popup._dialog.visible and popup._dialog.title == "Rename appearance", "Rename opens the name field")
+	popup._dialog._entry.text = "Balcony"
+	popup._dialog.confirmed.emit()
+	test.check(state.slot("custom_3").name == "Balcony" and not popup._dialog.visible, "Rename publishes the new name")
+	state.clear_custom("custom_4")
+	anchor.pressed.emit()
+	test.check(popup._options["custom_4"].disabled and popup._rename_buttons["custom_4"].disabled,
+		"An empty slot can be saved before it can be selected or renamed")
+	popup._save_buttons["custom_4"].pressed.emit()
+	test.check(state.profile == "custom_4" and state.slot("custom_4").name == "Custom 4" and not popup._dialog.visible,
+		"Saving an empty slot uses its default name")
+	popup._options["custom_3"].pressed.emit()
+	test.check(state.profile == "custom_3" and popup._options["custom_3"].button_pressed, "Clicking a saved slot activates it")
 	popup.hide()
 
 func _exercise_project() -> void:
@@ -194,9 +208,17 @@ func _exercise_project() -> void:
 		"Reset restores embedded values rather than the replacement global slot")
 	test.check(revision == app._active_beam_renderer._resource_revision and Updates.counters(app) == counters,
 		"Resetting nonstructural gains retains renderer resources")
-	state.select_profile("custom_2", true)
-	test.check(state.display_name() == "Replacement" and not state.is_detached(), "Explicit global recall detaches the project baseline")
-	test.check(state.clear_custom("custom_2") == OK and state.is_detached() and state.display_name() == "Replacement (Detached)",
+	var anchor: Button = app.app_shell._toolbar.get_node("Appearance")
+	anchor.pressed.emit()
+	var popup: PopupPanel = anchor.get_child(0)
+	popup._options["custom_2"].pressed.emit()
+	test.check(state.display_name() == "Replacement" and not state.is_detached(),
+		"Clicking the global slot replaces the distinct active project snapshot")
+	popup._rename_buttons["custom_2"].pressed.emit()
+	popup._dialog._clear_button.pressed.emit()
+	test.check(popup._dialog.title == "Clear appearance" and not state.slot("custom_2").is_empty(), "Clear waits for confirmation")
+	popup._dialog.confirmed.emit()
+	test.check(state.slot("custom_2").is_empty() and state.is_detached() and state.display_name() == "Replacement (Detached)",
 		"Clearing the active global slot retains the working appearance")
 	preferences.load_from_disk()
 	test.check(preferences.custom_profile("custom_2").is_empty(), "Clear persists")

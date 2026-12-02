@@ -3,13 +3,12 @@ extends ConfirmationDialog
 const Snapshot = preload("res://scripts/rendering/appearance_snapshot.gd")
 const Profiles = preload("res://scripts/rendering/appearance_profiles.gd")
 
-enum Action { SAVE, RENAME, CLEAR }
-
 var _appearance: RefCounted
 var _entry: LineEdit
 var _status: Label
+var _clear_button: Button
 var _slot := ""
-var _action := Action.SAVE
+var _clearing := false
 
 func configure(appearance: RefCounted) -> void:
 	_appearance = appearance
@@ -27,42 +26,40 @@ func configure(appearance: RefCounted) -> void:
 	_status = Label.new()
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	fields.add_child(_status)
+	_clear_button = add_button("Clear slot…", false, "clear_slot")
+	custom_action.connect(func(_action: StringName) -> void: _confirm_clear())
 	confirmed.connect(_commit)
 
-func open_for(action: Action, id: String) -> void:
-	_action = action
+func open_for(id: String) -> void:
 	_slot = id
-	var saved: Dictionary = _appearance.slot(id)
-	_entry.text = saved.get("name", Profiles.label(id))
-	_entry.visible = action != Action.CLEAR
+	_clearing = false
+	_entry.text = _appearance.slot(id).get("name", Profiles.label(id))
+	_entry.show()
+	_clear_button.show()
 	_status.text = ""
-	match action:
-		Action.SAVE:
-			title = "Save appearance" if saved.is_empty() else "Overwrite appearance"
-			dialog_text = "Save the current appearance to this slot." if saved.is_empty() else "Replace the saved appearance in %s?" % Profiles.label(id)
-			ok_button_text = "Save" if saved.is_empty() else "Overwrite"
-		Action.RENAME:
-			title = "Rename appearance"
-			dialog_text = "Enter a new name for this appearance."
-			ok_button_text = "Rename"
-		Action.CLEAR:
-			title = "Clear appearance"
-			dialog_text = "Clear the saved appearance from %s?" % Profiles.label(id)
-			ok_button_text = "Clear"
+	title = "Rename appearance"
+	dialog_text = "Enter a new name for this appearance."
+	ok_button_text = "Rename"
 	_validate(_entry.text)
 	popup_centered(Vector2i(320, 0))
-	if _entry.visible:
-		_entry.grab_focus()
-		_entry.select_all()
+	_entry.grab_focus()
+	_entry.select_all()
+
+func _confirm_clear() -> void:
+	_clearing = true
+	_entry.hide()
+	_clear_button.hide()
+	_status.text = ""
+	title = "Clear appearance"
+	dialog_text = "Clear the saved appearance from %s?" % Profiles.label(_slot)
+	ok_button_text = "Clear"
+	_validate(_entry.text)
+	get_cancel_button().grab_focus()
 
 func _validate(value: String) -> void:
-	get_ok_button().disabled = _action != Action.CLEAR and Snapshot.valid_name(value).is_empty()
+	get_ok_button().disabled = not _clearing and Snapshot.valid_name(value).is_empty()
 
 func _commit() -> void:
-	var result: Error
-	match _action:
-		Action.SAVE: result = _appearance.save_custom(_slot, _entry.text)
-		Action.RENAME: result = _appearance.rename_custom(_slot, _entry.text)
-		Action.CLEAR: result = _appearance.clear_custom(_slot)
+	var result: Error = _appearance.clear_custom(_slot) if _clearing else _appearance.rename_custom(_slot, _entry.text)
 	if result == OK: hide()
 	else: _status.text = "Could not save appearance preferences. %s" % error_string(result)

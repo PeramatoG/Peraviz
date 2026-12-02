@@ -119,8 +119,10 @@ static func read_haze(value: Variant) -> Dictionary:
 		Profiles.SHARED_HAZE: Profiles.haze_max(Profiles.SHARED_HAZE)})
 
 static func bounded(value: Variant, lower: float, upper: float) -> Variant:
-	if typeof(value) not in [TYPE_FLOAT, TYPE_INT] or not is_finite(float(value)): return null
-	return float(value) if value >= lower and value <= upper else null
+	if typeof(value) not in [TYPE_FLOAT, TYPE_INT]: return null
+	var number := float(value)
+	if not is_finite(number) or number < lower or number > upper: return null
+	return number
 
 static func _components(value: Variant, count: int, lower: float, upper: float) -> Array:
 	if value is not Array or value.size() != count: return []

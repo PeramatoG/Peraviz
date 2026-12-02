@@ -1,19 +1,18 @@
 # Visual Appearance Profiles
 
 The viewer lightbulb opens the four read-only factory profiles, four user
-slots and five live controls. Use **Save appearance as…** to save the working
-look. Choosing an empty slot opens the naming dialog. The **More** menu
-supports saving to a slot, recalling its global snapshot, renaming it and
-clearing it. Replacing or clearing a populated slot asks for confirmation.
+slots and five live controls. Click a populated Custom to activate it. The
+disk icon saves the current appearance to that slot immediately and retains
+its name, or uses the default name for an empty slot. The pencil opens the
+rename dialog, where **Clear slot…** remains available with confirmation.
 Names accept up to 48 characters.
 
 Temporary changes show **Modified**. **Reset adjustments** restores the
 selected baseline. Selecting another profile drops working adjustments.
 Selecting the active profile again preserves them. Clearing the active slot
 keeps the working appearance selected as **(Detached)**. A project snapshot
-that differs from the current global slot shows **(Project)**. Use **Recall
-saved global profile** for an explicit switch or save the working copy to any
-slot.
+that differs from the current global slot shows **(Project)**. Click the
+populated global slot to switch explicitly to its saved appearance.
 
 ## Environment and ground
 
