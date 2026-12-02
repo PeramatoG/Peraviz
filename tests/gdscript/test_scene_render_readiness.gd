@@ -83,7 +83,13 @@ func _run() -> void:
 	failed_readiness.draw_ack_signal = never_draws.acknowledged
 	failed_readiness.can_present = func() -> bool: return true
 	failed_readiness.no_ack_timeout_us = 50000
-	result = await preload("res://scripts/scene_loading/scene_import_coordinator.gd").load_scene(app, path, "mvr", false, failed_readiness)
+	app._appearance.select_profile("studio")
+	app._appearance.set_gain(13.0, "beam_multiplier")
+	var failed_project := {"visual_settings": {"appearance": {"version": 2, "profile": "programming"},
+		"beam_multiplier": 27.0}}
+	result = await preload("res://scripts/scene_loading/scene_import_coordinator.gd").load_scene(app, path, "pvz", false, failed_readiness, failed_project)
+	test.check(app._appearance.profile == "studio" and app._visual_settings.beam_multiplier == 13.0,
+		"A failed import restores the previous appearance and working gains")
 	test.check(not result.get("ok", true) and result.get("error", "") == failed_readiness.error_message, "Coordinator propagates lost graphical readiness as failure")
 	test.check(app._node_index.is_empty() and not app._scene_loading and app._scene_load_failed and not app._fixture_light_apply_service.is_dense_presentation_active(), "Failed readiness retires targets and releases loading ownership")
 	app._clear_scene()

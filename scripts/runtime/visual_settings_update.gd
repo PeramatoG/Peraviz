@@ -111,6 +111,8 @@ static func apply_values(loader: Node, changes: Dictionary) -> void:
 			for key in ["gain_replay_us", "native_beam_parameter_writes", "native_beam_visibility_writes", "surface_gain_writes"]:
 				loader._live_settings_trace[key] = replay.get(key, 0)
 	elif adapter == null:
+		if lenses: service.replay_fallback_lenses(float(loader._visual_settings.get("lens_emission_multiplier", 1.0)))
+		if not shafts and not surfaces: return
 		for lights in loader._fixture_emitter_light_cache.values():
 			for light in lights:
 				if shafts:

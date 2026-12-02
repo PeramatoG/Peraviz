@@ -156,6 +156,7 @@ var _active_beam_renderer: BeamRendererBase
 var _active_beam_mode: int = -1
 var _active_beam_presentation: int = 1
 var _shared_haze_controller: SharedHazeController
+var _project_visual_settings := {}
 var _appearance := preload("res://scripts/runtime/visual_appearance.gd").new()
 
 const BeamRendererBaseScript = preload("res://scripts/beam_renderers/beam_renderer_base.gd")
@@ -475,13 +476,14 @@ func _initialize_beam_renderers() -> void:
 
 var _live_settings_trace: Dictionary = {}
 
-func _apply_visual_settings(settings: Dictionary, initialize_environment: bool = false) -> void:
+func _apply_visual_settings(settings: Dictionary, initialize_environment: bool = false, notify_appearance: bool = true) -> void:
 	if settings.has("spot_multiplier") and not settings.has("footprint_multiplier"):
 		settings = VisualSettingsMigration.migrate(settings)
-	var previous_settings: Dictionary = _visual_settings.duplicate(true)
-	for key in _visual_settings.keys():
-		if settings.has(key):
-			_visual_settings[key] = settings[key]
+	var previous_settings: Dictionary = _visual_settings.duplicate()
+	if _project_visual_settings.is_empty(): _project_visual_settings = _visual_settings.duplicate()
+	for key in _project_visual_settings:
+		if settings.has(key): _project_visual_settings[key] = settings[key]
+	_appearance.compose(_project_visual_settings, _visual_settings)
 
 	var updates = preload("res://scripts/runtime/visual_settings_update.gd")
 	var changed: Dictionary = updates.changed(previous_settings, _visual_settings)
@@ -502,7 +504,7 @@ func _apply_visual_settings(settings: Dictionary, initialize_environment: bool =
 		_fixture_light_apply_service.refresh_dense_renderer()
 	else:
 		updates.apply_values(self, changed)
-	_appearance.notify_settings_changed()
+	if notify_appearance: _appearance.notify_settings_changed()
 	if trace:
 		_live_settings_trace["settings_apply_us"] = Time.get_ticks_usec() - started
 		_live_settings_trace["structural_refreshes"] = 1 if updates.structural(changed) else 0
@@ -697,7 +699,7 @@ func _on_save_project_selected(path: String) -> void:
 		path,
 		_loaded_mvr_path,
 		_read_peraviz_version(),
-		_appearance.with_saved_appearance(_visual_settings),
+		_appearance.with_saved_appearance(_project_visual_settings),
 		_collect_dmx_project_settings(),
 		_collect_app_state("pvz"),
 		app_shell.document.native,
@@ -751,14 +753,13 @@ func _restore_dmx_project_settings(settings: Dictionary) -> void:
 			_status_presenter.notify("Project opened, but DMX could not be auto-started.", StatusPresenter.Severity.WARNING)
 
 func _restore_visual_project_settings(settings: Variant) -> void:
-	if settings is not Dictionary:
-		return
+	if settings is not Dictionary: settings = {}
 	var visual_settings: Dictionary = VisualSettingsWindow.DEFAULT_SETTINGS.duplicate(true)
 	visual_settings.merge(VisualSettingsMigration.migrate_saved(settings as Dictionary), true)
+	_appearance.restore(settings.get("appearance"), false)
 	_apply_visual_settings(visual_settings, true)
-	_appearance.restore(settings.get("appearance"))
 	if visual_settings_window != null and visual_settings_window.has_method("configure"):
-		visual_settings_window.call("configure", _visual_settings)
+		visual_settings_window.call("configure", _project_visual_settings)
 
 func _collect_app_state(file_type_for_state: String) -> Dictionary:
 	return {

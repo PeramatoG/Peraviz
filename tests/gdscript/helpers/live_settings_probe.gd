@@ -1,5 +1,8 @@
 extends RefCounted
 
+const Profiles = preload("res://scripts/rendering/appearance_profiles.gd")
+const Updates = preload("res://scripts/runtime/visual_settings_update.gd")
+
 # Opt-in production-import workload; timings are CPU settings work, never GPU claims.
 static func run(owner: SceneTree) -> void:
 	await owner._load(owner._generate(false, true))
@@ -36,10 +39,29 @@ static func run(owner: SceneTree) -> void:
 		if entry[0] == "beam_active":
 			var completed: Dictionary = await owner._completed()
 			owner.runtime._sectioned_visual_frame_applier.apply_snapshot(completed, owner.app, owner.service, 0.016, owner.runtime, owner.runtime._native_fixture_uuids_by_id, owner.runtime._fixture_nodes)
+	_measure_appearance(owner)
 	owner.app._clear_scene()
 	owner.app.queue_free()
 	await owner.process_frame
 	owner.quit(0 if owner.test.failures.is_empty() else 1)
+
+static func _measure_appearance(owner: SceneTree) -> void:
+	var loader: Node = owner.app
+	var appearance: RefCounted = loader._appearance
+	var before := Updates.counters(loader)
+	var saved_revision: int = loader._active_beam_renderer._resource_revision
+	var totals := {}
+	for key in ["ambient", "haze", Profiles.LENS_GAIN, Profiles.BEAM_GAIN, Profiles.FOOTPRINT_GAIN]:
+		var start := Time.get_ticks_usec()
+		for i in range(24):
+			match key:
+				"ambient": appearance.set_ambient(float(i) / 30.0)
+				"haze": appearance.set_haze(float(i) / 30.0)
+				_: appearance.set_gain(float(i) * float(Profiles.GAINS[key]) / 30.0, key)
+		totals[key] = (Time.get_ticks_usec() - start) / 24.0
+	appearance.reset_adjustments()
+	print("APPEARANCE_SLIDER_COST ", JSON.stringify({"mean_us": totals, "resource_counters_before": before,
+		"resource_counters_after": Updates.counters(loader), "shaft_revision": [saved_revision, loader._active_beam_renderer._resource_revision]}))
 
 # Reuse both production-imported group layouts. Assert identity and values, not
 # an arbitrary timing threshold; this runs in normal CI as part of the group test.
@@ -126,7 +148,21 @@ static func exercise(owner: SceneTree) -> void:
 	owner.runtime._native_visual_runtime.submit_universe_frame(0, owner.dmx)
 	var frame: Dictionary = owner.service.consume_native_snapshot(owner.runtime._native_visual_runtime, owner.runtime._sectioned_visual_frame_applier.schema_generation())
 	if not frame.get("pending", false): owner.runtime._sectioned_visual_frame_applier.apply_snapshot(frame, loader, owner.service, 0.016, owner.runtime, owner.runtime._native_fixture_uuids_by_id, owner.runtime._fixture_nodes)
-	loader._apply_visual_settings({"beam_multiplier": 13.0, "footprint_multiplier": 0.35, "lens_emission_multiplier": 0.4})
+	var appearance: RefCounted = loader._appearance
+	var generation: int = owner.runtime._runtime_generation
+	var active_baseline: Dictionary = updates.counters(loader)
+	appearance.set_gain(0.0, Profiles.BEAM_GAIN)
+	appearance.set_gain(0.0, Profiles.FOOTPRINT_GAIN)
+	appearance.set_gain(0.0, Profiles.LENS_GAIN)
+	check_lenses(owner, 0.0)
+	appearance.set_gain(13.0, Profiles.BEAM_GAIN)
+	appearance.set_gain(0.35, Profiles.FOOTPRINT_GAIN)
+	appearance.set_gain(0.4, Profiles.LENS_GAIN)
+	var active_after: Dictionary = updates.counters(loader)
+	owner.test.check(generation == owner.runtime._runtime_generation, "Quick appearance gains preserve native routing")
+	for key in active_baseline:
+		if key != "script_beam_parameter_writes":
+			owner.test.check(active_baseline[key] == active_after[key], "Quick gains preserve active DMX resource count: " + key)
 	frame = await owner._completed()
 	owner.runtime._sectioned_visual_frame_applier.apply_snapshot(frame, loader, owner.service, 0.016, owner.runtime, owner.runtime._native_fixture_uuids_by_id, owner.runtime._fixture_nodes)
 	for row in adapter._render_bindings.rows:
@@ -141,7 +177,9 @@ static func exercise(owner: SceneTree) -> void:
 		var expected: float = (held[5] if held[5] > 0 else held[4]) * 0.35 if held[11] > 0 else 0.0
 		owner.test.check(is_equal_approx(adapter._native.footprint_values(volumes[index].material_override.get_rid())[3], expected), "Completed physical surface update retains the newest visual gain")
 	check_lenses(owner, 0.4)
-	loader._apply_visual_settings({"beam_multiplier": 20.0, "footprint_multiplier": 0.6, "lens_emission_multiplier": 1.0})
+	appearance.reset_adjustments()
+	owner.test.check(loader._visual_settings.beam_multiplier == 20.0 and loader._visual_settings.footprint_multiplier == 0.6
+		and loader._visual_settings.lens_emission_multiplier == 1.0, "Quick reset restores the underlying optical gains")
 
 # Compare actual native renderer caches with exact per-output physical Color/Dimmer.
 static func check_lenses(owner: SceneTree, gain: float) -> void:

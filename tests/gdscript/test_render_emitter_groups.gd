@@ -140,6 +140,8 @@ func _lens_graphics_probe() -> void:
 		runtime._native_visual_runtime.submit_universe_frame(universe,dmx)
 	var frame: Dictionary = await _completed()
 	runtime._sectioned_visual_frame_applier.apply_snapshot(frame,app,service,0.016,runtime,runtime._native_fixture_uuids_by_id,runtime._fixture_nodes)
+	var gain: float = 1.43
+	app._appearance.set_gain(gain, "lens_emission_multiplier")
 	var viewport := SubViewport.new()
 	viewport.size = Vector2i(512,512)
 	viewport.own_world_3d = true
@@ -204,7 +206,9 @@ func _lens_graphics_probe() -> void:
 			max_error = maxf(max_error,maxf(absf(reference.r-actual.r),maxf(absf(reference.g-actual.g),absf(reference.b-actual.b))))
 	test.check(lit_pixels > 1000 and max_error == 0.0, "Real graphics backend preserves reference lens pixels, including nonempty independent colors")
 	test.check(stats[1].draw_calls < stats[0].draw_calls, "RenderingServer reports fewer actual draw calls for admitted apertures")
-	print("GPU_LENS_GRAPHICS ", JSON.stringify({"renderer": RenderingServer.get_video_adapter_name(), "reference": stats[0], "instanced": stats[1], "max_pixel_error":max_error,"lit_pixels":lit_pixels}))
+	preload("res://tests/gdscript/helpers/live_settings_probe.gd").check_lenses(self, gain)
+	print("GPU_LENS_GRAPHICS ", JSON.stringify({"renderer": RenderingServer.get_video_adapter_name(), "reference": stats[0], "instanced": stats[1], "max_pixel_error":max_error,"lit_pixels":lit_pixels,"appearance_lens_gain":gain}))
+	app._appearance.reset_adjustments()
 	viewport.free()
 
 func _probe_transform(index: int) -> Transform3D:
@@ -214,9 +218,11 @@ func _aggregate() -> RefCounted:
 	return adapter._render_bindings.aggregate_outputs()[0]
 
 func _run() -> void:
-	if "--render-lens-probe" in OS.get_cmdline_user_args(): root.disable_3d = true
+	var graphics_probe := "--render-lens-probe" in OS.get_cmdline_user_args()
+	if graphics_probe: root.disable_3d = true
 	var lazy_expected: bool = OS.get_environment("PERAVIZ_LAZY_AGGREGATE_SHAFTS") != "0"
-	test.check(change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene")) == OK, "Normal application scene loads")
+	var scene_path: String = "res://test.tscn" if graphics_probe else ProjectSettings.get_setting("application/run/main_scene")
+	test.check(change_scene_to_file(scene_path) == OK, "Application scene loads")
 	await process_frame
 	await process_frame
 	app = current_scene

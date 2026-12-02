@@ -254,7 +254,8 @@ func _denormalize_json_value(value: Variant) -> Variant:
 			)
 		var denormalized: Dictionary = {}
 		for key in dictionary.keys():
-			denormalized[key] = _denormalize_json_value(dictionary[key])
+			# The appearance record has its own primitive-only versioned codec.
+			denormalized[key] = dictionary[key] if key == "appearance" else _denormalize_json_value(dictionary[key])
 		return denormalized
 	if value is Array:
 		var denormalized_array: Array = []

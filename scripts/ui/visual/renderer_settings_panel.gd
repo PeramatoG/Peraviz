@@ -50,9 +50,11 @@ func _build_ui() -> void:
 	_add_slider_row("Footprint maximum range (m)", "footprint_max_range", 1.0, 200.0, 1.0)
 	_add_color_row("Background color", "background_color")
 
-func sync_haze_value(key: String, value: float) -> void:
-	(_controls[key] as HSlider).set_value_no_signal(value)
-	_update_value_labels()
+func sync_sliders(values: Dictionary) -> void:
+	for key in values:
+		var slider: HSlider = _controls[key]
+		slider.set_value_no_signal(values[key])
+		_value_labels[key].text = "%.2f" % slider.value
 
 func set_advanced_mode(enabled: bool) -> void:
 	for row in _advanced_rows:

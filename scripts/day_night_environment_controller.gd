@@ -85,6 +85,7 @@ var _standard_surface: Dictionary = {}
 var _matte: ShaderMaterial
 var _satin: ShaderMaterial
 var _studio_sky: Sky
+var _studio_gradient := {}
 var _technical_ground: ShaderMaterial
 var _technical_edges: MeshInstance3D
 var _standard_ground_color: Color
@@ -116,9 +117,11 @@ func set_ambient_override(value: Variant) -> void:
 	if value != null:
 		_apply_ambient_energy(0.0)
 		return
-	var default_energy: float = _fixed.get("ambient_energy") if not _fixed.is_empty() else (
-		_compute_target_state().ambient_energy if enabled else ambient_energy_day)
-	_apply_ambient_energy(default_energy)
+	_apply_ambient_energy(baseline_ambient())
+
+func baseline_ambient() -> float:
+	if not _fixed.is_empty(): return _fixed.ambient_energy
+	return _compute_target_state().ambient_energy if enabled else ambient_energy_day
 
 func set_appearance(fixed: Dictionary, ambient: Variant) -> void:
 	if _fixed == fixed:
@@ -183,12 +186,14 @@ func _apply_sky() -> void:
 	if _studio_sky == null:
 		var material := ShaderMaterial.new()
 		material.shader = STUDIO_SKY
-		for parameter: String in _fixed.studio_gradient:
-			material.set_shader_parameter(parameter, _fixed.studio_gradient[parameter])
-			if _satin != null: _satin.set_shader_parameter(parameter, _fixed.studio_gradient[parameter])
 		_studio_sky = Sky.new()
 		_studio_sky.process_mode = Sky.PROCESS_MODE_QUALITY
 		_studio_sky.sky_material = material
+	if _studio_gradient != _fixed.studio_gradient:
+		_studio_gradient = _fixed.studio_gradient
+		for parameter: String in _studio_gradient:
+			_studio_sky.sky_material.set_shader_parameter(parameter, _studio_gradient[parameter])
+			if _satin != null: _satin.set_shader_parameter(parameter, _studio_gradient[parameter])
 	_runtime_environment.sky = _studio_sky
 
 func _set_technical_edges(active: bool) -> void:

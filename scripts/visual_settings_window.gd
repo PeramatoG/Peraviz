@@ -4,6 +4,8 @@ extends Window
 class_name VisualSettingsWindow
 
 signal project_dmx_reset
+const AppearanceProfiles = preload("res://scripts/rendering/appearance_profiles.gd")
+
 signal settings_changed(settings: Dictionary)
 
 const VisualSettingsMigration = preload("res://scripts/visual_settings_migration.gd")
@@ -226,17 +228,20 @@ func bind_appearance(appearance: RefCounted, clock: DayNightEnvironmentControlle
 	_appearance = appearance
 	_appearance.changed.connect(_sync_appearance)
 	clock.ambient_changed.connect(func() -> void:
-		if visible: _environment_panel.sync_appearance(_appearance.profile, _appearance.ambient()))
+		if visible: _environment_panel.sync_appearance(_appearance.profile, _appearance.ambient(), _appearance.has_custom_cycle()))
 	_sync_appearance()
 
 func _sync_appearance() -> void:
 	if _appearance == null or _environment_panel == null: return
-	_environment_panel.sync_appearance(_appearance.profile, _appearance.ambient())
+	_environment_panel.sync_appearance(_appearance.profile, _appearance.ambient(), _appearance.has_custom_cycle())
+	var values := {}
 	var key: String = _appearance.haze_key()
 	if _displayed_haze != key and not _displayed_haze.is_empty():
-		_renderer_panel.sync_haze_value(_displayed_haze, _settings[_displayed_haze])
-	if not key.is_empty(): _renderer_panel.sync_haze_value(key, _appearance.haze_value(key))
+		values[_displayed_haze] = _settings[_displayed_haze]
+	if not key.is_empty(): values[key] = _appearance.haze_value(key)
 	_displayed_haze = key
+	for gain_key in AppearanceProfiles.GAINS: values[gain_key] = _appearance.gain(gain_key)
+	_renderer_panel.sync_sliders(values)
 
 func configure(initial_settings: Dictionary) -> void:
 	initial_settings = VisualSettingsMigration.migrate(initial_settings)
@@ -432,8 +437,10 @@ func _on_panel_setting_changed(key: String, value: Variant) -> void:
 			_appearance.set_ambient(float(value))
 			return
 		if key == _appearance.haze_key() and _appearance.has_haze_override():
-			var profiles := preload("res://scripts/rendering/appearance_profiles.gd")
-			_appearance.set_haze(float(value) / profiles.haze_max(key))
+			_appearance.set_haze(float(value) / AppearanceProfiles.haze_max(key))
+			return
+		if AppearanceProfiles.GAINS.has(key) and _appearance.has_gain_override(key):
+			_appearance.set_gain(float(value), key)
 			return
 	_settings[key] = value
 	_sync_quick_preset_selection()

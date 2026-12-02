@@ -14,7 +14,7 @@ static func migrate(settings: Dictionary) -> Dictionary:
 static func migrate_saved(settings: Dictionary) -> Dictionary:
 	var result := migrate(settings)
 	var profiles := preload("res://scripts/rendering/appearance_profiles.gd")
-	if result.has("appearance"): result["appearance"] = profiles.read_saved(result.appearance)
+	if result.has("appearance"): result["appearance"] = preload("res://scripts/rendering/appearance_snapshot.gd").read_project(result.appearance)
 	if not result.has("environment_ambient_energy_day"):
 		var ambient: Variant = profiles.finite_value(result.get("ambient_multiplier"), 1.0)
 		if ambient != null: result["environment_ambient_energy_day"] = ambient

@@ -819,7 +819,7 @@ func _apply_visual_frame_materials(loader: Node, fixture_uuid: String, geometry_
 			var material_rid: RID = _get_cached_material_rid(material)
 			if material_rid.is_valid():
 				var emission_scale: float = _material_emission_scale(material_entry)
-				materials_mutated += _apply_cached_material_state(material_rid, beam_color, material_energy * emission_scale * lens_gain)
+				materials_mutated += _apply_lens_material(material, material_rid, beam_color, material_energy * emission_scale, lens_gain)
 	_track_phase("material_apply", material_phase_start)
 	return materials_mutated
 
@@ -953,6 +953,24 @@ func _apply_canonical_light_visibility(loader: Node, light: SpotLight3D, visible
 		_warn_visual_once("clustered_element_budget", "Shared Haze requested more realtime SpotLights than the Forward+ clustered-element limit (%d). This mode is diagnostic at this scale." % clustered_limit, _visible_light_ids.size() > clustered_limit)
 		_visual_apply_counters["beam_presentation"] = int((settings as Dictionary).get("beam_presentation", 1)) if settings is Dictionary else 1
 	return writes
+
+func _apply_lens_material(material: BaseMaterial3D, rid: RID, color: Color, raw_energy: float, gain: float) -> int:
+	var writes := _apply_cached_material_state(rid, color, raw_energy * gain)
+	if _dense_adapter == null:
+		var state: Dictionary = _material_state_by_rid[rid.get_id()]
+		if not state.has("lens"): state["lens"] = weakref(material)
+		state["raw_lens_energy"] = raw_energy
+	return writes
+
+func replay_fallback_lenses(gain: float) -> void:
+	for key in _material_state_by_rid.keys():
+		var state: Dictionary = _material_state_by_rid[key]
+		if not state.has("lens"): continue
+		var material: BaseMaterial3D = state.lens.get_ref()
+		if material == null:
+			_material_state_by_rid.erase(key)
+		else:
+			_apply_cached_material_state(material.get_rid(), state.color, float(state.raw_lens_energy) * gain)
 
 func _apply_cached_material_state(material_rid: RID, color: Color, energy: float) -> int:
 	var key: int = material_rid.get_id()
@@ -1140,6 +1158,8 @@ func _resolve_current_fixture_dimmer(loader: Node, fixture_uuid: String, emitter
 func _apply_emissive_material_dimmer(loader: Node, fixture_uuid: String, geometry_nodes: Array, beam_color: Color, normalized_dimmer: float) -> void:
 	var emissive_materials: Array = _prewarm_emissive_materials(loader, fixture_uuid, geometry_nodes)
 	var energy_multiplier: float = lerp(0.0, 4.0, normalized_dimmer)
+	var settings: Dictionary = loader.get("_visual_settings")
+	var lens_gain := maxf(float(settings.get("lens_emission_multiplier", 1.0)), 0.0)
 	for material_entry in emissive_materials:
 		var material: BaseMaterial3D = material_entry as BaseMaterial3D
 		if material_entry is Dictionary:
@@ -1147,7 +1167,7 @@ func _apply_emissive_material_dimmer(loader: Node, fixture_uuid: String, geometr
 		if material is BaseMaterial3D:
 			var material_rid: RID = _get_cached_material_rid(material)
 			if material_rid.is_valid():
-				_apply_cached_material_state(material_rid, beam_color, energy_multiplier)
+				_apply_lens_material(material, material_rid, beam_color, energy_multiplier, lens_gain)
 
 func _prewarm_emissive_materials(loader: Node, fixture_uuid: String, geometry_nodes: Array) -> Array:
 	var emissive_materials: Array = loader._collect_fixture_emissive_materials(fixture_uuid, geometry_nodes)
