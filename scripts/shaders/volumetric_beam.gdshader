@@ -38,6 +38,8 @@ uniform sampler2D gobo_mask : filter_nearest, repeat_disable;
 uniform bool has_gobo_energy = false;
 instance uniform float gobo_transmission = 1.0;
 instance uniform float profile_feather_start = 0.86;
+// Extra squared width at the source, in beam-angle units. Zero for hard profiles.
+instance uniform float shaft_aperture_width_squared = 0.0;
 uniform float wash_intersection_width = 0.0;
 
 varying vec3 optical_position;
@@ -119,8 +121,19 @@ void fragment() {
 		point /= profile_parameters.zw;
 		radius = max(abs(point.x), abs(point.y));
 	}
-	float radial = exp2(-1.44269504 * profile_parameters.y * pow(clamp(radius, 0.0, 1.0), profile_parameters.x));
-	radial *= 1.0 - smoothstep(profile_feather_start, 1.0, radius);
+	float angular_metric = radius;
+	float feather_start = profile_feather_start;
+	if (shaft_aperture_width_squared > 0.0 && !has_gobo_energy && use_normalized_gobo_topology) {
+		// Add a bounded spatial width in quadrature with the existing angular
+		// width. Its relative influence decays as the square of R0 / support.
+		// The chord and rim still use the unwarped geometric cross-section.
+		float aperture_fraction = clamp(topology_near_radius / max(section_radius, 0.0001), 0.0, 1.0);
+		float spatial_weight = aperture_fraction * aperture_fraction;
+		angular_metric *= inversesqrt(1.0 + shaft_aperture_width_squared * spatial_weight);
+		feather_start = mix(profile_feather_start, max(profile_feather_start, 0.82), spatial_weight);
+	}
+	float radial = exp2(-1.44269504 * profile_parameters.y * pow(clamp(angular_metric, 0.0, 1.0), profile_parameters.x));
+	radial *= 1.0 - smoothstep(feather_start, 1.0, radius);
 	float d = axial;
 	float strength = max(longitudinal_falloff, 0.0);
 	float decay = exp2(-0.07934823 * strength * d) / (1.0 + 0.015 * strength * d * d);

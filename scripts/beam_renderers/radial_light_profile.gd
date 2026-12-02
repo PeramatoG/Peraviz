@@ -81,6 +81,12 @@ func configure(beam_type: String, beam_angle: float, field_angle: float, rectang
 	signature = next
 	return true
 
+# Width in quadrature moves the half-density contour to 90% of the aperture
+# at the source. Surface optics continue to use the angular signature alone.
+func shaft_aperture_width_squared() -> float:
+	var source_width := 0.9 * support_scale
+	return source_width * source_width - 1.0 if diffuse else 0.0
+
 func sample_radius(beam_normalized_radius: float) -> float:
 	return exp(-LN2 * pow(maxf(beam_normalized_radius, 0.0), exponent)) if projected else 0.0
 
