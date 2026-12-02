@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/package-macos26.yml'
+      - 'packaging/macos/**'
       - 'export_presets.cfg'
       - 'peraviz.gdextension'
       - 'native/**'
@@ -47,10 +48,12 @@ jobs:
       - name: Preflight macOS ARM64 Godot texture import requirements
         run: |
           set -euo pipefail
-          grep -Fqx 'textures/vram_compression/import_etc2_astc=true' project.godot || {
-            echo "Godot requires rendering/textures/vram_compression/import_etc2_astc=true for macOS ARM64 export" >&2
+          # No macOS-specific texture setting in the shared project:
+          # activate ASTC only in the macOS export job below.
+          if grep -Fqx 'textures/vram_compression/import_etc2_astc=true' project.godot; then
+            echo "Do not enable ASTC globally: it can break Windows/Linux packaging" >&2
             exit 1
-          }
+          fi
           grep -Fqx 'binary_format/architecture="arm64"' export_presets.cfg || {
             echo "macOS ARM64 export preset is missing" >&2
             exit 1
@@ -136,6 +139,13 @@ jobs:
           template_dir="$HOME/Library/Application Support/Godot/export_templates/$GODOT_VERSION.stable"
           mkdir -p "$template_dir"
           cp -a out/godot-templates/templates/. "$template_dir/"
+          # Godot 4.7.1's official macOS ZIP contains only Universal 2
+          # executables; its ARM64 preset requires a named ARM64 executable.
+          # Derive a custom template with the ARM64 slice, and verify its ZIP.
+          python3 packaging/macos/make_arm64_template.py \
+            "$template_dir/macos.zip" "out/godot-arm64-macos-template.zip" \
+            2>&1 | tee "$LOG_DIR/arm64-template.log"
+          test -s out/godot-arm64-macos-template.zip
 
       - name: Set version in CI export preset
         run: |
@@ -151,8 +161,26 @@ jobs:
               if rest.count(old) != 1:
                   raise SystemExit(f"Unexpected export option {k}")
               rest = rest.replace(old, f'{k}="{os.environ["APP_VERSION"]}"', 1)
+          # The ARM64 template is created from Godot's official Universal 2
+          # binary: keep the canonical ARM64 preset, don't silently create an
+          # unusable Universal 2 app with an ARM64-only GDExtension.
+          template = str(Path("out/godot-arm64-macos-template.zip").resolve())
+          key = 'custom_template/release=""'
+          if rest.count(key) != 1:
+              raise SystemExit("Unexpected macOS custom release template option")
+          rest = rest.replace(key, f'custom_template/release="{template}"', 1)
           path.write_text(prefix + "[preset.2.options]" + rest)
+          project = Path("project.godot")
+          config = project.read_text()
+          if config.count("[rendering]\n") != 1:
+              raise SystemExit("Unexpected project rendering section")
+          astc = "textures/vram_compression/import_etc2_astc=true"
+          if astc in config:
+              raise SystemExit("ASTC should not be enabled globally")
+          project.write_text(config.replace("[rendering]\n", "[rendering]\n\n" + astc + "\n", 1))
           PY
+          grep -Fqx 'textures/vram_compression/import_etc2_astc=true' project.godot
+          test -s out/godot-arm64-macos-template.zip
           test -s assets/icons/app/peraviz_app.icns
 
       - name: Export macOS app and inspect native library
