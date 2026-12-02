@@ -278,21 +278,27 @@ tail could be compared as a presentation choice after hardware/image validation.
 
 ### Optional Wash shaft intersection feather
 
-Advanced setting `wash_intersection_width_m` (0–0.5 m, default 0) selects a cached
+Advanced setting `wash_intersection_width_m` (0–0.5 m, default 0.5 m) selects a cached
 depth-enabled variant of the existing Vector Prism shader for open Wash/Fresnel/PC
 only. Actual selected artwork and Spot retain the original program. Both programs
 keep the same native instance/control-group interface; switching width reuses the
 mesh/material and held state, without rebuilding presentation bindings. At zero,
 the reference program declares no depth sampler and requests no depth copy.
 
-The prototype reconstructs opaque and shell positions with the inverse camera
-projection, Vulkan NDC Z [0,1] and Reverse-Z background rejection. A smoothstep of
-their separation along the camera ray feathers the contact region; it does not
-shorten, translate or deform the canonical shaft. It uses one depth sample and two
-matrix-vector products per affected fragment, with no matrix inversion or extra
-normal samples. This is a Peraviz soft-particle approximation, not integration of
-light scattering or fixture-space occlusion. Transparent receivers remain outside
-scope; visibility below/behind another surface retains the existing shaft behavior.
+The shader reconstructs opaque and shell positions using inverse projection
+and Vulkan Reverse-Z. Their view-space separation works for perspective and
+orthographic cameras. It feathers opaque contact and retains ordinary depth
+occlusion. Near the source, the existing feather is relaxed when sampled depth
+belongs to a narrow slab at or behind the aperture plane. The slab is 4–25 mm
+behind the plane with a 0.5 mm coplanar tolerance. The effect tapers out within
+1.5–20 cm of the source, scaled by the physical radius. This is a geometric
+heuristic, so other opaque objects placed in that same slab can also receive
+the reduced feather. The renderer still performs opaque depth testing there.
+
+The supported radial profile, terminal taper and near/far geometry are
+independent of this contact rule. It uses the existing depth sample and
+reconstruction with a vertex-provided axial projection. Spot and selected
+gobos retain the original depth-free shaft variant.
 
 The generated six-output diagnostic verifies horizontal and inclined opaque
 contact and an inside-camera view, with 0.5 m width. It changed 340, 205 and 86,782
