@@ -144,11 +144,13 @@ jobs:
           test -s dist/Peraviz/Peraviz.x86_64
           mapfile -t packs < <(find dist/Peraviz -maxdepth 1 -type f -name '*.pck')
           if [ "${#packs[@]}" -ne 1 ]; then
-            echo "Expected exactly one exported PCK; found: ${{#packs[@]}}" >&2
+            echo "Expected exactly one exported PCK; found: ${#packs[@]}" >&2
             find dist/Peraviz -maxdepth 2 -type f >&2
             exit 1
           fi
-          mv "${packs[0]}" dist/Peraviz/Peraviz.pck
+          if [ "${packs[0]}" != "dist/Peraviz/Peraviz.pck" ]; then
+            mv "${packs[0]}" dist/Peraviz/Peraviz.pck
+          fi
           mv dist/Peraviz/Peraviz.x86_64 dist/Peraviz/Peraviz
           chmod +x dist/Peraviz/Peraviz
 
