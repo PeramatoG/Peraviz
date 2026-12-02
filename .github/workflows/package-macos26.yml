@@ -153,7 +153,14 @@ jobs:
           find "$app/Contents" -maxdepth 3 -type f -print | sort | tee "$LOG_DIR/app-contents.log"
           native="$app/Contents/Frameworks/libperaviz_native.dylib"
           test -s "$native" || { echo "GDExtension not staged under Frameworks" >&2; exit 1; }
-          cmp -s bin/libperaviz_native.dylib "$native"
+          # Godot's ad-hoc signing changes dylib bytes; compare the Mach-O
+          # UUID, which identifies the native build and survives signing.
+          source_uuid="$(dwarfdump --uuid bin/libperaviz_native.dylib | awk '{print $2}')"
+          exported_uuid="$(dwarfdump --uuid "$native" | awk '{print $2}')"
+          test -n "$source_uuid" && test "$source_uuid" = "$exported_uuid" || {
+            echo "Exported dylib UUID does not match the compiled Release library" >&2
+            exit 1
+          }
           test "$(lipo -archs "$native")" = arm64
           otool -L "$native" | tee "$LOG_DIR/exported-native-dependencies.txt"
 
