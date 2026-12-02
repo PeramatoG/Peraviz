@@ -41,8 +41,6 @@ jolt_physics_3d/limits/max_bodies=65536
 
 [rendering]
 
-; Required by Godot 4.7.1 for macOS arm64 export (ASTC-ready imported textures).
-textures/vram_compression/import_etc2_astc=true
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3
 anti_aliasing/quality/screen_space_aa=2
 
