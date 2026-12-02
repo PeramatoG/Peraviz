@@ -67,9 +67,12 @@ int main() {
 
     for (const char *bad : { "", " ", " 1.5", "1.5 ", "1.5x", "1,5", "1e500", "nan", "inf", "++2.5" }) {
         double physical = 42.0;
-        if (!check(!peraviz::gdtf_runtime::parse_shutter_physical_number(bad, physical) &&
-                   physical == 42.0,
-                   "Invalid GDTF floating attribute must reject without changing fallback value")) return 1;
+        const bool accepted = peraviz::gdtf_runtime::parse_shutter_physical_number(bad, physical);
+        if (accepted || physical != 42.0) {
+            std::cerr << "Invalid GDTF attribute accepted or changed fallback: [" << bad
+                      << "] accepted=" << accepted << " value=" << physical << "\n";
+            return 1;
+        }
     }
     double signed_zero = 1.0;
     if (!check(peraviz::gdtf_runtime::parse_shutter_physical_number("-0", signed_zero) &&
