@@ -89,10 +89,54 @@ roll/parity and resource guards. Shaft and footprint share that state and CPU cu
 bounds. The existing 89° half-aperture / 250 m radius guards still limit extreme
 presentation cones.
 
+## Finite aperture for open soft shafts
+
+An emitting aperture has a spatial extent at the optical plane. The GDTF
+Beam/Field pair constrains the angular distribution as distance increases.
+The Vector Gobo Prism previously evaluated that angular curve across the
+entire truncated section, including the aperture at zero distance.
+
+Let `R0` be the resolved presentation radius, `Rs(d)` the existing support
+radius at the sample, and `S` the cached angular support scale. The original
+unfeathered half-density width was `W = Rs(d)/S` at every distance. An open
+normalized Wash, Fresnel or PC shaft now uses:
+
+```
+W_angular(d) = Rs(d) / S
+W_shaft(d)^2 = W_angular(d)^2 + (0.9^2 - 1/S^2) * R0^2
+I(r, d) = exp(-ln(2) * (r / W_shaft(d))^p)
+```
+
+Adding widths in quadrature is a finite-source approximation inspired by the
+variance sum for Gaussian convolution. It is an approximation for generalized
+Gaussians and for arrays of emitters. The near half-density contour starts at
+90% of the physical radius before feathering and column attenuation. This
+fraction is a presentation choice. The geometric rim tapers smoothly and the
+circular chord factor still falls to zero there. The added width and rim
+adjustment both vanish relative to the original profile as `(R0/Rs)^2`.
+Zoom changes `Rs(d)` through its existing parametric uniform, so the transition
+follows the aperture and angular spread in metres.
+
+The support geometry, shared angular coefficient/exponent, custom footprint,
+SpotLight projector, selected gobo, hard Spot and Rectangle use their existing
+contracts. The angular reference still reaches 50% and 10% at the authored
+Beam and Field half-angles. The view-column gain, rasterization and exposure
+also affect visible image contours, so screen contours need separate measurements.
+
+The finite-source term uses one cached instance float (13 of 16 instance
+uniforms) shared by both ordinary and Forward+ depth-enabled variants. It
+adds no texture to either variant and leaves the native dynamic-state binding
+unchanged. See [production trace and captures](BEAM_GEOMETRY_AND_VISUAL_LENGTH.md#finite-aperture-regression).
+
 ## Coherent axial sample and intensity calibration
 
-A single analytic closest-axis ray sample estimates the column envelope of the
-boundary mesh; evaluating radius only on a shell would give its edge everywhere.
+A single analytic closest-axis ray sample, bounded by the two axial planes,
+estimates the column envelope of the boundary mesh. The normalized radius
+minimum can occur farther down a widening section. In close lateral views the
+difference is small. At grazing angles a normalized minimum can shift the sample
+farther from the lens, changing which axial decay and opaque-depth protection
+it receives. This correction retains the bounded closest-axis approximation
+and one shared optical sample.
 Radial and longitudinal attenuation now use the **same optical sample** in metres
 from the lens. Reference axial decay is:
 

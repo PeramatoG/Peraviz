@@ -157,3 +157,150 @@ git diff --check
 All 76 GDScript tests and 18 CTests passed. The focused aperture import and
 projection tests also passed headlessly in Compatibility. The pinned editor
 import, architecture check, size guardrails and whitespace check passed.
+
+## Finite aperture regression
+
+The synthetic source uses four circles of 4, 10, 16 and 20 Wash emitters
+at radii 25, 58, 91 and 124 mm. Each projects from an 18 mm radius with
+28° BeamAngle, 43.75° FieldAngle and 320 lm in the authored base state.
+The 145 mm emission-only Aura lies 1 mm behind the emitting plane. The
+import and production renderer trace checks the compiled Beam profiles,
+resolved member apertures, native enclosure, Godot admission, projection
+state and the actual shaft instance uniform.
+
+In the 20-head shared-control case, native returned 20 candidates and
+accepted 20. Godot admitted all 20 with an empty rejection map. It drew
+20 aggregate shafts and zero member shafts for 1,000 physical projected
+emitters. The resolved member radius was 18 mm. The aggregate aperture
+was 142 mm at the native anchor, on the same plane and axis as its members.
+The axis in the neutral Godot fixture was `(0,-1,0)`. The 142 mm shader
+uniform held through live shared Zoom, renderer refresh and held DMX
+replay. A PVZ round trip using the supplied settings resolved to Vector
+Gobo Prism, the Forward+ 0.50 m intersection default, no realtime spots
+and a 15 mm forward shift along the same axis. The near radius remained
+142 mm after input resumed.
+
+The single-head mode with the Aura had one native and one admitted Godot
+aggregate. Native marked the Aura `emission_only`. The Extended-style
+inner-zone-only and outer-ring-only cues left 14 and 20 physical projected
+outputs active, respectively. The other physical outputs were dark. Both
+cues still used the same 142 mm aggregate envelope. The group represents
+the combined light and loses the active region's spatial distribution.
+A production policy that requires spatially distinct output must select
+the individual-shaft path. The correction leaves group admission unchanged.
+
+The old angular term had a half-density diameter of 118 mm at the source,
+or 41% of the geometric diameter, before column and rim attenuation. The
+[finite-source model](vector-light-profile.md#finite-aperture-for-open-soft-shafts)
+raises the unfeathered diameter there to 256 mm. This number is a model
+parameter, independent of image luminance. The opaque depth test, source-plane
+protection, view-column model and cap-free shell remain in force.
+
+### Running the comparison
+
+Use Godot 4.7.1 with a graphics display and the Forward+ rendering method.
+
+```sh
+godot --path . --rendering-method forward_plus --script res://tests/manual/beam_aperture_audit.gd -- \
+  --finite-aperture --full-matrix --out=/tmp/peraviz-finite
+```
+
+For the angular reference, copy the same audit script into a checkout of
+`d43e5db` and repeat with a separate output directory. In that checkout,
+`--constant-radial` bypasses only radial attenuation and terminal radial
+feathering, retaining the column factor. `--without-column` isolates the
+column factor with the original radial curve still in place. The normal
+audit captures both zero and 0.50 m intersection feather widths. All
+substitutions are confined to the audit process.
+
+Each capture has a paired blackout and projected cross-section probes.
+The Python tool (Pillow required) subtracts the background in linear
+RGB and estimates the width at 50%, 20% and 10% of the local center
+luminance, as a fraction of projected support diameter. Image widths also
+depend on the camera ray, opaque geometry and view-column approximation.
+
+```sh
+python3 tests/manual/measure_beam_aperture.py /tmp/peraviz-finite \
+  array-side-0.50 array-oblique-0.50 array-far-0.00 --compare /tmp/peraviz-angular
+godot --path . --rendering-method forward_plus \
+  --script res://tests/gdscript/test_color_wheel_render_groups.gd -- --ring-render-timing
+```
+
+The timing probe imports the production 20-head grid and alternates the
+angular reference and finite profile on the same live scene, using the
+renderer timing counters. Both paths use the same optics, depth policy,
+held DMX, native bindings and draw calls.
+
+### Measured visual results
+
+![Side and oblique Forward+ captures before and after the finite-aperture correction](images/rendering/finite-aperture-comparison.png)
+
+Godot 4.7.1, Linux Vulkan Forward+ on Mesa llvmpipe, 640 × 360. The
+table expresses image contours as percentages of the projected support
+diameter. The default 0.50 m intersection feather was active except in
+the far rows. The side view's center luminance was equal before and after
+to the precision of the capture.
+
+| View and distance from emitting plane | Angular-only 50% / 20% / 10% | Finite aperture 50% / 20% / 10% |
+| --- | ---: | ---: |
+| Side, 15 mm | 42.3 / 57.2 / 65.9 | 71.6 / 87.3 / 94.6 |
+| Side, 45 mm | 40.8 / 54.7 / 65.7 | 66.5 / 86.9 / 92.2 |
+| Side, 85 mm | 40.2 / 56.7 / 65.7 | 62.7 / 84.0 / 90.0 |
+| Side, 142 mm | 40.1 / 56.8 / 65.8 | 58.3 / 80.3 / 87.2 |
+| Side, 284 mm | 40.2 / 57.0 / 66.2 | 51.5 / 72.9 / 81.6 |
+| Oblique, 15 mm | 42.7 / 59.9 / 68.7 | 74.9 / 92.5 / 94.5 |
+| Working distance, 15 mm | 45.6 / 65.3 / 76.5 | 79.4 / 92.4 / 94.3 |
+| Far side, 2.8 m | 39.5 / 55.7 / 64.4 | 39.9 / 56.2 / 65.0 |
+| Far side, 5 m | 39.5 / 55.8 / 64.3 | 39.9 / 55.8 / 64.6 |
+
+At 15 mm in the angular reference, removing the column factor raised
+the 50% contour to 44.3%. Replacing radial attenuation and its feather
+with one raised it to 85.7%. Disabling intersection feathering alone
+left the reference 50% contour at 42.3%. With the finite profile, toggling
+intersection feathering affected the outer shoulder at some pixels while
+the same 50% contour stayed at 71.6%. The finite curve accounts for the
+width gain without globally raising intensity or removing opaque depth.
+
+With the saved 15 mm offset, the side view's 50% contour at 15 mm from
+the shifted plane grew from 41.1% to 67.2%. At 284 mm the corrected 50%
+contour covered 62.7% of the support with 8° Zoom and 46.8% with 50° Zoom,
+consistent with angular expansion dominating sooner at wider Zoom. The individual
+shaft comparison retains 50 independent physical origins. The single-lens
+Wash, Fresnel and PC share the corrected open profile. Spot, Rectangle and
+both Spot and Wash with selected gobo produced pixel-identical comparison
+frames. The foreground opaque test reduced the shaft contribution at its
+probe from 0.431 to zero in linear screen luminance. Front and inside
+views retained lit pixels and the existing cap-free axial silhouettes.
+At grazing incidence, apparent overlap with the source and near-end
+coverage still depend on the ray and opaque depth.
+
+The reference check requires at least a 12-point increase at the three
+close side/oblique sections and less than 5% center-luminance drift. It
+keeps the 10% contour inside the sampled support and allows up to 3.5
+points of screen contour drift in the far samples for rasterization and
+view effects. These image criteria complement the separate exact 50%/10%
+angular calibration tests.
+
+### Production rendering cost
+
+The 20-head grid retained 20 visible aggregate shafts and zero visible
+member shafts for all four timing phases. Godot reported 1,041 visible
+draw calls for the scene in each phase, including fixture geometry and
+the interface. These lens resources used individual draws in this
+benchmark. The separate renderer regression retained 960 instanced
+lenses for its eligible independent-emitter case.
+
+| Timing at 640 × 360 | Angular reference | Finite aperture |
+| --- | ---: | ---: |
+| Viewport CPU time | 1.92 ms | 1.99 ms |
+| Vulkan render timer, Mesa llvmpipe | 193.40 ms | 220.01 ms |
+
+Each value is the median of two 40-frame phase medians after a 20-frame
+warm-up. The software render timer increased by approximately 14% in
+this scene. Physical GPU cost and Windows rendering still require
+measurement. The finite profile adds arithmetic inside the existing
+shading path and keeps the existing pass and resource counts.
+
+76 GDScript regressions, 18 native CTests, the Forward+ image comparison,
+headless import, the architecture and size checks, and `git diff --check`
+completed successfully.
