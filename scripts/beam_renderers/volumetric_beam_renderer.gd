@@ -166,9 +166,7 @@ func update_beam(light: SpotLight3D, params: Dictionary) -> void:
 	_set_bound_shader_parameter(beam, "cone_height", max(beam_range, 0.001))
 	_set_bound_shader_parameter(beam, "gobo_projection_radius", gobo_projection_radius)
 	if light.has_meta(&"peraviz_optical_projection_state"):
-		var profile: RefCounted = projection.radial_profile
-		_set_bound_shader_parameter(beam, "profile_parameters", profile.signature)
-		_set_bound_shader_parameter(beam, "profile_feather_start", profile.feather_start)
+		_apply_shaft_profile(beam, projection.radial_profile)
 		refresh_surface_profile(light)
 
 # Cold gobo/setup bridge; roll and repeated Zoom only compare typed identities.
@@ -230,9 +228,13 @@ func update_profile_uniforms(light: SpotLight3D, params: Dictionary) -> void:
 	var beam: MeshInstance3D = get_beam_resource(light)
 	if beam != null:
 		_apply_static_beam_params(beam, params)
-		_set_bound_shader_parameter(beam, "profile_parameters", projection.radial_profile.signature)
-		_set_bound_shader_parameter(beam, "profile_feather_start", projection.radial_profile.feather_start)
+		_apply_shaft_profile(beam, projection.radial_profile)
 	refresh_surface_profile(light)
+
+func _apply_shaft_profile(beam: MeshInstance3D, profile: RefCounted) -> void:
+	_set_bound_shader_parameter(beam, "profile_parameters", profile.signature)
+	_set_bound_shader_parameter(beam, "profile_feather_start", profile.feather_start)
+	_set_bound_shader_parameter(beam, "shaft_aperture_width_squared", profile.shaft_aperture_width_squared())
 
 # Actual selected artwork, not RF coverage topology, determines open-shaft policy.
 func _sync_intersection_policy(beam: MeshInstance3D, params: Dictionary) -> void:

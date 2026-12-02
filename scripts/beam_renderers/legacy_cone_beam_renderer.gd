@@ -52,7 +52,7 @@ func update_beam(light: SpotLight3D, params: Dictionary) -> void:
 	var beam_range: float = BeamGeometryCalculatorScript.clamp_visual_length(float(params.get("beam_visual_length_m", params.get("beam_range", 75.0))))
 	var beam_angle: float = max(float(params.get("beam_angle", 1.0)), 0.1)
 	var beam_color: Color = params.get("beam_color", Color.WHITE)
-	var lens_radius: float = max(float(params.get("lens_radius", 0.03)), 0.005)
+	var lens_radius: float = maxf(float(params.get("render_near_radius_m", params.get("lens_radius", 0.03))), 0.001)
 	var beam_visible: bool = scaled_intensity > threshold
 
 	_set_bound_visibility(prism, beam_visible)
@@ -163,7 +163,7 @@ func apply_beam_optics(light: SpotLight3D, params: Dictionary) -> Dictionary:
 	var previous_mesh: Mesh = prism.mesh
 	var previous_material: Material = prism.material_override
 	var beam_range: float = BeamGeometryCalculatorScript.clamp_visual_length(float(params.get("beam_visual_length_m", params.get("beam_range", 75.0))))
-	var near_radius: float = max(float(params.get("lens_radius", params.get("render_near_radius_m", 0.03))), 0.001)
+	var near_radius: float = max(float(params.get("render_near_radius_m", params.get("lens_radius", 0.03))), 0.001)
 	var beam_angle: float = clamp(float(params.get("beam_angle", 1.0)), 0.0, 179.0)
 	var far_radius: float = _far_radius_for_angle(near_radius, beam_angle, beam_range)
 	var aperture_profile: Dictionary = _aperture_profile_from_params(params)

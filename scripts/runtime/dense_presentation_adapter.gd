@@ -1,5 +1,7 @@
 extends RefCounted
 
+var _aperture_filter := BeamPresentationDiagnostics.aperture_filter()
+
 const VisualSettingsMigration = preload("res://scripts/visual_settings_migration.gd")
 const OpticalProjectionScript = preload("res://scripts/runtime/optical_projection_state.gd")
 
@@ -979,7 +981,11 @@ func _create_aggregate_output(descriptor: Dictionary, representative: int) -> Ou
 	var params: Dictionary = _outputs[representative].lights[0].params.duplicate(true)
 	params["lens_radius"] = float(descriptor["aperture_radius"])
 	params["render_near_radius_m"] = float(descriptor["aperture_radius"])
-	params["official_beam_radius_m"] = float(descriptor["aperture_radius"])
+	params.erase("official_beam_radius_m")
+	params.erase("measured_model_aperture_radius_m")
+	params["render_near_radius_source"] = "aggregate_enclosure"
+	light.set_meta("peraviz_beam_radius_diagnostics", {"render_near_radius_m": params.lens_radius,
+		"render_near_radius_source": "aggregate_enclosure", "member_count": descriptor["physical_ids"].size()})
 	params["beam_angle"] = float(descriptor["beam_angle"])
 	params["field_angle"] = float(descriptor["field_angle"])
 	params["scaled_intensity"] = 0.0
@@ -987,6 +993,12 @@ func _create_aggregate_output(descriptor: Dictionary, representative: int) -> Ou
 	params["normalized_dimmer"] = 0.0
 	light.set_meta("peraviz_beam_last_params", params)
 	_renderer.update_beam(light, params)
+	var anchor_key: String = str(descriptor.get("anchor_geometry_key", ""))
+	if not _aperture_filter.is_empty() and anchor_key.to_lower().begins_with(_aperture_filter + "/"):
+		var inspection := params.duplicate()
+		inspection["wash_intersection_width_m"] = _loader._visual_settings.get("wash_intersection_width_m", 0.5)
+		BeamPresentationDiagnostics.aperture_overlay(light, anchor_key + "/Aggregate",
+			light.get_meta("peraviz_beam_radius_diagnostics"), inspection)
 	var output := OutputHandle.new()
 	output.index = -1
 	var handle := LightHandle.new()

@@ -66,6 +66,9 @@ func install(adapter: RefCounted, descriptors: Array, retained: Dictionary = {})
 			var index: int = indices[canonical]
 			if membership[index] >= 0 or adapter._outputs[index].lights.size() != 1: reason = "resource_ownership"; break
 			var light = adapter._outputs[index].lights[0]
+			var aperture: Dictionary = light.light.get_meta("peraviz_beam_radius_diagnostics", {})
+			if not aperture.is_empty() and not is_equal_approx(aperture.render_near_radius_m, aperture.official_beam_radius_m):
+				reason = "resolved_member_aperture"; break
 			if not light.projected or light.has_gobo or (is_instance_valid(light.debug_axis) and light.debug_axis.visible): reason = "projector_or_debug_resource"; break
 			if adapter._renderer.has_method("shaft_compatibility") and adapter._renderer.shaft_compatibility(light.light).is_empty(): reason = "shaft_resource_compatibility"; break
 			if not members.is_empty() and adapter._route_signatures[index][2] != adapter._route_signatures[members[0]][2]: reason = "zoom_authority"; break

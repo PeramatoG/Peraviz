@@ -1147,3 +1147,19 @@ Use the tested Quantum Wash scene as the first end-to-end acceptance case for `R
 - live DMX latency and FPS improve measurably.
 
 Then generalize with fixtures whose emitters are spatially distributed and must remain `INSTANCED` rather than `AGGREGATED`.
+
+### Aperture continuity
+
+Emitter discovery samples Beam-owned mesh geometry on light creation. The
+native optical manifest resolves the source/default/measurement choice once
+per light. Installation uses the same cached aperture for individual and
+shared Vector Prism paths. Native groups that disagree with a member's
+resolved radius use the existing individual fallback before publishing the
+render rows. Dimmer/Color do not invoke measurement, regroup render rows, or
+create a new normalized mesh. Zoom still changes only parametric support.
+
+Open Wash, PC and Fresnel at nonzero intersection width use one opaque depth
+sample. A vertex varying projects the reconstructed depth difference onto
+the optical axis. The near-aperture branch limits its fragment work to a
+short region. Optional aperture inspection is scoped to an explicit fixture
+UUID and can leave native admission enabled.

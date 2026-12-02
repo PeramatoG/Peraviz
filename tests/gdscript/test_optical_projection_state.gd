@@ -103,6 +103,7 @@ func check_consumers(state: RefCounted, light: SpotLight3D, beam: MeshInstance3D
 		test.check(projector_uv.is_equal_approx(source_uv), "Asymmetric prism artwork maps to the same footprint texel without U/V reflection")
 	var far_radius: float = beam.get_instance_shader_parameter("topology_far_radius")
 	var near_radius: float = beam.get_instance_shader_parameter("topology_near_radius")
+	test.check_close(near_radius, state.lens_radius, 0.00001, "Artwork scaling cannot change physical aperture")
 	test.check_close(far_radius - near_radius, tan(deg_to_rad(light.spot_angle)) * state.visual_range, 0.0002, "Shaft spread and projector use one aperture tangent")
 	var apex: Vector3 = beam.global_transform * Vector3(0, 0.5, 0)
 	test.check(apex.is_equal_approx(light.global_position), "Shaft near origin and projector share optical origin")

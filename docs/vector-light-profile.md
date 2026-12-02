@@ -89,10 +89,54 @@ roll/parity and resource guards. Shaft and footprint share that state and CPU cu
 bounds. The existing 89° half-aperture / 250 m radius guards still limit extreme
 presentation cones.
 
+## Finite aperture for open soft shafts
+
+An emitting aperture has a spatial extent at the optical plane. The GDTF
+Beam/Field pair constrains the angular distribution as distance increases.
+The Vector Gobo Prism previously evaluated that angular curve across the
+entire truncated section, including the aperture at zero distance.
+
+Let `R0` be the resolved presentation radius, `Rs(d)` the existing support
+radius at the sample, and `S` the cached angular support scale. The original
+unfeathered half-density width was `W = Rs(d)/S` at every distance. An open
+normalized Wash, Fresnel or PC shaft now uses:
+
+```
+W_angular(d) = Rs(d) / S
+W_shaft(d)^2 = W_angular(d)^2 + (0.9^2 - 1/S^2) * R0^2
+I(r, d) = exp(-ln(2) * (r / W_shaft(d))^p)
+```
+
+Adding widths in quadrature is a finite-source approximation inspired by the
+variance sum for Gaussian convolution. It is an approximation for generalized
+Gaussians and for arrays of emitters. The near half-density contour starts at
+90% of the physical radius before feathering and column attenuation. This
+fraction is a presentation choice. The geometric rim tapers smoothly and the
+circular chord factor still falls to zero there. The added width and rim
+adjustment both vanish relative to the original profile as `(R0/Rs)^2`.
+Zoom changes `Rs(d)` through its existing parametric uniform, so the transition
+follows the aperture and angular spread in metres.
+
+The support geometry, shared angular coefficient/exponent, custom footprint,
+SpotLight projector, selected gobo, hard Spot and Rectangle use their existing
+contracts. The angular reference still reaches 50% and 10% at the authored
+Beam and Field half-angles. The view-column gain, rasterization and exposure
+also affect visible image contours, so screen contours need separate measurements.
+
+The finite-source term uses one cached instance float (13 of 16 instance
+uniforms) shared by both ordinary and Forward+ depth-enabled variants. It
+adds no texture to either variant and leaves the native dynamic-state binding
+unchanged. See [production trace and captures](BEAM_GEOMETRY_AND_VISUAL_LENGTH.md#finite-aperture-regression).
+
 ## Coherent axial sample and intensity calibration
 
-A single analytic closest-axis ray sample estimates the column envelope of the
-boundary mesh; evaluating radius only on a shell would give its edge everywhere.
+A single analytic closest-axis ray sample, bounded by the two axial planes,
+estimates the column envelope of the boundary mesh. The normalized radius
+minimum can occur farther down a widening section. In close lateral views the
+difference is small. At grazing angles a normalized minimum can shift the sample
+farther from the lens, changing which axial decay and opaque-depth protection
+it receives. This correction retains the bounded closest-axis approximation
+and one shared optical sample.
 Radial and longitudinal attenuation now use the **same optical sample** in metres
 from the lens. Reference axial decay is:
 
@@ -278,21 +322,27 @@ tail could be compared as a presentation choice after hardware/image validation.
 
 ### Optional Wash shaft intersection feather
 
-Advanced setting `wash_intersection_width_m` (0–0.5 m, default 0) selects a cached
+Advanced setting `wash_intersection_width_m` (0–0.5 m, default 0.5 m) selects a cached
 depth-enabled variant of the existing Vector Prism shader for open Wash/Fresnel/PC
 only. Actual selected artwork and Spot retain the original program. Both programs
 keep the same native instance/control-group interface; switching width reuses the
 mesh/material and held state, without rebuilding presentation bindings. At zero,
 the reference program declares no depth sampler and requests no depth copy.
 
-The prototype reconstructs opaque and shell positions with the inverse camera
-projection, Vulkan NDC Z [0,1] and Reverse-Z background rejection. A smoothstep of
-their separation along the camera ray feathers the contact region; it does not
-shorten, translate or deform the canonical shaft. It uses one depth sample and two
-matrix-vector products per affected fragment, with no matrix inversion or extra
-normal samples. This is a Peraviz soft-particle approximation, not integration of
-light scattering or fixture-space occlusion. Transparent receivers remain outside
-scope; visibility below/behind another surface retains the existing shaft behavior.
+The shader reconstructs opaque and shell positions using inverse projection
+and Vulkan Reverse-Z. Their view-space separation works for perspective and
+orthographic cameras. It feathers opaque contact and retains ordinary depth
+occlusion. Near the source, the existing feather is relaxed when sampled depth
+belongs to a narrow slab at or behind the aperture plane. The slab is 4–25 mm
+behind the plane with a 0.5 mm coplanar tolerance. The effect tapers out within
+1.5–20 cm of the source, scaled by the physical radius. This is a geometric
+heuristic, so other opaque objects placed in that same slab can also receive
+the reduced feather. The renderer still performs opaque depth testing there.
+
+The supported radial profile, terminal taper and near/far geometry are
+independent of this contact rule. It uses the existing depth sample and
+reconstruction with a vertex-provided axial projection. Spot and selected
+gobos retain the original depth-free shaft variant.
 
 The generated six-output diagnostic verifies horizontal and inclined opaque
 contact and an inside-camera view, with 0.5 m width. It changed 340, 205 and 86,782
