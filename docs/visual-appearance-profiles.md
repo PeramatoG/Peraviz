@@ -1,10 +1,18 @@
 # Visual Appearance Profiles
 
-The lightbulb in the viewer toolbar opens built-in appearances, two immediate
-adjustments and a link to Advanced Visual Settings. Profiles are immutable.
-Modifying the active profile shows a Modified indicator. Reset adjustments
-restores the current profile's derived values. Selecting a different profile
-clears outgoing edits. Selecting the active profile preserves them.
+The viewer lightbulb opens the four read-only factory profiles, four user
+slots and five live controls. Click a populated Custom to activate it. The
+disk icon saves the current appearance to that slot immediately and retains
+its name, or uses the default name for an empty slot. The pencil opens the
+rename dialog, where **Clear slot…** remains available with confirmation.
+Names accept up to 48 characters.
+
+Temporary changes show **Modified**. **Reset adjustments** restores the
+selected baseline. Selecting another profile drops working adjustments.
+Selecting the active profile again preserves them. Clearing the active slot
+keeps the working appearance selected as **(Detached)**. A project snapshot
+that differs from the current global slot shows **(Project)**. Click the
+populated global slot to switch explicitly to its saved appearance.
 
 ## Environment and ground
 
@@ -94,20 +102,71 @@ patterns and DMX intensity retain their separate controls. Technical Neutral
 compresses intense custom surface projections while retaining their color.
 Legacy and diagnostic optical paths retain their existing response.
 
-## Projects and extension
+## Optical gain ownership
 
-The existing PVZ `visual_settings.json` stores a versioned appearance record
-beside the underlying visual settings. Legacy Day ambient values migrate from
-`ambient_multiplier` when no explicit Day setting exists. The legacy fog and
-shaft settings remain independent and supported values are retained. Plain
-MVR imports start with Standard. When leaving a PVZ for a plain MVR, its saved
-environment and haze settings are released. Scene data and standalone MVR
-export stay under the canonical document owner.
+Lens, beam and footprint sliders use the Advanced Visual Settings units.
+Lens is 0–10, beam 0–100, and surface gain 0–3. The controls work on
+presentation levels after DMX and GDTF evaluation. Vector Prism owns
+`footprint_multiplier` for Custom Footprints and compatible native
+projections. Native shared-fog and shadow diagnostics use `spot_multiplier`.
+Native fog uses the realtime lights and has no independent shaft slider.
+Unsupported controls display a dash with a tooltip. The active renderer
+and the stored backend-specific values are retained.
 
-The UI enumerates stable IDs from the factory registry. A future mutable Custom
-store can produce the same validated profile fields and keep an explicit
-project snapshot of the effective slot. More temporary controls can use the
-same project record and distinct fast paths for gains or environment fields.
+Advanced displays effective values. When an override owns the setting, an
+Advanced edit updates the working override. Otherwise Advanced edits the
+project base. Optical Quick Presets apply to the base, and their matching
+uses the base. The selected appearance and its adjustments stay active.
+Gain changes reuse native presentation replay and the existing renderer
+resources. The scripted lens path reuses its last ungained emission value
+for immediate changes, including recovery from zero.
+
+## User presets and projects
+
+The dedicated `[appearance_profiles]` section of `user://user_preferences.cfg`
+stores one versioned JSON string per populated slot. Saving, renaming and
+clearing publish the preferences through a staged file. Failed writes leave
+the prior slot in place. UI and session preferences share the same file.
+Temporary changes and opening a PVZ leave global slot values intact.
+
+A version 2 appearance record in `visual_settings.json` keeps the stable
+profile ID and the selected Custom snapshot. It also keeps working ambient,
+haze and gain overrides. An embedded snapshot remains usable after the
+global slot changes or on a machine with empty slots. Version 1 appearance
+records migrate on read. Plain MVR starts on Standard and releases the
+previous project's appearance-owned settings. The canonical MVR archive
+remains independent.
+
+Snapshots keep a name, factory origin, the allowlisted fixed environment
+fields and the scene presentation settings. Fixed copies include their sky
+or background, ground response, directional lighting, reflection flags,
+surface style, occlusion and outline options, contrast and saturation. The
+presentation beam pair, all four optical gain keys and both supported haze
+densities are captured. Colors use four normalized numeric components and a
+sky direction uses two. Validation checks finite values, bounds, known keys
+and complete required groups before applying renderer settings.
+
+A Standard-derived snapshot keeps the procedural day/night behavior. It
+captures preset, cycle mode, playhead, auto-advance, cycle speed, ambient and
+directional settings, horizon parameters and fallback background. An
+explicit ambient adjustment overrides cycle-derived ambient while the
+saved cycle continues. The project saves the running Custom playhead
+separately, and Reset retains that playhead. The project Standard cycle is
+retained underneath a Custom cycle.
+
+Custom haze keeps separate physical shaft and shared-fog densities. Recall
+applies a compatible saved density for the active backend. Unsupported
+media keep the base settings. Factory entries retain the version 1 behavior
+for a normalized temporary haze adjustment, including when switching to a
+different supported medium.
+
+Future appearance controls can extend the versioned allowlist in
+`appearance_snapshot.gd` and apply through the existing composition and
+environment owners. The schema contains primitive presentation values and
+leaves quality settings, arbitrary resources and renderer identities out.
+[Godot ConfigFile](https://docs.godotengine.org/en/stable/classes/class_configfile.html)
+[Godot JSON](https://docs.godotengine.org/en/stable/classes/class_json.html)
+[Godot saving files](https://docs.godotengine.org/en/stable/tutorials/io/saving_games.html)
 
 ## Reproduction
 
@@ -323,3 +382,61 @@ software renderer. Hardware GPU and Windows performance remain unmeasured.
 The 74 GDScript regressions, 18 native CTests and the pinned editor import
 passed. The Compatibility render used its additive fallback. Its two texture
 reports at renderer shutdown also reproduced in the previous revision.
+
+## Custom recall and performance audit
+
+Generate the eight-fixture stage and use the fixed Art-Net cue from the
+Studio refinement audit. Add `--custom-round-trip --view=close --open-stage`
+to each of the four factory profile runs. The audit saves a working image,
+the newly saved Custom, its recall image and the image after reopening the
+PVZ with the global slot cleared. It uses a dedicated preferences file in
+the output directory. The audit reports changed RGB pixels and fails on a
+difference. [Custom popup](images/application-ui/appearance-custom-popup.png)
+
+Godot 4.7.1 on Linux X11, Forward+ and Mesa lavapipe rendered 800×450
+comparisons. Each of the four factory frames matched its reference from
+`main` in all 360,000 pixels. All four Custom runs also reported zero changed
+pixels at save, recall and PVZ reopen. A separate 900×520 window at 150%
+scale verified the popup scrolls and can open the slot dialogs.
+
+The dense live-settings probe used 20 fixtures, 1,000 physical outputs and
+held DMX. The table shows the mean main-thread time for 24 calls per slider
+with existing diagnostics enabled. It measures CPU time in this environment.
+
+| Control | Mean time |
+| --- | ---: |
+| Ambient | 39.9 µs |
+| Haze | 32.9 µs |
+| Lens | 209.1 µs |
+| Beam | 701.6 µs |
+| Footprint | 581.5 µs |
+
+Across the sweep, cumulative aggregate creates and retires stayed at 60 and
+40. Footprint creates, retires and binding installs stayed at 2,000, 1,000
+and 3. Registry calls and scans stayed at 5 and 1. The shaft compatibility
+revision stayed at 0. Script shader writes increased by 261. The regular
+render-group regression also applied quick gain changes with a native
+snapshot in flight, then verified held RGB, physical energy and visibility
+against the renderer's lens, beam and footprint values.
+
+```sh
+godot --headless --path . --rendering-method forward_plus --script tests/gdscript/test_render_emitter_groups.gd -- --live-settings-probe
+python3 .github/scripts/run_gdscript_tests.py --godot /path/to/godot --project . --output /tmp/peraviz-regressions
+ctest --test-dir native/build -j 1 --output-on-failure
+tests/check_runtime_architecture.sh
+tests/check_no_large_files.sh
+git diff --check
+```
+
+All 75 GDScript tests and 18 native CTests passed. The focused appearance
+tests passed in Compatibility and Forward+. Windows rendering and hardware
+GPU performance remain unmeasured.
+
+The real graphics lens probe applied a quick gain of 1.43 to 1,000 apertures.
+The existing batched and individual render paths matched exactly across
+60,270 lit pixels. The render server reported 100 draw calls for the batched
+path and 1,000 for the individual reference.
+
+```sh
+godot --path . --rendering-method forward_plus --script tests/gdscript/test_render_emitter_groups.gd -- --render-lens-probe
+```

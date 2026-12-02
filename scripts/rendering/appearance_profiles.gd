@@ -1,6 +1,13 @@
 extends RefCounted
 
-const VERSION := 1
+const LEGACY_VERSION := 1
+const VERSION := 2
+const CUSTOM_IDS := ["custom_1", "custom_2", "custom_3", "custom_4"]
+const LENS_GAIN := "lens_emission_multiplier"
+const BEAM_GAIN := "beam_multiplier"
+const FOOTPRINT_GAIN := "footprint_multiplier"
+const SPOT_GAIN := "spot_multiplier"
+const GAINS := {LENS_GAIN: 10.0, BEAM_GAIN: 100.0, FOOTPRINT_GAIN: 3.0, SPOT_GAIN: 3.0}
 const STANDARD := "standard"
 const SHAFT_HAZE := "haze_density_multiplier"
 const SHARED_HAZE := "shared_haze_density"
@@ -37,7 +44,18 @@ const FACTORY := {
 }
 
 static func resolve(id: Variant) -> String:
-	return str(id) if id is String and FACTORY.has(id) else STANDARD
+	return str(id) if id is String and (FACTORY.has(id) or id in CUSTOM_IDS) else STANDARD
+
+static func factory_ids() -> Array:
+	return FACTORY.keys()
+
+static func label(id: String) -> String:
+	return FACTORY[id].label if FACTORY.has(id) else "Custom %d" % (CUSTOM_IDS.find(id) + 1)
+
+static func factory_settings(id: String) -> Dictionary:
+	var result: Dictionary = FACTORY.get(id, {}).duplicate(true)
+	result.erase("label")
+	return result
 
 static func haze_max(key: String) -> float:
 	return 0.08 if key == SHARED_HAZE else 2.0
@@ -48,9 +66,9 @@ static func finite_value(raw: Variant, maximum: float) -> Variant:
 	return null
 
 static func read_saved(value: Variant) -> Dictionary:
-	if not value is Dictionary or value.get("version") != VERSION or not FACTORY.has(value.get("profile")):
+	if not value is Dictionary or value.get("version") != LEGACY_VERSION or not FACTORY.has(value.get("profile")):
 		return {}
-	var result := {"version": VERSION, "profile": resolve(value.profile)}
+	var result := {"version": LEGACY_VERSION, "profile": resolve(value.profile)}
 	for key in ["ambient", "haze"]:
 		var number: Variant = finite_value(value.get(key), 1.0)
 		if number != null: result[key] = number

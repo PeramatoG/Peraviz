@@ -47,10 +47,15 @@ func _build_ui() -> void:
 	_add_slider_row("Horizon warmth", "environment_horizon_warmth", 0.0, 1.0, 0.01)
 	_add_slider_row("Horizon intensity", "environment_horizon_intensity", 0.0, 2.0, 0.01)
 
-func sync_appearance(profile: String, ambient: float) -> void:
+func sync_appearance(profile: String, ambient: float, custom_cycle: bool = false) -> void:
 	(_controls["appearance_ambient"] as HSlider).set_value_no_signal(ambient)
 	_update_value_labels()
-	_appearance_note.text = "Day/night settings apply in Peraviz Standard." if profile == "standard" else "Fixed appearance is active. Day/night edits are saved for Peraviz Standard."
+	if profile == "standard":
+		_appearance_note.text = "Day/night settings apply in Peraviz Standard."
+	elif custom_cycle:
+		_appearance_note.text = "This Custom uses its saved day/night settings. The controls below edit Peraviz Standard."
+	else:
+		_appearance_note.text = "Fixed appearance is active. Day/night edits are saved for Peraviz Standard."
 
 func set_advanced_mode(enabled: bool) -> void:
 	for row in _advanced_rows:

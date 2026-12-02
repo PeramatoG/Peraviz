@@ -125,11 +125,13 @@ func run() -> void:
 	if candidate == "lod_original": app._asset_cache.derived_lods.set_automatic(false, root)
 	apply_case(candidate, light, environment, ground, camera)
 	var appearance: String = options.get("profile", "standard")
-	if not PROFILES.FACTORY.has(appearance):
+	if appearance not in PROFILES.factory_ids():
 		push_error("Unknown visual appearance: " + appearance)
 		quit(1)
 		return
 	app._appearance.select_profile(appearance)
+	if options.has("custom-round-trip"):
+		preload("res://tests/manual/appearance_round_trip_audit.gd").adjust(app._appearance)
 	if audit_stage != null and app._appearance.has_method("apply_scene_surfaces"):
 		app._appearance.apply_scene_surfaces(audit_stage)
 	var edges := app.day_night_environment_controller.get_node_or_null("TechnicalEdges") as MeshInstance3D
@@ -162,12 +164,18 @@ func run() -> void:
 	var measure_gpu: bool = options.has("gpu-time") and DisplayServer.get_name() != "headless"
 	if measure_gpu: RenderingServer.viewport_set_measure_render_time(root.get_viewport_rid(), true)
 	for i in range(maxi(1, int(options.get("warmup", "120")))): await process_frame
+	if options.has("custom-round-trip"):
+		if DisplayServer.get_name() == "headless" or not await preload("res://tests/manual/appearance_round_trip_audit.gd").run(
+				self, app, audit_stage, camera, appearance, options.get("out", "user://ambient-audit")):
+			push_error("Custom round trip failed. Use a graphical window, a valid --mvr and a fixed cue.")
+			quit(1)
+			return
 	var samples: Array[float] = []
 	var gpu_samples: Array[float] = []
 	var frame_count := maxi(10, int(options.get("frames", "300")))
 	var previous := Time.get_ticks_usec()
 	var initial_transform := camera.global_transform
-	var profiles: Array = PROFILES.FACTORY.keys()
+	var profiles: Array = PROFILES.factory_ids()
 	var control_samples: Array[float] = []
 	for i in range(frame_count):
 		if options.has("dmx-motion"): _send_dmx(i)

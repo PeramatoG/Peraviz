@@ -4,6 +4,9 @@ class_name UserPreferences
 const SETTINGS_FILE_PATH: String = "user://user_preferences.cfg"
 const SETTINGS_SECTION: String = "ui"
 const SESSION_SETTINGS_SECTION: String = "session"
+const APPEARANCES := "appearance_profiles"
+const Profiles = preload("res://scripts/rendering/appearance_profiles.gd")
+const Snapshot = preload("res://scripts/rendering/appearance_snapshot.gd")
 
 const KEY_SIDEBAR_OPEN: String = "sidebar_open"
 const KEY_ADVANCED_MODE: String = "advanced_mode"
@@ -68,6 +71,12 @@ var mvr_xchange_group: String = DEFAULT_MVR_XCHANGE_GROUP
 var mvr_xchange_bind_ip: String = DEFAULT_MVR_XCHANGE_BIND_IP
 var mvr_xchange_auto_update: bool = DEFAULT_MVR_XCHANGE_AUTO_UPDATE
 
+var _custom_profiles := {}
+var _settings_path: String
+
+func _init(settings_path: String = SETTINGS_FILE_PATH) -> void:
+	_settings_path = settings_path
+
 func set_transform_increments(move: float, rotate: float) -> bool:
 	if not is_finite(move) or not is_finite(rotate) or move < 1e-8 or move > 1e9 or rotate < 1e-8 or rotate > 360.0:
 		return false
@@ -77,10 +86,12 @@ func set_transform_increments(move: float, rotate: float) -> bool:
 
 func load_from_disk() -> void:
 	var config := ConfigFile.new()
-	if config.load(SETTINGS_FILE_PATH) != OK:
+	_custom_profiles.clear()
+	if config.load(_settings_path) != OK:
 		_apply_defaults()
 		return
 
+	_load_custom_profiles(config)
 	gdtf_model_detail = str(config.get_value(SETTINGS_SECTION,"gdtf_model_detail","default"))
 	if gdtf_model_detail not in ["default","low","high"]: gdtf_model_detail = "default"
 	fixture_casing_lod = bool(config.get_value(SETTINGS_SECTION,"fixture_casing_lod",true))
@@ -123,6 +134,10 @@ func load_from_disk() -> void:
 
 func save_to_disk() -> void:
 	var config := ConfigFile.new()
+	var read_error := config.load(_settings_path)
+	if read_error not in [OK, ERR_FILE_NOT_FOUND]:
+		push_warning("Could not read existing user preferences (error=%d)." % read_error)
+		return
 	config.set_value(SETTINGS_SECTION,"gdtf_model_detail",gdtf_model_detail)
 	config.set_value(SETTINGS_SECTION,"fixture_casing_lod",fixture_casing_lod)
 	config.set_value(SETTINGS_SECTION, "show_fps", show_fps)
@@ -143,9 +158,51 @@ func save_to_disk() -> void:
 	config.set_value(SETTINGS_SECTION, KEY_MVR_XCHANGE_BIND_IP, mvr_xchange_bind_ip)
 	config.set_value(SETTINGS_SECTION, KEY_MVR_XCHANGE_AUTO_UPDATE, mvr_xchange_auto_update)
 
-	var save_result: int = config.save(SETTINGS_FILE_PATH)
+	var save_result: int = _publish(config, _settings_path)
 	if save_result != OK:
-		push_warning("Failed to save user preferences to %s (error=%d)" % [SETTINGS_FILE_PATH, save_result])
+		push_warning("Failed to save user preferences to %s (error=%d)" % [_settings_path, save_result])
+
+func matches_custom_profile(id: String, snapshot: Dictionary) -> bool:
+	return _custom_profiles.get(id, {}) == snapshot
+
+func custom_profile(id: String) -> Dictionary:
+	return _custom_profiles.get(id, {}).duplicate(true)
+
+func write_custom_profile(id: String, snapshot: Dictionary) -> Error:
+	if id not in Profiles.CUSTOM_IDS: return ERR_INVALID_PARAMETER
+	var validated := Snapshot.read(snapshot)
+	if not snapshot.is_empty() and validated.is_empty(): return ERR_INVALID_DATA
+	var config := ConfigFile.new()
+	var read_error := config.load(_settings_path)
+	if read_error not in [OK, ERR_FILE_NOT_FOUND]:
+		# Preserve a file that cannot be read, including an invalid ConfigFile.
+		return read_error
+	if validated.is_empty():
+		if config.has_section_key(APPEARANCES, id): config.erase_section_key(APPEARANCES, id)
+	else:
+		config.set_value(APPEARANCES, id, JSON.stringify(validated, "", true, true))
+	var result := _publish(config, _settings_path)
+	if result == OK:
+		if validated.is_empty(): _custom_profiles.erase(id)
+		else: _custom_profiles[id] = validated
+	return result
+
+func _load_custom_profiles(config: ConfigFile) -> void:
+	for id in Profiles.CUSTOM_IDS:
+		var encoded: Variant = config.get_value(APPEARANCES, id, "")
+		if encoded is not String or encoded.is_empty() or encoded.length() > 16384: continue
+		var json := JSON.new()
+		if json.parse(encoded) != OK: continue
+		var snapshot := Snapshot.read(json.data)
+		if not snapshot.is_empty(): _custom_profiles[id] = snapshot
+
+static func _publish(config: ConfigFile, path: String) -> Error:
+	var destination := ProjectSettings.globalize_path(path)
+	var staged := "%s.%d.%d.tmp" % [destination, OS.get_process_id(), Time.get_ticks_usec()]
+	var result := config.save(staged)
+	if result == OK: result = DirAccess.rename_absolute(staged, destination)
+	if result != OK and FileAccess.file_exists(staged): DirAccess.remove_absolute(staged)
+	return result
 
 func get_module_visible(module_name: StringName, default_value: bool) -> bool:
 	return bool(module_visibility.get(str(module_name), default_value))

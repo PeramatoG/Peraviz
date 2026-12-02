@@ -145,9 +145,15 @@ and leaves the canonical document available for save, export, or scene reopen.
 
 ## Visual appearance
 
-The project owns the selected profile ID and the user's temporary appearance
-adjustments. The native document continues to own the MVR snapshot and
-canonical edits. Environment and optics resolve appearance during application
-from the project visual configuration and the selected factory description.
-Future global Custom slots can live in an application preset store. A PVZ should
-capture the slot's relevant values for reproducible project playback.
+User preferences own four persistent, explicitly saved Custom templates.
+A PVZ owns its selected profile identity, an independent Custom snapshot
+when applicable, the working overrides and the underlying visual settings.
+Opening a project never synchronizes its snapshot to the global templates.
+
+The appearance state composes the active snapshot and working overrides
+over project base settings. Presentation consumers continue to use one
+effective settings dictionary and the existing classified update path.
+Only style transitions traverse existing scene surfaces. Import and fixture
+mode replacement apply the active surface style as new geometry is installed.
+The native document retains ownership of canonical MVR content and edits.
+See [Visual Appearance Profiles](visual-appearance-profiles.md).

@@ -7,6 +7,7 @@ static func load_scene(app: Node, path: String, loaded_file_type: String, rememb
 	if app._scene_loading or app._dmx_controller.is_rebuilding():
 		return {"ok": false, "error": "scene import already running", "node_count": 0}
 	var load_started := Time.get_ticks_usec()
+	var previous_visual: Dictionary = app._appearance.with_saved_appearance(app._project_visual_settings)
 	if app._status_presenter != null:
 		app._status_presenter.set_scene_state_loading(path)
 	app._clear_scene()
@@ -28,7 +29,7 @@ static func load_scene(app: Node, path: String, loaded_file_type: String, rememb
 		# A new MVR document has no saved presentation policy. PVZ restoration
 		# below instead preserves explicit and migrated legacy settings.
 		app._apply_visual_settings({"beam_render_mode": 0, "beam_presentation": 1, "footprint_backend": "custom", "enable_realtime_spotlights": false, "footprint_multiplier": 0.6, "footprint_softness": 0.10, "wash_intersection_width_m": 0.5, "lens_emission_multiplier": 1.0})
-		if app.visual_settings_window != null: app.visual_settings_window.configure(app._visual_settings)
+		if app.visual_settings_window != null: app.visual_settings_window.configure(app._project_visual_settings)
 	app._scene_load_failed = false
 	app._scene_setup_resource_metrics.clear()
 	var loading_overlay := preload("res://scripts/scene_loading/scene_loading_overlay.gd").new()
@@ -155,7 +156,9 @@ static func load_scene(app: Node, path: String, loaded_file_type: String, rememb
 			var error_message: String = str(import_result.get("error", "unknown error"))
 			app._status_presenter.set_scene_state_load_error(error_message)
 	if not bool(import_result.get("ok", false)):
+		var owns_settings: bool = app._is_scene_load_current(generation)
 		app._clear_scene()
+		if owns_settings: app._restore_visual_project_settings(previous_visual)
 	budget.breadcrumb("scene_publish_end", {"ok": bool(import_result.get("ok", false))})
 	# Only remove feedback after scene registration and real rendered frames complete.
 	var metrics: Dictionary = import_result.get("load_metrics", {})
