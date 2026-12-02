@@ -1,4 +1,5 @@
 #include "document/mvr_transform.h"
+#include "gdtf_runtime/shutter_physical_number.h"
 
 #include <cmath>
 #include <iostream>
@@ -29,7 +30,16 @@ int main() {
     std::string encoded;
     for (const Axis3 &column : original->columns) encoded += write_column(column);
     const auto reopened = read_placement(encoded);
+    // GDTF's shutter PhysicalFrom/To must obey the same ASCII decimal
+    // contract even when the process locale uses a comma decimal separator.
+    double shutter_value = 0.0;
+    bool shutter_ok = peraviz::gdtf_runtime::parse_shutter_physical_number("+1.25e-2", shutter_value);
+    const bool shutter_precision = peraviz::gdtf_runtime::parse_shutter_physical_number(
+        "1.0000000000000002", shutter_value) &&
+        shutter_value == std::nextafter(1.0, 2.0);
     std::locale::global(old);
+    if (!check(shutter_ok && shutter_precision,
+               "GDTF floating shutter attributes must use locale-independent exact decimal parsing")) return 1;
     if (!check(reopened && *reopened == *original,
                "round-trip doubles must survive a comma-decimal global locale")) return 1;
     if (!check(encoded.find(',') != std::string::npos && encoded.find("0.1") != std::string::npos,
@@ -55,6 +65,17 @@ int main() {
         if (!check(!read_placement(bad).has_value(), "invalid MVR matrix must reject")) return 1;
     }
 
-    std::cout << "MVR transform float portability passed\n";
+    for (const char *bad : { "", " ", " 1.5", "1.5 ", "1.5x", "1,5", "1e500", "nan", "inf", "++2.5" }) {
+        double physical = 42.0;
+        if (!check(!peraviz::gdtf_runtime::parse_shutter_physical_number(bad, physical) &&
+                   physical == 42.0,
+                   "Invalid GDTF floating attribute must reject without changing fallback value")) return 1;
+    }
+    double signed_zero = 1.0;
+    if (!check(peraviz::gdtf_runtime::parse_shutter_physical_number("-0", signed_zero) &&
+               signed_zero == 0.0,
+               "Signed zero must remain a valid finite GDTF attribute")) return 1;
+
+    std::cout << "MVR/GDTF portable floating-point parsing passed\n";
     return 0;
 }
