@@ -35,3 +35,5 @@ Use the Atmospheric Smoke tab to adjust shaft density and variation in world spa
 Structure scale uses metres per tile. Wind and rise use m/s. Enhanced exposes
 turbulence, including deformation in still air. Performance is the new-project
 field choice when smoke is enabled. [Density modes and validation](ATMOSPHERIC_DENSITY_FIELD.md)
+
+Sampling Quality chooses the number of positions evaluated along a shaft. Advanced Directional Scattering adjusts viewing-angle response. Older projects retain Single Sample with scattering disabled. [Controls and validation](ATMOSPHERIC_SAMPLING_AND_SCATTERING.md)

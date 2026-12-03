@@ -42,7 +42,7 @@ After merging, run Actions > Linux AppImage (experimental) > Run workflow. The a
 6. Run startup smoke tests using the actual final AppImage, both headless and under Xvfb/Mesa. The splash must hand off to the Viewer.
 7. Upload AppImage and logs. Logs are retained even on failure.
 
-A virtual framebuffer is not a GPU validation environment. CI does not establish Forward+ Vulkan behavior, large real MVR/GDTF workloads, Art-Net reception, or hardware compatibility.
+The Xvfb check establishes software Vulkan startup and rendering. Physical GPU compatibility, large real MVR/GDTF workloads and Art-Net reception require separate validation.
 
 ## Linux manual test
 
@@ -107,3 +107,12 @@ packaging/linux/smoke_appimage.sh forward_plus dist/Peraviz-0.1.0-x86_64.AppImag
 The Windows packaging workflow checks a headless startup. macOS validates
 the native template and bundle. Those checks have different graphics
 coverage from the Linux X11 material probe.
+
+The packaging correction passed the Ubuntu 22.04 workflow, including
+the ABI audit, headless Compatibility startup, X11/Vulkan Forward+ render
+probe and publication of the graphically validated artifact. Locally, a
+Debian-built reproduction also passed the exported executable, AppDir
+AppRun, extracted executable, extracted AppRun and final AppImage entry
+points. The Debian native library was used for local graphics diagnosis.
+The Ubuntu CI build established the distribution ABI.
+[Validated packaging run](https://github.com/PeramatoG/Peraviz/actions/runs/47060728977)
