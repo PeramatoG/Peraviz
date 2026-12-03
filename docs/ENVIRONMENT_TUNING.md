@@ -28,3 +28,10 @@ select an environment and fallback ground for the same renderer. Reset
 adjustments clears the current ambient and haze edits. Choosing another
 profile clears those edits. Choosing the current profile retains them.
 See [Visual Appearance Profiles](visual-appearance-profiles.md).
+
+## Atmospheric Smoke
+
+Use the Atmospheric Smoke tab to adjust shaft density and variation in world space.
+Structure scale uses metres per tile. Wind and rise use m/s. Enhanced exposes
+turbulence, including deformation in still air. Performance is the new-project
+field choice when smoke is enabled. [Density modes and validation](ATMOSPHERIC_DENSITY_FIELD.md)
