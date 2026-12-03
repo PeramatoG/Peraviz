@@ -27,6 +27,9 @@ func _run() -> void:
 	settings["fake_smoke_enabled"] = true
 	settings["fake_smoke_field_mode"] = 2
 	settings["fake_smoke_turbulence"] = 0.0
+	settings["fake_smoke_sampling_quality"] = 2
+	settings["fake_smoke_directional_scattering_enabled"] = true
+	settings["fake_smoke_anisotropy"] = 0.0
 	var saved: Dictionary = app._project_archive.save_project(project_path, path, "test", settings, {"universe_offset": 2, "auto_start_dmx": false}, {})
 	var round_trip: Dictionary = app._project_archive.open_project(project_path)
 	test.check(round_trip.visual_settings.footprint_backend == "custom", "PVZ preserves explicit custom backend")
@@ -34,6 +37,9 @@ func _run() -> void:
 	legacy_settings.erase("footprint_backend")
 	legacy_settings.erase("fake_smoke_field_mode")
 	legacy_settings.erase("fake_smoke_turbulence")
+	legacy_settings.erase("fake_smoke_sampling_quality")
+	legacy_settings.erase("fake_smoke_directional_scattering_enabled")
+	legacy_settings.erase("fake_smoke_anisotropy")
 	var legacy_path := ProjectSettings.globalize_path("user://generated_legacy_footprint.pvz")
 	app._project_archive.save_project(legacy_path, path, "test", legacy_settings, {}, {})
 	var legacy: Dictionary = app._project_archive.open_project(legacy_path)
@@ -42,6 +48,9 @@ func _run() -> void:
 	test.check(legacy.visual_settings.fake_smoke_field_mode == 0 and round_trip.visual_settings.fake_smoke_field_mode == 2
 		and round_trip.visual_settings.fake_smoke_turbulence == 0.0, "Old PVZ opts into Legacy and new PVZ preserves Enhanced with zero turbulence")
 	test.check(saved.get("ok", false), "Save a generic PVZ with non-default visual and patch settings")
+	test.check(round_trip.visual_settings.fake_smoke_sampling_quality == 2 and round_trip.visual_settings.fake_smoke_anisotropy == 0.0
+		and legacy.visual_settings.fake_smoke_sampling_quality == 0 and not legacy.visual_settings.fake_smoke_directional_scattering_enabled,
+		"PVZ round trip preserves sampling quality and explicit zero anisotropy, with older archives using Single")
 	var phases: Array[String] = []
 	var observed: Array[Dictionary] = []
 	var sample: Callable = func() -> void:
@@ -82,7 +91,8 @@ func _run() -> void:
 	var revision_before: int = app._active_beam_renderer._resource_revision
 	var started := Time.get_ticks_usec()
 	var atmosphere_texture: ImageTexture3D = app._fake_smoke._improved
-	app._apply_visual_settings({"fake_smoke_field_mode": 1})
+	app._apply_visual_settings({"fake_smoke_field_mode": 1, "fake_smoke_sampling_quality": 0,
+		"fake_smoke_directional_scattering_enabled": true, "fake_smoke_anisotropy": 0.5})
 	test.check(app._fake_smoke._bound_texture == atmosphere_texture and app._fake_smoke.diagnostics().atmosphere_sampling_budget == 1,
 		"Live field switching reuses shared texture and selects the Performance budget")
 	app._apply_visual_settings({"beam_softness": 0.51, "beam_multiplier": 9.0})

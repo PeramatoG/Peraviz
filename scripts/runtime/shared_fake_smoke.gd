@@ -2,16 +2,20 @@ extends RefCounted
 
 # One application-wide field. Only a sampled mode acquires a texture.
 enum FieldMode { LEGACY, PERFORMANCE, ENHANCED }
+enum SamplingQuality { SINGLE, BALANCED, HIGH }
 
 const DEFAULTS := {
 	"fake_smoke_enabled": false, "fake_smoke_density": 1.0, "fake_smoke_variation": 0.35,
 	"fake_smoke_scale_m": 12.0, "fake_smoke_animation_speed": 0.03,
 	"fake_smoke_wind_direction_deg": 35.0, "fake_smoke_wind_speed": 0.12,
 	"fake_smoke_field_mode": FieldMode.PERFORMANCE, "fake_smoke_turbulence": 0.30,
+	"fake_smoke_sampling_quality": SamplingQuality.SINGLE,
+	"fake_smoke_directional_scattering_enabled": false, "fake_smoke_anisotropy": 0.35,
 }
 const KEYS := ["fake_smoke_enabled", "fake_smoke_density", "fake_smoke_variation", "fake_smoke_scale_m",
 	"fake_smoke_animation_speed", "fake_smoke_wind_direction_deg", "fake_smoke_wind_speed",
-	"fake_smoke_field_mode", "fake_smoke_turbulence"]
+	"fake_smoke_field_mode", "fake_smoke_turbulence", "fake_smoke_sampling_quality",
+	"fake_smoke_directional_scattering_enabled", "fake_smoke_anisotropy"]
 const VOLUME: Image = preload("res://resources/fake_smoke_density.res")
 const IMPROVED_PATH := "res://resources/atmospheric_density.res"
 const IMPROVED_SIZE := 64
@@ -23,17 +27,32 @@ var _bound_texture: ImageTexture3D
 var _legacy_failed := false
 var _improved_failed := false
 var _mode := FieldMode.PERFORMANCE
+var _quality := SamplingQuality.SINGLE
+var _positions := 0
+var _anisotropy := 0.0
 var _budget := 0
 var _enabled := false
 var _animated := false
 var _turbulence := 0.0
 
 static func mode_value(value: Variant) -> FieldMode:
+	return _choice(value, FieldMode.ENHANCED) as FieldMode
+
+static func quality_value(value: Variant) -> SamplingQuality:
+	return _choice(value, SamplingQuality.HIGH) as SamplingQuality
+
+static func anisotropy_value(value: Variant) -> float:
+	return bounded_value(value, DEFAULTS.fake_smoke_anisotropy, 0.0, 0.6)
+
+static func scattering_enabled(value: Variant) -> bool:
+	return value is bool and value
+
+static func _choice(value: Variant, max_index: int) -> int:
 	if typeof(value) in [TYPE_INT, TYPE_FLOAT]:
 		var numerical := float(value)
-		if numerical >= 0.0 and numerical <= 2.0 and numerical == floorf(numerical):
-			return int(numerical) as FieldMode
-	return FieldMode.LEGACY
+		if numerical >= 0.0 and numerical <= max_index and numerical == floorf(numerical):
+			return int(numerical)
+	return 0
 
 static func turbulence_value(value: Variant) -> float:
 	return bounded_value(value, DEFAULTS.fake_smoke_turbulence, 0.0, 1.0)
@@ -66,7 +85,11 @@ func apply(settings: Dictionary) -> void:
 	var variation := bounded_value(settings.get("fake_smoke_variation"), DEFAULTS.fake_smoke_variation, 0.0, 1.0) if density > 0.0 else 0.0
 	var inverse_scale := 1.0 / bounded_value(settings.get("fake_smoke_scale_m"), DEFAULTS.fake_smoke_scale_m, 2.0, 40.0)
 	if _enabled and variation > 0.0: _select_texture()
-	_budget = 0 if not _enabled or variation == 0.0 else (2 if _mode == FieldMode.ENHANCED else 1)
+	_quality = quality_value(settings.get("fake_smoke_sampling_quality"))
+	_positions = int(_quality) + 1 if _enabled and variation > 0.0 else 0
+	_budget = _positions * (2 if _mode == FieldMode.ENHANCED else 1)
+	_anisotropy = anisotropy_value(settings.get("fake_smoke_anisotropy")) if scattering_enabled(
+		settings.get("fake_smoke_directional_scattering_enabled")) else 0.0
 
 	var direction_value: Variant = settings.get("fake_smoke_wind_direction_deg")
 	var direction := deg_to_rad(float(direction_value) if direction_value is float or direction_value is int else DEFAULTS.fake_smoke_wind_direction_deg)
@@ -88,6 +111,8 @@ func apply(settings: Dictionary) -> void:
 	RenderingServer.global_shader_parameter_set("peraviz_fake_smoke_primary_rate", primary)
 	RenderingServer.global_shader_parameter_set("peraviz_fake_smoke_detail_rate", detail)
 	RenderingServer.global_shader_parameter_set("peraviz_fake_smoke_warp", Vector3(_turbulence, roundf(period / 19.0) / period, roundf(period / 31.0) / period))
+	RenderingServer.global_shader_parameter_set("peraviz_fake_smoke_sampling_quality", _quality)
+	RenderingServer.global_shader_parameter_set("peraviz_fake_smoke_scattering_g", _anisotropy)
 	RenderingServer.global_shader_parameter_set("peraviz_fake_smoke_enabled", _enabled)
 
 func _select_texture() -> void:
@@ -135,6 +160,10 @@ func diagnostics() -> Dictionary:
 	return {
 		"atmosphere_enabled": _enabled, "atmosphere_field_mode": _mode, "atmosphere_animation_active": _animated,
 		"atmosphere_sampling_budget": _budget, "atmosphere_turbulence": _turbulence,
+		"atmosphere_sampling_quality": _quality, "atmosphere_max_sample_positions": _positions,
+		"atmosphere_adaptive_sampling_enabled": _positions > 1, "atmosphere_max_density_lookups": _budget,
+		"atmosphere_directional_scattering_enabled": _enabled and _anisotropy > 0.0, "atmosphere_anisotropy": _anisotropy,
+		"atmosphere_sampling_fallback_policy": "single_for_artwork_or_degenerate_interval",
 		"atmosphere_texture_count": int(_legacy != null) + int(_improved != null),
 		"atmosphere_texture_dimensions": _bound_texture.get_width() if _bound_texture != null else 0,
 		"atmosphere_texture_memory_bytes": (32768 if _legacy != null else 0) + (299593 if _improved != null else 0),
@@ -148,6 +177,7 @@ func release() -> void:
 	_enabled = false
 	_animated = false
 	_budget = 0
+	_positions = 0
 	_bound_texture = null
 	_legacy = null
 	_improved = null

@@ -13,6 +13,8 @@ on:
       - 'project.godot'
       - 'startup_splash.tscn'
       - 'scripts/ui/startup_splash.gd'
+      - 'scripts/shaders/**'
+      - 'resources/*density.res'
       - 'assets/icons/app/linux/**'
       - 'VERSION'
 
@@ -72,7 +74,13 @@ jobs:
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           echo "APP_VERSION=$version" >> "$GITHUB_ENV"
           mkdir -p "$LOG_DIR" .tools .cache/vcpkg-binary .cache/vcpkg-downloads
-          echo "Source: $(git rev-parse HEAD)" | tee "$LOG_DIR/source.txt"
+          checkout="$(realpath -e -- "$GITHUB_WORKSPACE")"
+          test "$(pwd -P)" = "$checkout"
+          git config --global --add safe.directory "$checkout"
+          commit="$(git -C "$checkout" rev-parse --verify HEAD)"
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
+          test "$commit" = "$GITHUB_SHA"
+          printf 'Source: %s\n' "$commit" | tee "$LOG_DIR/source.txt"
           echo "Ubuntu 22.04 / gcc $(gcc -dumpfullversion -dumpversion)" | tee -a "$LOG_DIR/source.txt"
 
       - name: Restore vcpkg downloads and binary archives
@@ -164,6 +172,8 @@ jobs:
           file dist/Peraviz/Peraviz | tee "$LOG_DIR/exported-file.log"
           file dist/Peraviz/bin/libperaviz_native.so | tee -a "$LOG_DIR/exported-file.log"
           test -s dist/Peraviz/Peraviz.pck
+          python3 packaging/linux/check_shader_pack.py dist/Peraviz/Peraviz.pck \
+            | tee "$LOG_DIR/exported-shaders.log"
 
       - name: Build AppDir and bundle dependencies with pinned linuxdeploy
         run: |
@@ -248,18 +258,15 @@ jobs:
           for f in AppRun Peraviz.desktop Peraviz.png usr/bin/Peraviz usr/bin/Peraviz.pck usr/bin/bin/libperaviz_native.so; do
             test -s "$root/$f" || { echo "Missing from AppImage: $f" >&2; exit 1; }
           done
+          cmp dist/Peraviz/Peraviz.pck "$root/usr/bin/Peraviz.pck"
           desktop-file-validate "$root/Peraviz.desktop"
           python3 packaging/linux/check_appimage_abi.py "$root" | tee "$LOG_DIR/abi-audit.log"
           sha256sum "$artifact" | tee "$LOG_DIR/appimage-sha256.log"
 
       - name: Smoke-test actual AppImage headlessly
         run: |
-          set -euo pipefail
-          artifact="$GITHUB_WORKSPACE/dist/Peraviz-$APP_VERSION-x86_64.AppImage"
-          APPIMAGE_EXTRACT_AND_RUN=1 "$artifact" --headless --audio-driver Dummy \
-            --rendering-method gl_compatibility --quit-after 12 \
-            2>&1 | tee "$LOG_DIR/final-headless-smoke.log"
-          grep -q 'PeravizStartup.*Viewer ready' "$LOG_DIR/final-headless-smoke.log"
+          packaging/linux/smoke_appimage.sh headless \
+            "dist/Peraviz-$APP_VERSION-x86_64.AppImage" "$LOG_DIR/final-headless-smoke.log"
 
       # Retain this complete ABI-checked experimental artifact even if the
       # graphical smoke test fails; keep the run red until GUI startup passes.
@@ -274,32 +281,20 @@ jobs:
       - name: Smoke-test actual AppImage under X11 with software Vulkan Forward+
         run: |
           set -euo pipefail
-          artifact="$GITHUB_WORKSPACE/dist/Peraviz-$APP_VERSION-x86_64.AppImage"
-          # Production rendering is Godot Forward+ (Vulkan). Check this actual
-          # renderer under Xvfb with lavapipe, not a different OpenGL backend.
           icd="$(find /usr/share/vulkan/icd.d -maxdepth 1 -name 'lvp_icd*.json' -print -quit)"
-          test -s "$icd" || { echo "Mesa lavapipe Vulkan ICD unavailable" >&2; exit 1; }
+          test -s "$icd"
           export VK_ICD_FILENAMES="$icd"
-          export HOME="$(mktemp -d)"
-          export XDG_RUNTIME_DIR="$(mktemp -d)"
-          chmod 700 "$XDG_RUNTIME_DIR"
-          export XDG_CONFIG_HOME="$HOME/.config"
-          export XDG_CACHE_HOME="$HOME/.cache"
-          mkdir -p "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
           vulkaninfo --summary 2>&1 | tee "$LOG_DIR/vulkaninfo.log"
-          APPIMAGE_EXTRACT_AND_RUN=1 timeout --signal=INT --kill-after=10s 180s \
-            xvfb-run -a -s '-screen 0 1600x900x24' \
-              "$artifact" --audio-driver Dummy --rendering-method forward_plus \
-                --rendering-driver vulkan --quit-after 75 \
-            2>&1 | tee "$LOG_DIR/final-x11-smoke.log"
-          grep -q 'PeravizStartup.*Viewer ready' "$LOG_DIR/final-x11-smoke.log" || {
-            echo "Packaged Viewer did not initialize under virtual X11" >&2
-            exit 1
-          }
-          if grep -Eq 'SCRIPT ERROR:|Failed to load script|Could not preload resource file|GDExtension dynamic library not found' "$LOG_DIR/final-x11-smoke.log"; then
-            echo "Packaged application reported script/native errors" >&2
-            exit 1
-          fi
+          packaging/linux/smoke_appimage.sh forward_plus \
+            "dist/Peraviz-$APP_VERSION-x86_64.AppImage" "$LOG_DIR/final-x11-smoke.log"
+
+      - name: Upload graphically validated Linux AppImage
+        uses: actions/upload-artifact@v4
+        with:
+          name: Peraviz-Linux-x86_64-AppImage-validated-${{ github.run_number }}
+          path: dist/Peraviz-*-x86_64.AppImage
+          if-no-files-found: error
+          retention-days: 21
 
       - name: Upload diagnostics even on failure
         if: always()

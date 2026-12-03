@@ -1,5 +1,8 @@
 # Peraviz v0.x.x
 
+- Added Balanced and High sampling for atmospheric smoke and optional directional scattering. Existing projects retain the original Single Sample appearance.
+- Fixed exported Viewer startup when loading shader dependencies and added graphical shader validation for the Linux AppImage.
+
 - Added Performance and Enhanced atmospheric smoke fields. Both share a multiscale 3D density volume. Enhanced adds differential motion and adjustable turbulence. Older PVZs restore Legacy and new projects start with smoke disabled.
 
 - Improved lens-to-shaft continuity. A cached aperture preserves authored GDTF radii, gobo scale leaves the physical aperture intact, and open Wash/Fresnel/PC shafts retain depth-tested soft contact beyond the emitting lens. Open Wash, Fresnel and PC shafts now retain a broader visible cross-section near the lens, with a smooth transition to the authored far-field profile. Added optional per-fixture aperture overlays.

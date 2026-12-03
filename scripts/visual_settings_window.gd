@@ -29,6 +29,9 @@ const DEFAULT_SETTINGS := {
 	"fake_smoke_wind_speed": SMOKE_DEFAULTS.fake_smoke_wind_speed,
 	"fake_smoke_field_mode": SMOKE_DEFAULTS.fake_smoke_field_mode,
 	"fake_smoke_turbulence": SMOKE_DEFAULTS.fake_smoke_turbulence,
+	"fake_smoke_sampling_quality": SMOKE_DEFAULTS.fake_smoke_sampling_quality,
+	"fake_smoke_directional_scattering_enabled": SMOKE_DEFAULTS.fake_smoke_directional_scattering_enabled,
+	"fake_smoke_anisotropy": SMOKE_DEFAULTS.fake_smoke_anisotropy,
 
 	"ambient_multiplier": 0.08,
 	"spot_multiplier": 1.0,
@@ -400,6 +403,8 @@ func _apply_mode_to_panels() -> void:
 		_renderer_panel.set_advanced_mode(advanced_enabled)
 	if _environment_panel != null:
 		_environment_panel.set_advanced_mode(advanced_enabled)
+	if _fake_smoke_panel != null:
+		_fake_smoke_panel.set_advanced_mode(advanced_enabled)
 	if _debug_panel != null:
 		_tabs.set_tab_hidden(_debug_panel.get_index(), not advanced_enabled)
 		_debug_panel.set_advanced_mode(advanced_enabled)

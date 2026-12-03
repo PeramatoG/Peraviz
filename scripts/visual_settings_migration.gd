@@ -13,6 +13,12 @@ static func migrate(settings: Dictionary) -> Dictionary:
 		result["fake_smoke_field_mode"] = SMOKE.mode_value(result.fake_smoke_field_mode)
 	if result.has("fake_smoke_turbulence"):
 		result["fake_smoke_turbulence"] = SMOKE.turbulence_value(result.fake_smoke_turbulence)
+	if result.has("fake_smoke_sampling_quality"):
+		result["fake_smoke_sampling_quality"] = SMOKE.quality_value(result.fake_smoke_sampling_quality)
+	if result.has("fake_smoke_anisotropy"):
+		result["fake_smoke_anisotropy"] = SMOKE.anisotropy_value(result.fake_smoke_anisotropy)
+	if result.has("fake_smoke_directional_scattering_enabled"):
+		result["fake_smoke_directional_scattering_enabled"] = SMOKE.scattering_enabled(result.fake_smoke_directional_scattering_enabled)
 	return result
 
 # Restoration fills only missing values. Explicit selections and zero remain exact;
@@ -20,6 +26,8 @@ static func migrate(settings: Dictionary) -> Dictionary:
 static func migrate_saved(settings: Dictionary) -> Dictionary:
 	var result := migrate(settings)
 	if not result.has("fake_smoke_field_mode"): result["fake_smoke_field_mode"] = SMOKE.FieldMode.LEGACY
+	if not result.has("fake_smoke_sampling_quality"): result["fake_smoke_sampling_quality"] = SMOKE.SamplingQuality.SINGLE
+	if not result.has("fake_smoke_directional_scattering_enabled"): result["fake_smoke_directional_scattering_enabled"] = false
 	if not result.has("lens_offset_m") and result.has("near_offset"):
 		result["lens_offset_m"] = result.near_offset
 	var profiles := preload("res://scripts/rendering/appearance_profiles.gd")

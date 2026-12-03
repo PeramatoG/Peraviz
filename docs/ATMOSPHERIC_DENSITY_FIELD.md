@@ -25,6 +25,8 @@ controls are density, variation, structure scale (metres per tile), wind
 direction (degrees), wind speed and rise (m/s), and Enhanced turbulence
 (0–1). [Environment tuning](ENVIRONMENT_TUNING.md)
 
+Sampling Quality and optional directional scattering extend this field in PR2. This page records the Single Sample reference and PR1 measurements. [Sampling and scattering](ATMOSPHERIC_SAMPLING_AND_SCATTERING.md)
+
 ## Volume generation and filtering
 
 The offline generator adds three seamless, normalized Simplex Smooth fields.

@@ -10,6 +10,8 @@ field. Performance and Enhanced share a mipmapped 64³ field with one and
 two lookups respectively. Smoke starts disabled in new projects. Older
 PVZs missing a mode restore Legacy. [Density field and runtime costs](ATMOSPHERIC_DENSITY_FIELD.md)
 
+Sampling Quality can integrate density over an optical interval, with optional directional scattering. Both retain the same shaft optics. [Sampling and scattering](ATMOSPHERIC_SAMPLING_AND_SCATTERING.md)
+
 ## Production defaults and lens emission
 
 New sessions, new MVR imports and Reset use Vector Gobo Prism (serialized ID 1),
