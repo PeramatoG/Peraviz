@@ -24,16 +24,23 @@ func _run() -> void:
 	settings["beam_render_mode"] = 0
 	settings["wash_intersection_width_m"] = 0.0
 	settings["lens_emission_multiplier"] = 0.0
+	settings["fake_smoke_enabled"] = true
+	settings["fake_smoke_field_mode"] = 2
+	settings["fake_smoke_turbulence"] = 0.0
 	var saved: Dictionary = app._project_archive.save_project(project_path, path, "test", settings, {"universe_offset": 2, "auto_start_dmx": false}, {})
 	var round_trip: Dictionary = app._project_archive.open_project(project_path)
 	test.check(round_trip.visual_settings.footprint_backend == "custom", "PVZ preserves explicit custom backend")
 	var legacy_settings: Dictionary = settings.duplicate()
 	legacy_settings.erase("footprint_backend")
+	legacy_settings.erase("fake_smoke_field_mode")
+	legacy_settings.erase("fake_smoke_turbulence")
 	var legacy_path := ProjectSettings.globalize_path("user://generated_legacy_footprint.pvz")
 	app._project_archive.save_project(legacy_path, path, "test", legacy_settings, {}, {})
 	var legacy: Dictionary = app._project_archive.open_project(legacy_path)
 	test.check(legacy.visual_settings.footprint_backend == "custom" and legacy.visual_settings.beam_presentation == 1, "PVZ missing backend adopts production defaults without changing its explicit renderer ID")
 	test.check(round_trip.visual_settings.wash_intersection_width_m == 0.0 and round_trip.visual_settings.lens_emission_multiplier == 0.0, "PVZ round trip preserves explicit zero intersection and lens emission")
+	test.check(legacy.visual_settings.fake_smoke_field_mode == 0 and round_trip.visual_settings.fake_smoke_field_mode == 2
+		and round_trip.visual_settings.fake_smoke_turbulence == 0.0, "Old PVZ opts into Legacy and new PVZ preserves Enhanced with zero turbulence")
 	test.check(saved.get("ok", false), "Save a generic PVZ with non-default visual and patch settings")
 	var phases: Array[String] = []
 	var observed: Array[Dictionary] = []
@@ -74,6 +81,10 @@ func _run() -> void:
 			if is_instance_valid(handle.beam): resources_before.append([handle.beam, handle.beam.mesh, handle.beam.material_override])
 	var revision_before: int = app._active_beam_renderer._resource_revision
 	var started := Time.get_ticks_usec()
+	var atmosphere_texture: ImageTexture3D = app._fake_smoke._improved
+	app._apply_visual_settings({"fake_smoke_field_mode": 1})
+	test.check(app._fake_smoke._bound_texture == atmosphere_texture and app._fake_smoke.diagnostics().atmosphere_sampling_budget == 1,
+		"Live field switching reuses shared texture and selects the Performance budget")
 	app._apply_visual_settings({"beam_softness": 0.51, "beam_multiplier": 9.0})
 	var elapsed_ms := (Time.get_ticks_usec() - started) / 1000.0
 	var after: Dictionary = adapter.diagnostics()
@@ -97,10 +108,16 @@ func _run() -> void:
 	await app._open_project(project_path)
 	adapter = app._fixture_light_apply_service._dense_adapter
 	test.check(adapter._generation != old_generation and not app._scene_loading, "PVZ reload retires the old generation and completes readiness")
+	test.check(app._fake_smoke._improved == atmosphere_texture and app._visual_settings.fake_smoke_field_mode == 2,
+		"Reopen restores saved Enhanced and reuses the atmosphere texture")
+	await app._open_project(legacy_path)
+	test.check(app._fake_smoke._mode == 0 and app._fake_smoke._legacy != null, "Old PVZ restores Legacy after loading Enhanced")
 	app._apply_visual_settings({"footprint_backend": "native", "wash_intersection_width_m": 0.0, "lens_emission_multiplier": 0.0})
 	await app._load_mvr_scene(path, "mvr", false)
 	test.check(app._visual_settings.footprint_backend == "custom" and app._visual_settings.beam_presentation == 1 and not app._visual_settings.enable_realtime_spotlights, "New MVR document does not inherit the prior project's native backend")
 	test.check(app._visual_settings.wash_intersection_width_m == 0.5 and app._visual_settings.lens_emission_multiplier == 1.0, "New MVR resets intersection and lens gain to production values")
+	test.check(not app._visual_settings.fake_smoke_enabled and app._visual_settings.fake_smoke_field_mode == 1,
+		"New MVR resets smoke to disabled Performance after reopening an older PVZ")
 	app._clear_scene()
 	app.queue_free()
 	await process_frame

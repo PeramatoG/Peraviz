@@ -477,7 +477,7 @@ func _initialize_beam_renderers() -> void:
 var _live_settings_trace: Dictionary = {}
 
 func _apply_visual_settings(settings: Dictionary, initialize_environment: bool = false, notify_appearance: bool = true) -> void:
-	if settings.has("spot_multiplier") and not settings.has("footprint_multiplier"):
+	if (settings.has("spot_multiplier") and not settings.has("footprint_multiplier")) or settings.has("fake_smoke_field_mode") or settings.has("fake_smoke_turbulence"):
 		settings = VisualSettingsMigration.migrate(settings)
 	var previous_settings: Dictionary = _visual_settings.duplicate()
 	if _project_visual_settings.is_empty(): _project_visual_settings = _visual_settings.duplicate()
@@ -495,7 +495,7 @@ func _apply_visual_settings(settings: Dictionary, initialize_environment: bool =
 	if initialize_environment or updates.environment_changed(changed):
 		updates.apply_environment(self, changed, initialize_environment)
 	_appearance.apply_haze()
-	_fake_smoke.apply_changed(_visual_settings, changed, initialize_environment)
+	_fake_smoke.apply_changed(_visual_settings, changed, initialize_environment, trace)
 	if updates.structural(changed):
 		_beam_params_template_cache.clear()
 		_update_beam_renderer_mode(false)
