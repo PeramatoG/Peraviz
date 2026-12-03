@@ -5,7 +5,7 @@ const COEFFICIENT := "atmospheric_extinction_coefficient"
 const AMBIENT := "atmospheric_ambient_contribution"
 const MAX_COEFFICIENT := 0.080
 const DEFAULTS := {ENABLED: false, COEFFICIENT: 0.012, AMBIENT: 0.08}
-const BEAM = preload("res://scripts/beam_renderers/volumetric_beam_renderer.gd")
+const BEAM_RENDERER_PATH := "res://scripts/beam_renderers/volumetric_beam_renderer.gd"
 const FOG_PROPERTIES := [&"fog_mode", &"fog_light_color", &"fog_light_energy",
 	&"fog_sun_scatter", &"fog_sky_affect", &"fog_aerial_perspective", &"fog_height_density", &"fog_enabled", &"fog_density", &"volumetric_fog_enabled"]
 
@@ -33,7 +33,7 @@ static func half_transmission_distance(coefficient: float) -> float:
 static func fallback_reason(settings: Dictionary, method: String) -> String:
 	if method != "forward_plus":
 		return "requires_forward_plus"
-	if int(settings.get("beam_render_mode", 0)) != 0 or int(settings.get("beam_presentation", 1)) != BEAM.PRESENTATION_VECTOR_PRISM:
+	if int(settings.get("beam_render_mode", 0)) != 0 or int(settings.get("beam_presentation", 1)) != 1:
 		return "requires_vector_prism"
 	return ""
 
@@ -53,9 +53,7 @@ func apply(environment: Environment, settings: Dictionary) -> bool:
 		_restore_fog()
 		_environment = environment
 	if coefficient != _effective_coefficient:
-		BEAM.set_explicit_extinction(coefficient > 0.0)
-		RenderingServer.global_shader_parameter_set(&"peraviz_extinction_coefficient", coefficient)
-		_effective_coefficient = coefficient
+		_publish_coefficient(coefficient)
 	if coefficient <= 0.0:
 		_restore_fog()
 		return false
@@ -86,13 +84,19 @@ func _restore_fog() -> void:
 			_environment.set(property, _legacy_fog[property])
 	_legacy_fog.clear()
 
+# Migration and the editor settings panel use the static settings helpers.
+# Acquire the renderer script only when a live shader ownership change needs it.
+func _publish_coefficient(coefficient: float) -> void:
+	if is_active() != (coefficient > 0.0):
+		var renderer: Script = load(BEAM_RENDERER_PATH)
+		renderer.set_explicit_extinction(coefficient > 0.0)
+	RenderingServer.global_shader_parameter_set(&"peraviz_extinction_coefficient", coefficient)
+	_effective_coefficient = coefficient
+
 func release() -> void:
 	_restore_fog()
 	_environment = null
-	if _effective_coefficient > 0.0:
-		BEAM.set_explicit_extinction(false)
-		RenderingServer.global_shader_parameter_set(&"peraviz_extinction_coefficient", 0.0)
-		_effective_coefficient = 0.0
+	if is_active(): _publish_coefficient(0.0)
 
 func diagnostics() -> Dictionary:
 	return {

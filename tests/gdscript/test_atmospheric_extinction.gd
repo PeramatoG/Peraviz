@@ -121,13 +121,17 @@ func _check_graphics() -> void:
 	quad.size = Vector2(100.0, 100.0)
 	material.albedo_color = Color.BLACK
 	await _shaft_cases(panel)
+	_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	_camera.size = 8.0
+	await _shaft_cases(panel, "_orthographic")
+	_camera.projection = Camera3D.PROJECTION_PERSPECTIVE
 	await _footprint_case(panel)
 	await _transparent_case(panel, material)
 	await _lens_case()
 	_extinction.release()
 	_viewport.free()
 
-func _shaft_cases(panel: MeshInstance3D) -> void:
+func _shaft_cases(panel: MeshInstance3D, capture_suffix: String = "") -> void:
 	panel.position.z = -50.0
 	var renderer := Renderer.new()
 	renderer.configure(_camera, {"beam_presentation": 1, "wash_intersection_width_m": 0.35})
@@ -159,11 +163,38 @@ func _shaft_cases(panel: MeshInstance3D) -> void:
 			"Foreground %s uses one transmission at its optical sample" % kind)
 		_test.check(enabled.get_data() == moved_wall.get_data(), "The black background wall cannot set the shaft transmission distance")
 		_test.check(shader == shaft.material_override.shader and mesh == shaft.mesh, "The cold shader toggle preserves shaft resources")
-		_save(baseline, kind.to_lower() + "_disabled")
-		_save(enabled, kind.to_lower() + "_enabled")
+		_save(baseline, kind.to_lower() + "_disabled" + capture_suffix)
+		_save(enabled, kind.to_lower() + "_enabled" + capture_suffix)
 		_extinction.apply(_environment, {})
 		_test.check((await _frame()).get_data() == baseline.get_data(), "Disabling extinction restores exact shaft pixels")
+	if capture_suffix.is_empty():
+		await _shaft_overlap(renderer, light, parameters)
 	light.free()
+
+func _shaft_overlap(renderer: RefCounted, first: SpotLight3D, settings: Dictionary) -> void:
+	var second := SpotLight3D.new()
+	second.light_energy = 0.0
+	_viewport.add_child(second)
+	second.position = Vector3(0.0, 2.2, -5.0)
+	second.look_at(Vector3(0.0, 0.0, -5.0), Vector3.FORWARD)
+	renderer.update_beam(first, settings.merged({"beam_color": Color.WHITE, "scaled_intensity": 2.0}, true))
+	renderer.update_beam(second, settings.merged({"beam_color": Color(0.9, 0.12, 0.45), "scaled_intensity": 2.0}, true))
+	var white: MeshInstance3D = renderer.get_beam_resource(first)
+	var colored: MeshInstance3D = renderer.get_beam_resource(second)
+	var airlight: Array[float] = []
+	_environment.ambient_light_energy = 0.2
+	for count in 3:
+		white.visible = count > 0
+		colored.visible = count > 1
+		_extinction.apply(_environment, SETTINGS)
+		var dark := _center(await _frame())
+		_extinction.apply(_environment, SETTINGS.merged({Extinction.AMBIENT: 0.25}, true))
+		airlight.append(_center(await _frame()).r - dark.r)
+	_test.check(airlight[0] > 0.02 and absf(airlight[1] - airlight[0]) < 0.008 and absf(airlight[2] - airlight[0]) < 0.008,
+		"Overlapping white and colored shafts preserve the existing atmospheric ambient contribution")
+	_environment.ambient_light_energy = 0.0
+	_extinction.refresh_ambient()
+	second.free()
 
 func _footprint_case(panel: MeshInstance3D) -> void:
 	panel.position.z = -10.0
