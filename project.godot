@@ -77,3 +77,20 @@ peraviz_fake_smoke_noise={
 "type": "sampler3D",
 "value": ""
 }
+
+peraviz_fake_smoke_field_mode={
+"type": "int",
+"value": 1
+}
+peraviz_fake_smoke_primary_rate={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+peraviz_fake_smoke_detail_rate={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+peraviz_fake_smoke_warp={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}

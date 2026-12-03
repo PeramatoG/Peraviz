@@ -17,14 +17,19 @@ const DebugGoboSettingsPanelScript = preload("res://scripts/ui/visual/debug_gobo
 const BeamPresentationOptionsScript = preload("res://scripts/ui/visual/beam_presentation_options.gd")
 const CUSTOM_PRESET_NAME := "Modified settings"
 
+const SMOKE_DEFAULTS := preload("res://scripts/runtime/shared_fake_smoke.gd").DEFAULTS
+
 const DEFAULT_SETTINGS := {
-	"fake_smoke_enabled": false,
-	"fake_smoke_density": 1.0,
-	"fake_smoke_variation": 0.35,
-	"fake_smoke_scale_m": 12.0,
-	"fake_smoke_animation_speed": 0.03,
-	"fake_smoke_wind_direction_deg": 35.0,
-	"fake_smoke_wind_speed": 0.12,
+	"fake_smoke_enabled": SMOKE_DEFAULTS.fake_smoke_enabled,
+	"fake_smoke_density": SMOKE_DEFAULTS.fake_smoke_density,
+	"fake_smoke_variation": SMOKE_DEFAULTS.fake_smoke_variation,
+	"fake_smoke_scale_m": SMOKE_DEFAULTS.fake_smoke_scale_m,
+	"fake_smoke_animation_speed": SMOKE_DEFAULTS.fake_smoke_animation_speed,
+	"fake_smoke_wind_direction_deg": SMOKE_DEFAULTS.fake_smoke_wind_direction_deg,
+	"fake_smoke_wind_speed": SMOKE_DEFAULTS.fake_smoke_wind_speed,
+	"fake_smoke_field_mode": SMOKE_DEFAULTS.fake_smoke_field_mode,
+	"fake_smoke_turbulence": SMOKE_DEFAULTS.fake_smoke_turbulence,
+
 	"ambient_multiplier": 0.08,
 	"spot_multiplier": 1.0,
 	"footprint_multiplier": 0.6,
@@ -334,7 +339,7 @@ func _build_ui() -> void:
 	_tabs.add_child(_debug_panel)
 
 	_fake_smoke_panel = preload("res://scripts/ui/visual/fake_smoke_settings_panel.gd").new()
-	_fake_smoke_panel.name = "Fake Smoke"
+	_fake_smoke_panel.name = tr("Atmospheric Smoke")
 	_fake_smoke_panel.setting_changed.connect(_on_panel_setting_changed)
 	_tabs.add_child(_fake_smoke_panel)
 

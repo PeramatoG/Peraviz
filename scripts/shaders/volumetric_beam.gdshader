@@ -9,7 +9,11 @@ render_mode unshaded, blend_premul_alpha, cull_disabled, depth_draw_never, shado
 global uniform bool peraviz_fake_smoke_enabled;
 global uniform vec3 peraviz_fake_smoke_shape; // density, variation, inverse tile metres
 global uniform vec3 peraviz_fake_smoke_velocity; // world metres/second
-global uniform sampler3D peraviz_fake_smoke_noise : filter_linear, repeat_enable;
+global uniform sampler3D peraviz_fake_smoke_noise : filter_linear_mipmap, repeat_enable;
+global uniform int peraviz_fake_smoke_field_mode;
+global uniform vec3 peraviz_fake_smoke_primary_rate; // tiles/second
+global uniform vec3 peraviz_fake_smoke_detail_rate;
+global uniform vec3 peraviz_fake_smoke_warp; // strength, two periodic rates
 
 uniform bool use_control_group_state = false;
 uniform vec4 control_group_dynamic_state : source_color = vec4(1.0, 1.0, 1.0, 0.0);
@@ -42,6 +46,10 @@ instance uniform float profile_feather_start = 0.86;
 instance uniform float shaft_aperture_width_squared = 0.0;
 uniform float wash_intersection_width = 0.0;
 
+varying flat vec3 smoke_primary_phase;
+varying flat vec3 smoke_detail_phase;
+varying flat vec3 smoke_warp_direction;
+
 varying vec3 optical_position;
 varying flat vec3 optical_camera;
 varying flat float intensity_response;
@@ -51,6 +59,18 @@ varying flat vec3 view_to_axial;
 #endif // PERAVIZ_WASH_DEPTH
 
 void vertex() {
+	// All vertices see the same bounded world-space phase. Time and warp work
+	// are independent of view direction and the fixture's optical transform.
+	if (peraviz_fake_smoke_enabled && peraviz_fake_smoke_shape.y > 0.0 && peraviz_fake_smoke_field_mode != 0) {
+		smoke_primary_phase = fract(TIME * peraviz_fake_smoke_primary_rate);
+		if (peraviz_fake_smoke_field_mode == 2) {
+			smoke_detail_phase = fract(TIME * peraviz_fake_smoke_detail_rate);
+			if (peraviz_fake_smoke_warp.x > 0.0) {
+				vec2 cycle = fract(TIME * peraviz_fake_smoke_warp.yz) * TAU;
+				smoke_warp_direction = vec3(sin(cycle.x), cos(cycle.y), sin(cycle.x + cycle.y)) * (0.28 * peraviz_fake_smoke_warp.x);
+			}
+		}
+	}
 	float axial = use_normalized_gobo_topology ? clamp(0.5 - VERTEX.y, 0.0, 1.0) : clamp(0.5 - VERTEX.y / cone_height, 0.0, 1.0);
 	if (use_normalized_gobo_topology) {
 		VERTEX.xz *= mix(topology_near_radius, topology_far_radius, axial);
@@ -148,8 +168,21 @@ void fragment() {
 			// VERTEX is already interpolated view-space position in the fragment stage.
 			vec3 shell_world = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 			vec3 world_sample = mix(CAMERA_POSITION_WORLD, shell_world, t);
-			vec3 field = (world_sample - peraviz_fake_smoke_velocity * TIME) * peraviz_fake_smoke_shape.z;
-			float atmosphere = textureLod(peraviz_fake_smoke_noise, field, 0.0).r;
+			float atmosphere;
+			if (peraviz_fake_smoke_field_mode == 0) {
+				vec3 field = (world_sample - peraviz_fake_smoke_velocity * TIME) * peraviz_fake_smoke_shape.z;
+				atmosphere = textureLod(peraviz_fake_smoke_noise, field, 0.0).r;
+			} else {
+				vec3 field = world_sample * peraviz_fake_smoke_shape.z;
+				atmosphere = texture(peraviz_fake_smoke_noise, field - smoke_primary_phase).r;
+				if (peraviz_fake_smoke_field_mode == 2) {
+					vec3 detail = field * 2.0 - smoke_detail_phase + vec3(0.37, 0.11, 0.67);
+					if (peraviz_fake_smoke_warp.x > 0.0) {
+						detail += (atmosphere - 0.5134344) * smoke_warp_direction;
+					}
+					atmosphere = mix(atmosphere, texture(peraviz_fake_smoke_noise, detail).r, 0.35);
+				}
+			}
 			modulation = mix(1.0, 0.25 + 1.5 * atmosphere, peraviz_fake_smoke_shape.y);
 		}
 		density *= peraviz_fake_smoke_shape.x * modulation;

@@ -2,6 +2,14 @@
 
 Peraviz resolves GDTF/MVR and live DMX in the native runtime. The modes below consume the same resolved texture, color, dimmer, beam angle, range, index, and rotation state. They are Peraviz presentation choices and do not add or reinterpret GDTF semantics.
 
+## Atmospheric smoke
+
+Vector Gobo Prism accepts a shared world-space density modulation from
+Visual Settings → Atmospheric Smoke. Legacy supplies the original 32³
+field. Performance and Enhanced share a mipmapped 64³ field with one and
+two lookups respectively. Smoke starts disabled in new projects. Older
+PVZs missing a mode restore Legacy. [Density field and runtime costs](ATMOSPHERIC_DENSITY_FIELD.md)
+
 ## Production defaults and lens emission
 
 New sessions, new MVR imports and Reset use Vector Gobo Prism (serialized ID 1),

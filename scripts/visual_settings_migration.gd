@@ -1,18 +1,25 @@
 @tool
 extends RefCounted
 
+const SMOKE = preload("res://scripts/runtime/shared_fake_smoke.gd")
+
 # Older archives used Spot intensity for the surface light. Explicit new values
 # always win; keep spot_multiplier for experimental/native realtime lighting.
 static func migrate(settings: Dictionary) -> Dictionary:
 	var result := settings.duplicate(false)
 	if not result.has("footprint_multiplier") and result.has("spot_multiplier"):
 		result["footprint_multiplier"] = maxf(float(result.get("spot_multiplier", 1.0)), 0.0)
+	if result.has("fake_smoke_field_mode"):
+		result["fake_smoke_field_mode"] = SMOKE.mode_value(result.fake_smoke_field_mode)
+	if result.has("fake_smoke_turbulence"):
+		result["fake_smoke_turbulence"] = SMOKE.turbulence_value(result.fake_smoke_turbulence)
 	return result
 
 # Restoration fills only missing values. Explicit selections and zero remain exact;
 # partial live updates never introduce defaults or change the backend.
 static func migrate_saved(settings: Dictionary) -> Dictionary:
 	var result := migrate(settings)
+	if not result.has("fake_smoke_field_mode"): result["fake_smoke_field_mode"] = SMOKE.FieldMode.LEGACY
 	if not result.has("lens_offset_m") and result.has("near_offset"):
 		result["lens_offset_m"] = result.near_offset
 	var profiles := preload("res://scripts/rendering/appearance_profiles.gd")

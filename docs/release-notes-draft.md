@@ -1,5 +1,7 @@
 # Peraviz v0.x.x
 
+- Added Performance and Enhanced atmospheric smoke fields. Both share a multiscale 3D density volume. Enhanced adds differential motion and adjustable turbulence. Older PVZs restore Legacy and new projects start with smoke disabled.
+
 - Improved lens-to-shaft continuity. A cached aperture preserves authored GDTF radii, gobo scale leaves the physical aperture intact, and open Wash/Fresnel/PC shafts retain depth-tested soft contact beyond the emitting lens. Open Wash, Fresnel and PC shafts now retain a broader visible cross-section near the lens, with a smooth transition to the authored far-field profile. Added optional per-fixture aperture overlays.
 
 - Added four named Custom appearance slots with per-slot save and rename icons. Saving updates the slot in place and keeps its name. The rename dialog also offers clearing the slot. PVZ projects preserve their own copies. The lightbulb adds lens, footprint and beam intensity controls alongside ambient and haze.

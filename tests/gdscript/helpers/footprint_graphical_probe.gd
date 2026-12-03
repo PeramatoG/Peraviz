@@ -114,10 +114,16 @@ func run(tree: SceneTree, test: RefCounted) -> void:
 	test.check(await service.install_dense_presentation(loader, bindings), "Graphical scene installs production surface backend")
 	var adapter = service._dense_adapter
 	var frame: Dictionary = loader.frame(1.0, 1.0)
-	# Keep identical white/color physical inputs for every reference/custom pass.
+	# The atmospheric comparison uses a fixed palette in every mode.
+	var use_smoke_palette := "--shared-smoke-probe" in OS.get_cmdline_user_args()
+	var palette := [Color(0.18, 0.65, 1.0), Color(1.0, 0.43, 0.12), Color.WHITE,
+		Color(0.76, 0.22, 1.0), Color(0.08, 0.9, 0.65), Color.WHITE]
 	for i in range(count):
-		frame.floats[count * 5 + i * 4 + 1] = 1.0
-		frame.floats[count * 5 + i * 4 + 2] = 1.0
+		var color: Color = palette[i % palette.size()] if use_smoke_palette else Color.WHITE
+		var offset := count * 5 + i * 4
+		frame.floats[offset] = color.r
+		frame.floats[offset + 1] = color.g
+		frame.floats[offset + 2] = color.b
 	service.compose_dense_snapshot(frame.descriptors, frame.integers, frame.floats)
 	service.end_visual_snapshot()
 	RenderingServer.viewport_set_measure_render_time(viewport.get_viewport_rid(), true)
