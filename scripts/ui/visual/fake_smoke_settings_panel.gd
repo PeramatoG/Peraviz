@@ -4,6 +4,9 @@ extends "res://scripts/ui/visual/renderer_settings_panel.gd"
 const SMOKE = preload("res://scripts/runtime/shared_fake_smoke.gd")
 const MODE_KEY := "fake_smoke_field_mode"
 const TURBULENCE_KEY := "fake_smoke_turbulence"
+const QUALITY_KEY := "fake_smoke_sampling_quality"
+const SCATTERING_KEY := "fake_smoke_directional_scattering_enabled"
+const ANISOTROPY_KEY := "fake_smoke_anisotropy"
 
 func _build_ui() -> void:
 	add_theme_constant_override("separation", 10)
@@ -17,6 +20,12 @@ func _build_ui() -> void:
 	_add_slider_row(tr("Wind direction (°)"), "fake_smoke_wind_direction_deg", 0.0, 360.0, 1.0)
 	_add_slider_row(tr("Wind speed (m/s)"), "fake_smoke_wind_speed", 0.0, 2.0, 0.01)
 
+	_add_option_row(tr("Sampling Quality"), QUALITY_KEY, [tr("Single Sample"), tr("Balanced"), tr("High")])
+	_add_option_row(tr("Directional Scattering"), SCATTERING_KEY, [tr("Disabled"), tr("Enabled")], [false, true])
+	_add_slider_row(tr("Anisotropy"), ANISOTROPY_KEY, 0.0, 0.6, 0.01)
+	_controls[QUALITY_KEY].tooltip_text = tr("Controls how many positions are evaluated along a visible beam. Balanced uses up to two and High uses up to three.")
+	_controls[SCATTERING_KEY].tooltip_text = tr("Varies perceived shaft intensity with viewing angle. Light aimed toward the viewer brightens.")
+	_controls[ANISOTROPY_KEY].tooltip_text = tr("Controls preference for forward scattering. Zero is neutral.")
 	_controls[MODE_KEY].tooltip_text = tr("Legacy recreates the original field. Performance samples the multiscale field once. Enhanced samples an additional moving layer and uses more GPU time.")
 	_controls["fake_smoke_density"].tooltip_text = tr("Sets the overall density modulation of visible shafts.")
 	_controls["fake_smoke_variation"].tooltip_text = tr("Sets the contrast between denser and thinner parts of the field.")
@@ -25,7 +34,10 @@ func _build_ui() -> void:
 	_controls["fake_smoke_wind_direction_deg"].tooltip_text = tr("Sets the horizontal direction of atmospheric movement.")
 	_controls["fake_smoke_wind_speed"].tooltip_text = tr("Sets the horizontal speed of atmospheric movement.")
 	_controls[MODE_KEY].item_selected.connect(_sync_mode)
+	_controls[SCATTERING_KEY].item_selected.connect(_sync_scattering)
 	_sync_mode(SMOKE.FieldMode.PERFORMANCE)
+	_sync_scattering(0)
+	set_advanced_mode(false)
 
 func apply_settings(settings: Dictionary) -> void:
 	# Programmatic restoration must not emit a second settings transaction.
@@ -38,10 +50,17 @@ func apply_settings(settings: Dictionary) -> void:
 	var mode := SMOKE.mode_value(settings.get(MODE_KEY, SMOKE.DEFAULTS[MODE_KEY]))
 	(_controls[MODE_KEY] as OptionButton).select(mode)
 	_sync_mode(mode)
+	(_controls[QUALITY_KEY] as OptionButton).select(SMOKE.quality_value(settings.get(QUALITY_KEY)))
+	var scattering := int(SMOKE.scattering_enabled(settings.get(SCATTERING_KEY)))
+	(_controls[SCATTERING_KEY] as OptionButton).select(scattering)
+	_sync_scattering(scattering)
 	_update_value_labels()
 
 func _sync_mode(mode: int) -> void:
 	_controls[TURBULENCE_KEY].get_parent().visible = mode == SMOKE.FieldMode.ENHANCED
 
-func _is_advanced(_key: String) -> bool:
-	return false
+func _sync_scattering(selected: int) -> void:
+	(_controls[ANISOTROPY_KEY] as HSlider).editable = selected == 1
+
+func _is_advanced(key: String) -> bool:
+	return key in [SCATTERING_KEY, ANISOTROPY_KEY]

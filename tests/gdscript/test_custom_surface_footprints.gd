@@ -21,6 +21,18 @@ func apply(service: RefCounted, frame: Dictionary) -> void:
 	service.end_visual_snapshot()
 
 func run() -> void:
+	if "--atmospheric-compatibility-probe" in OS.get_cmdline_user_args():
+		root.disable_3d = true
+		var graph := preload("res://tests/gdscript/helpers/footprint_graphical_probe.gd").new()
+		var atmosphere := preload("res://tests/gdscript/helpers/atmospheric_sampling_probe.gd")
+		var smoke := preload("res://scripts/runtime/shared_fake_smoke.gd").new()
+		var directory := ProjectSettings.globalize_path("user://atmospheric-compatibility")
+		DirAccess.make_dir_recursive_absolute(directory)
+		await atmosphere.check_math(self, test)
+		await atmosphere._scattering_views(graph, self, test, smoke, directory)
+		smoke.release()
+		test.finish(self)
+		return
 	# This opt-in consumer capture intentionally changes assumptions of the unit suite.
 	# Normal CI and all existing graphical checks retain the full regression path.
 	if "--startup-isolation-probe" in OS.get_cmdline_user_args():

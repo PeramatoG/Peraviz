@@ -79,7 +79,8 @@ static func _exercise(viewport: SubViewport) -> bool:
 	var smoke := Smoke.new()
 	for mode in [Smoke.FieldMode.LEGACY, Smoke.FieldMode.PERFORMANCE]:
 		smoke.apply({"fake_smoke_enabled": true, "fake_smoke_field_mode": mode, "fake_smoke_variation": 0.9,
-			"fake_smoke_wind_speed": 0.0, "fake_smoke_animation_speed": 0.0})
+			"fake_smoke_wind_speed": 0.0, "fake_smoke_animation_speed": 0.0, "fake_smoke_scale_m": 2.0,
+			"fake_smoke_sampling_quality": Smoke.SamplingQuality.HIGH if mode == Smoke.FieldMode.PERFORMANCE else Smoke.SamplingQuality.SINGLE})
 		var diagnostics := smoke.diagnostics()
 		var expected := 32 if mode == Smoke.FieldMode.LEGACY else 64
 		var atmosphere := await _frame(viewport)

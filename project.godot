@@ -94,3 +94,12 @@ peraviz_fake_smoke_warp={
 "type": "vec3",
 "value": Vector3(0, 0, 0)
 }
+
+peraviz_fake_smoke_sampling_quality={
+"type": "int",
+"value": 0
+}
+peraviz_fake_smoke_scattering_g={
+"type": "float",
+"value": 0.0
+}

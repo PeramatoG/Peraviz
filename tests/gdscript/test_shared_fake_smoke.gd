@@ -57,6 +57,23 @@ func run() -> void:
 	settings.fake_smoke_turbulence = 0.0
 	smoke.apply(settings)
 	test.check(not smoke.diagnostics().atmosphere_animation_active, "All zero motion settings freeze Enhanced")
+	for quality in [Smoke.SamplingQuality.BALANCED, Smoke.SamplingQuality.HIGH]:
+		settings.fake_smoke_sampling_quality = quality
+		smoke.apply(settings)
+		var limits := smoke.diagnostics()
+		test.check(limits.atmosphere_max_sample_positions == quality + 1 and limits.atmosphere_max_density_lookups == 2 * (quality + 1),
+			"Enhanced quality bounds both sample positions and density lookups")
+		test.check(smoke._improved == improved and smoke._legacy == legacy, "Quality reuses both acquired textures")
+	settings.fake_smoke_variation = 0.0
+	settings.fake_smoke_directional_scattering_enabled = true
+	settings.fake_smoke_anisotropy = 0.3
+	smoke.apply(settings)
+	test.check(smoke.diagnostics().atmosphere_max_density_lookups == 0 and smoke.diagnostics().atmosphere_directional_scattering_enabled,
+		"Uniform haze can scatter with zero density reads")
+	settings.fake_smoke_anisotropy = 0.0
+	smoke.apply(settings)
+	test.check(not smoke.diagnostics().atmosphere_directional_scattering_enabled, "Zero anisotropy is neutral")
+	settings.fake_smoke_variation = 0.35
 	_check_motion_and_settings()
 	var window := VisualSettingsWindow.new()
 	root.add_child(window)
@@ -66,11 +83,17 @@ func run() -> void:
 	test.check(panel._controls.fake_smoke_enabled.selected == 1 and panel._controls.fake_smoke_field_mode.selected == 2,
 		"Smoke panel displays the restored enabled state and field mode")
 	test.check(panel._controls.fake_smoke_turbulence.get_parent().visible, "Enhanced exposes Turbulence")
+	test.check(panel._controls.fake_smoke_sampling_quality.selected == Smoke.SamplingQuality.HIGH, "Settings display independent High sampling")
+	window.set_advanced_mode_enabled(true)
+	test.check(panel._controls.fake_smoke_anisotropy.get_parent().visible, "Advanced mode exposes scattering")
+	window.set_advanced_mode_enabled(false)
 	window.configure({"fake_smoke_scale_m": [], "fake_smoke_enabled": "invalid"})
 	test.check(panel._controls.fake_smoke_scale_m.value == Smoke.DEFAULTS.fake_smoke_scale_m
 		and panel._controls.fake_smoke_enabled.selected == 0, "Invalid legacy values restore safe panel controls")
 	window._on_reset_pressed()
 	test.check(not window._settings.fake_smoke_enabled and window._settings.fake_smoke_field_mode == Smoke.FieldMode.PERFORMANCE
+		and window._settings.fake_smoke_sampling_quality == Smoke.SamplingQuality.SINGLE
+		and not window._settings.fake_smoke_directional_scattering_enabled
 		and not panel._controls.fake_smoke_turbulence.get_parent().visible, "Reset restores disabled Performance and hides Turbulence")
 	window.free()
 	smoke.release()
@@ -120,6 +143,15 @@ func _check_motion_and_settings() -> void:
 	var saved := Migration.migrate_saved({"fake_smoke_field_mode": 2.0, "fake_smoke_turbulence": 0.0, "fake_smoke_wind_speed": 0.0})
 	test.check(saved.fake_smoke_field_mode == Smoke.FieldMode.ENHANCED and saved.fake_smoke_turbulence == 0.0 and saved.fake_smoke_wind_speed == 0.0,
 		"Serialized integer identifiers and explicit zero values survive restoration")
+	test.check(saved.fake_smoke_sampling_quality == Smoke.SamplingQuality.SINGLE and not saved.fake_smoke_directional_scattering_enabled,
+		"PR1 projects restore the single-sample, isotropic reference")
+	var explicit := Migration.migrate_saved({"fake_smoke_sampling_quality": 2.0,
+		"fake_smoke_directional_scattering_enabled": true, "fake_smoke_anisotropy": 0.0})
+	test.check(explicit.fake_smoke_sampling_quality == Smoke.SamplingQuality.HIGH and explicit.fake_smoke_anisotropy == 0.0,
+		"High and explicit zero anisotropy survive saved settings")
+	test.check(Smoke.quality_value(1.5) == Smoke.SamplingQuality.SINGLE and Smoke.quality_value(INF) == Smoke.SamplingQuality.SINGLE
+		and Smoke.quality_value("future") == Smoke.SamplingQuality.SINGLE and Smoke.anisotropy_value(4.0) == 0.6,
+		"Malformed and unknown values resolve safely")
 	var invalid := Migration.migrate_saved({"fake_smoke_field_mode": "future", "fake_smoke_turbulence": INF})
 	test.check(invalid.fake_smoke_field_mode == Smoke.FieldMode.LEGACY and invalid.fake_smoke_turbulence == Smoke.DEFAULTS.fake_smoke_turbulence,
 		"Unknown mode and non-finite turbulence fall back safely")

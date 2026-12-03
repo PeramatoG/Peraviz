@@ -15,6 +15,11 @@ global uniform vec3 peraviz_fake_smoke_primary_rate; // tiles/second
 global uniform vec3 peraviz_fake_smoke_detail_rate;
 global uniform vec3 peraviz_fake_smoke_warp; // strength, two periodic rates
 
+global uniform int peraviz_fake_smoke_sampling_quality;
+global uniform float peraviz_fake_smoke_scattering_g;
+
+#include "res://scripts/shaders/atmospheric_sampling.gdshaderinc"
+
 uniform bool use_control_group_state = false;
 uniform vec4 control_group_dynamic_state : source_color = vec4(1.0, 1.0, 1.0, 0.0);
 
@@ -49,6 +54,7 @@ uniform float wash_intersection_width = 0.0;
 varying flat vec3 smoke_primary_phase;
 varying flat vec3 smoke_detail_phase;
 varying flat vec3 smoke_warp_direction;
+varying flat vec3 optical_ortho_forward;
 
 varying vec3 optical_position;
 varying flat vec3 optical_camera;
@@ -79,6 +85,10 @@ void vertex() {
 	optical_position = vec3(VERTEX.x, axial * cone_height, VERTEX.z);
 	mat4 world_to_local = inverse(MODEL_MATRIX);
 	vec3 camera_local = (world_to_local * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz;
+	if (peraviz_fake_smoke_enabled && peraviz_fake_smoke_sampling_quality > 0 && PROJECTION_MATRIX[3].w > 0.5) {
+		vec3 ortho_local = mat3(world_to_local) * -INV_VIEW_MATRIX[2].xyz;
+		optical_ortho_forward = vec3(ortho_local.x, -ortho_local.y * (use_normalized_gobo_topology ? cone_height : 1.0), ortho_local.z);
+	}
 	#ifdef PERAVIZ_WASH_DEPTH
 	vec3 local_y = vec3(world_to_local[0].y, world_to_local[1].y, world_to_local[2].y);
 	view_to_axial = -(local_y * mat3(INV_VIEW_MATRIX)) * (use_normalized_gobo_topology ? cone_height : 1.0);
@@ -101,10 +111,60 @@ void vertex() {
 	intensity_response = intensity / 20.0;
 }
 
+// PR1 reference keeps its implicit derivatives. Adaptive positions receive
+// gradients computed once before any fragment-local interval decision.
+float atmosphere_field(vec3 world_sample, vec3 dx, vec3 dy, bool use_gradients) {
+	if (peraviz_fake_smoke_field_mode == 0) {
+		vec3 field = (world_sample - peraviz_fake_smoke_velocity * TIME) * peraviz_fake_smoke_shape.z;
+		return textureLod(peraviz_fake_smoke_noise, field, 0.0).r;
+	}
+	vec3 field = world_sample * peraviz_fake_smoke_shape.z;
+	vec3 primary = field - smoke_primary_phase;
+	float value = use_gradients ? textureGrad(peraviz_fake_smoke_noise, primary, dx, dy).r
+		: texture(peraviz_fake_smoke_noise, primary).r;
+	if (peraviz_fake_smoke_field_mode == 2) {
+		vec3 detail = field * 2.0 - smoke_detail_phase + vec3(0.37, 0.11, 0.67);
+		if (peraviz_fake_smoke_warp.x > 0.0) {
+			detail += (value - 0.5134344) * smoke_warp_direction;
+		}
+		float secondary = use_gradients ? textureGrad(peraviz_fake_smoke_noise, detail, dx * 2.0, dy * 2.0).r
+			: texture(peraviz_fake_smoke_noise, detail).r;
+		value = mix(value, secondary, 0.35);
+	}
+	return value;
+}
+
+float atmosphere_column(vec3 shell_world, vec3 world_sample, vec3 world_forward, vec3 optical_forward, vec2 interval) {
+	vec3 field = world_sample * peraviz_fake_smoke_shape.z;
+	vec3 dx = dFdx(field);
+	vec3 dy = dFdy(field);
+	float length_m = interval.y - interval.x;
+	if (length_m <= 1e-5 || length_m > 1e7) {
+		return atmosphere_field(world_sample, dx, dy, true);
+	}
+	float nearest = -dot(optical_position.xz, optical_forward.xz) / max(dot(optical_forward.xz, optical_forward.xz), 1e-7);
+	float anchor = clamp(nearest, interval.x, interval.y);
+	float weight = smoothstep(0.10, 0.40, length_m * peraviz_fake_smoke_shape.z);
+	if (weight <= 0.0) {
+		return atmosphere_field(shell_world + world_forward * anchor, dx, dy, true);
+	}
+	float midpoint = (interval.x + interval.y) * 0.5;
+	float center = mix(anchor, midpoint, weight);
+	bool high = peraviz_fake_smoke_sampling_quality == 2;
+	float offset = weight * length_m * (high ? 0.3872983346 : 0.2886751346);
+	float left = atmosphere_field(shell_world + world_forward * (center - offset), dx, dy, true);
+	float right = atmosphere_field(shell_world + world_forward * (center + offset), dx, dy, true);
+	if (high) {
+		float middle = atmosphere_field(shell_world + world_forward * center, dx, dy, true);
+		return (5.0 * (left + right) + 8.0 * middle) / 18.0;
+	}
+	return 0.5 * (left + right);
+}
+
 void fragment() {
 	// One analytic closest-axis sample estimates the smooth column envelope of
 	// the shell. Sampling density only at shell vertices would give r=1 everywhere.
-	// No geometric normals, shells, slices, ray marching or per-pixel loops.
+	// This sample remains the authority for shaft optics and longitudinal decay.
 	vec3 ray = optical_position - optical_camera;
 	float spread = (topology_far_radius - topology_near_radius) / cone_height;
 	float camera_radius = topology_near_radius + spread * optical_camera.y;
@@ -161,39 +221,17 @@ void fragment() {
 	if (!has_gobo_energy) { topology_gain = sqrt(max(1.0 - radius * radius, 0.0)); }
 	float medium_density = peraviz_appearance_shaft_density >= 0.0 ? peraviz_appearance_shaft_density : haze_density;
 	float density = radial * decay * tail * max(medium_density, 0.0) * intensity_response * 0.8 * gobo_transmission * topology_gain;
-	if (peraviz_fake_smoke_enabled) {
-		float modulation = 1.0;
-		if (peraviz_fake_smoke_shape.y > 0.0) {
-			// The optical sample's affine ray parameter also locates it in world space.
-			// VERTEX is already interpolated view-space position in the fragment stage.
-			vec3 shell_world = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
-			vec3 world_sample = mix(CAMERA_POSITION_WORLD, shell_world, t);
-			float atmosphere;
-			if (peraviz_fake_smoke_field_mode == 0) {
-				vec3 field = (world_sample - peraviz_fake_smoke_velocity * TIME) * peraviz_fake_smoke_shape.z;
-				atmosphere = textureLod(peraviz_fake_smoke_noise, field, 0.0).r;
-			} else {
-				vec3 field = world_sample * peraviz_fake_smoke_shape.z;
-				atmosphere = texture(peraviz_fake_smoke_noise, field - smoke_primary_phase).r;
-				if (peraviz_fake_smoke_field_mode == 2) {
-					vec3 detail = field * 2.0 - smoke_detail_phase + vec3(0.37, 0.11, 0.67);
-					if (peraviz_fake_smoke_warp.x > 0.0) {
-						detail += (atmosphere - 0.5134344) * smoke_warp_direction;
-					}
-					atmosphere = mix(atmosphere, texture(peraviz_fake_smoke_noise, detail).r, 0.35);
-				}
-			}
-			modulation = mix(1.0, 0.25 + 1.5 * atmosphere, peraviz_fake_smoke_shape.y);
-		}
-		density *= peraviz_fake_smoke_shape.x * modulation;
-	}
+	vec3 scene_view = vec3(0.0);
+	bool has_scene_depth = false;
+	float intersection_feather = 1.0;
 	#ifdef PERAVIZ_WASH_DEPTH
 	if (wash_intersection_width > 0.0) {
 		float depth = textureLod(scene_depth, SCREEN_UV, 0.0).r;
 		// Forward+ Vulkan Reverse-Z: zero is background, NDC Z is [0,1].
 		if (depth > 0.0) {
 			vec4 scene_h = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, depth, 1.0);
-			vec3 scene_view = scene_h.xyz / scene_h.w;
+			scene_view = scene_h.xyz / scene_h.w;
+			has_scene_depth = true;
 			vec4 shell_h = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, FRAGCOORD.z, 1.0);
 			vec3 shell_view = shell_h.xyz / shell_h.w;
 			// Samples share a pixel. The view-space distance is valid for both
@@ -212,9 +250,51 @@ void fragment() {
 				float release = at_origin * (1.0 - smoothstep(protected_length * 0.35, protected_length, d));
 				feather = mix(feather, 1.0, release);
 			}
-			density *= feather;
+			intersection_feather = feather;
 		}
 	}
+	#endif // PERAVIZ_WASH_DEPTH
+	if (peraviz_fake_smoke_enabled) {
+		float modulation = 1.0;
+		bool integrate_density = peraviz_fake_smoke_sampling_quality > 0 && !has_gobo_energy && peraviz_fake_smoke_shape.y > 0.0;
+		bool scatter = peraviz_fake_smoke_scattering_g > 0.0;
+		bool orthographic = PROJECTION_MATRIX[3].w > 0.5;
+		vec3 outgoing_view = vec3(0.0, 0.0, 1.0);
+		if ((integrate_density || scatter) && !orthographic) {
+			outgoing_view = -normalize(VERTEX);
+		}
+		if (peraviz_fake_smoke_shape.y > 0.0) {
+			vec3 shell_world = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+			vec3 world_sample = mix(CAMERA_POSITION_WORLD, shell_world, t);
+			float atmosphere;
+			if (integrate_density) {
+				vec3 world_forward = mat3(INV_VIEW_MATRIX) * (-outgoing_view);
+				vec3 optical_forward = orthographic ? optical_ortho_forward : ray / max(length(VERTEX), 1e-6);
+				// Reverse-Z near depth is +1. Solve clip_z = clip_w for view Z.
+				float near_z = (PROJECTION_MATRIX[3].w - PROJECTION_MATRIX[3].z)
+					/ (PROJECTION_MATRIX[2].z - PROJECTION_MATRIX[2].w);
+				float begin = (VERTEX.z - near_z) / max(outgoing_view.z, 1e-6);
+				float visible_end = has_scene_depth ? dot(VERTEX - scene_view, outgoing_view) : 1e8;
+				vec2 interval = atmosphere_interval(optical_position, optical_forward, vec2(begin, visible_end),
+					vec2(topology_near_radius, topology_far_radius), cone_height, profile_parameters.zw);
+				atmosphere = atmosphere_column(shell_world, world_sample, world_forward, optical_forward, interval);
+			} else {
+				atmosphere = atmosphere_field(world_sample, vec3(0.0), vec3(0.0), false);
+			}
+			modulation = mix(1.0, 0.25 + 1.5 * atmosphere, peraviz_fake_smoke_shape.y);
+		}
+		density *= peraviz_fake_smoke_shape.x * modulation;
+		if (scatter) {
+			// A homothetic ray through the finite aperture follows the local
+			// optical axis plus the representative point's radial fan slope.
+			vec2 slope = sample_pos.xz * (spread / max(section_radius, 0.0001));
+			float model_y = use_normalized_gobo_topology ? -1.0 / cone_height : -1.0;
+			vec3 incident = normalize(mat3(VIEW_MATRIX) * mat3(MODEL_MATRIX) * vec3(slope.x, model_y, slope.y));
+			density *= atmosphere_phase_gain(dot(incident, outgoing_view), peraviz_fake_smoke_scattering_g);
+		}
+	}
+	#ifdef PERAVIZ_WASH_DEPTH
+	density *= intersection_feather;
 	#endif // PERAVIZ_WASH_DEPTH
 	// The default is additive: premultiply by the original source weight and
 	// use zero coverage so the destination passes through unchanged.

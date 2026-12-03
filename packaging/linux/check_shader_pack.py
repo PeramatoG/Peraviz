@@ -11,6 +11,7 @@ REQUIRED = (
     "scripts/shaders/technical_lighting.gdshaderinc",
     "scripts/shaders/technical_highlights.gdshaderinc",
     "scripts/shaders/volumetric_beam.gdshader",
+    "scripts/shaders/atmospheric_sampling.gdshaderinc",
     "resources/fake_smoke_density.res",
     "resources/atmospheric_density.res",
 )

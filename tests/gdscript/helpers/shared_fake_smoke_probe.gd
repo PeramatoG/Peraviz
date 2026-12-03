@@ -6,12 +6,12 @@ const Smoke = preload("res://scripts/runtime/shared_fake_smoke.gd")
 static func run(probe: RefCounted, tree: SceneTree, test: RefCounted, viewport: SubViewport, loader: Node, service: RefCounted, directory: String) -> void:
 	var smoke := Smoke.new()
 	if "--atmospheric-benchmark" in OS.get_cmdline_user_args():
-		await _benchmark(viewport, smoke, loader.anchors.size(), directory)
+		await _benchmark(viewport, smoke, loader, loader.anchors.size(), directory)
 		if loader.anchors.size() == 20:
 			var blackout: Dictionary = loader.frame(0.0, 0.0)
 			service.compose_dense_snapshot(blackout.descriptors, blackout.integers, blackout.floats)
 			service.end_visual_snapshot()
-			await _benchmark(viewport, smoke, 0, directory)
+			await _benchmark(viewport, smoke, loader, 0, directory)
 		smoke.release()
 		service.reset_scene_state()
 		viewport.free()
@@ -66,12 +66,16 @@ static func run(probe: RefCounted, tree: SceneTree, test: RefCounted, viewport: 
 		await RenderingServer.frame_post_draw
 		test.check(probe._difference(lit, viewport.get_texture().get_image()).max_pixel_error == 0, "Zero motion yields an identical image: " + filename)
 
+	if "--adaptive-sampling-probe" in OS.get_cmdline_user_args():
+		await preload("res://tests/gdscript/helpers/atmospheric_sampling_probe.gd").run(probe, tree, test, viewport, shafts, smoke, frozen_settings, directory)
 	for argument in OS.get_cmdline_user_args():
-		if not argument.begins_with("--legacy-reference-shader="): continue
-		var old_source := FileAccess.get_file_as_string(argument.trim_prefix("--legacy-reference-shader="))
+		var legacy_reference := argument.begins_with("--legacy-reference-shader=")
+		if not legacy_reference and not argument.begins_with("--pr1-reference-shader="): continue
+		var prefix := "--legacy-reference-shader=" if legacy_reference else "--pr1-reference-shader="
+		var old_source := FileAccess.get_file_as_string(argument.trim_prefix(prefix))
 		test.check(not old_source.is_empty(), "Prior production shader is available for pixel comparison")
 		if old_source.is_empty(): continue
-		frozen_settings["fake_smoke_field_mode"] = Smoke.FieldMode.LEGACY
+		frozen_settings["fake_smoke_field_mode"] = Smoke.FieldMode.LEGACY if legacy_reference else Smoke.FieldMode.ENHANCED
 		smoke.apply(frozen_settings)
 		var reference_shaders: Dictionary = {}
 		for index in range(shafts.size()):
@@ -81,10 +85,10 @@ static func run(probe: RefCounted, tree: SceneTree, test: RefCounted, viewport: 
 				source.code = old_source if "#ifdef PERAVIZ_WASH_DEPTH" in current.code else old_source.replace("#ifdef PERAVIZ_WASH_DEPTH", "").replace("#endif // PERAVIZ_WASH_DEPTH", "")
 				reference_shaders[current] = source
 			shafts[index].material_override.shader = reference_shaders[current]
-		await probe._capture(tree, viewport, directory.path_join("legacy_previous_shader.png"))
-		var reference := Image.load_from_file(directory.path_join("legacy_static.png"))
+		await probe._capture(tree, viewport, directory.path_join("previous_shader.png"))
+		var reference := Image.load_from_file(directory.path_join("legacy_static.png" if legacy_reference else "enhanced_static.png"))
 		test.check(probe._difference(reference, viewport.get_texture().get_image()).max_pixel_error == 0,
-			"Legacy preserves the previous production shader's frozen pixels")
+			"Single Sample preserves the previous production shader's frozen pixels")
 		for index in range(shafts.size()): shafts[index].material_override.shader = shaders[index]
 	frozen_settings["fake_smoke_field_mode"] = Smoke.FieldMode.ENHANCED
 	# Compare the actual shader at both ends of a TIME rollover. The test clock
@@ -99,7 +103,8 @@ uniform float smoke_probe_time;")
 			clock_shaders[source] = clock
 		shafts[index].material_override.shader = clock_shaders[source]
 	var period := float(ProjectSettings.get_setting("rendering/limits/time/time_rollover_secs", 3600.0))
-	frozen_settings.merge({"fake_smoke_turbulence": 0.65, "fake_smoke_wind_speed": 0.24, "fake_smoke_animation_speed": 0.08}, true)
+	frozen_settings.merge({"fake_smoke_turbulence": 0.65, "fake_smoke_wind_speed": 0.24, "fake_smoke_animation_speed": 0.08,
+		"fake_smoke_sampling_quality": Smoke.SamplingQuality.HIGH, "fake_smoke_scale_m": 2.0}, true)
 	smoke.apply(frozen_settings)
 	var start := await _clock_capture(probe, tree, viewport, shafts, directory.path_join("rollover_start.png"), 0.0)
 	var end := await _clock_capture(probe, tree, viewport, shafts, directory.path_join("rollover_end.png"), period)
@@ -153,7 +158,7 @@ uniform float smoke_probe_time;")
 	smoke.apply({"fake_smoke_enabled":false})
 	await probe._capture(tree,viewport,directory.path_join("surfaces_off.png"))
 	var surfaces: Image = viewport.get_texture().get_image()
-	smoke.apply({"fake_smoke_enabled":true})
+	smoke.apply({"fake_smoke_enabled":true, "fake_smoke_sampling_quality": 2, "fake_smoke_directional_scattering_enabled": true})
 	await probe._capture(tree,viewport,directory.path_join("surfaces_on.png"))
 	test.check(probe._difference(surfaces,viewport.get_texture().get_image()).max_pixel_error == 0,"Shared smoke never changes the actual Custom Footprint pixels")
 	var report := {"adapter":RenderingServer.get_video_adapter_name(),"resolution":viewport.size,"cases":reports,"disabled_difference":disabled,"enabled_difference":enabled,"rollover_difference":rollover,"note":"Real Forward+ frames. Software-device times are not physical GPU/FPS claims; compare on owner hardware."}
@@ -170,39 +175,98 @@ static func _clock_capture(probe: RefCounted, tree: SceneTree, viewport: SubView
 	await probe._capture(tree, viewport, path, Callable(), 3, 2)
 	return viewport.get_texture().get_image()
 
-static func _benchmark(viewport: SubViewport, smoke: RefCounted, emitters: int, directory: String) -> void:
+static func _benchmark(viewport: SubViewport, smoke: RefCounted, loader: Node, emitters: int, directory: String) -> void:
+	var adaptive := "--adaptive-sampling-benchmark" in OS.get_cmdline_user_args()
+	var field := Smoke.FieldMode.PERFORMANCE
+	var prior := ""
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--smoke-bench-field="):
+			field = Smoke.mode_value(int(argument.trim_prefix("--smoke-bench-field=")))
+		if argument.begins_with("--pr1-reference-shader="):
+			prior = FileAccess.get_file_as_string(argument.trim_prefix("--pr1-reference-shader="))
+	var configurations: Array[Dictionary] = [
+		{"label": "disabled", "mode": -1},
+		{"label": "legacy", "mode": Smoke.FieldMode.LEGACY},
+		{"label": "performance", "mode": Smoke.FieldMode.PERFORMANCE},
+		{"label": "enhanced", "mode": Smoke.FieldMode.ENHANCED},
+	]
+	var shader_pairs: Dictionary = {}
+	if adaptive:
+		configurations = [
+			{"label": "disabled", "mode": -1},
+			{"label": "pr1", "mode": field},
+			{"label": "single", "mode": field},
+			{"label": "balanced", "mode": field, "quality": 1},
+			{"label": "high", "mode": field, "quality": 2},
+			{"label": "scattering", "mode": field, "scatter": true},
+		]
+		if not prior.is_empty():
+			var references: Dictionary = {}
+			for emitter in loader.anchors:
+				var shaft: MeshInstance3D = loader.renderer.get_beam_resource(emitter)
+				if shaft == null: continue
+				var shader: Shader = shaft.material_override.shader
+				if not references.has(shader):
+					var reference := Shader.new()
+					reference.code = prior if "#ifdef PERAVIZ_WASH_DEPTH" in shader.code else prior.replace("#ifdef PERAVIZ_WASH_DEPTH", "").replace("#endif // PERAVIZ_WASH_DEPTH", "")
+					references[shader] = reference
+				shader_pairs[shaft.material_override] = [shader, references[shader]]
 	var cases: Array[Dictionary] = []
-	var viewport_rid := viewport.get_viewport_rid()
-	for mode in [-1, Smoke.FieldMode.LEGACY, Smoke.FieldMode.PERFORMANCE, Smoke.FieldMode.ENHANCED]:
-		var start := Time.get_ticks_usec()
-		smoke.apply({"fake_smoke_enabled": mode >= 0, "fake_smoke_field_mode": maxi(mode, 0), "fake_smoke_turbulence": 0.55})
-		var first_apply_ms := (Time.get_ticks_usec() - start) / 1000.0
-		start = Time.get_ticks_usec()
-		smoke.apply({"fake_smoke_enabled": mode >= 0, "fake_smoke_field_mode": maxi(mode, 0), "fake_smoke_turbulence": 0.55})
-		var warm_apply_ms := (Time.get_ticks_usec() - start) / 1000.0
-		for i in 12: await RenderingServer.frame_post_draw
-		var render_cpu := 0.0
-		var render_gpu := 0.0
-		var wall := 0.0
-		var wall_square := 0.0
-		var previous := Time.get_ticks_usec()
-		const SAMPLES := 18
-		for i in SAMPLES:
-			await RenderingServer.frame_post_draw
-			var now := Time.get_ticks_usec()
-			var duration := (now - previous) / 1000.0
-			previous = now
-			wall += duration
-			wall_square += duration * duration
-			render_cpu += RenderingServer.viewport_get_measured_render_time_cpu(viewport_rid)
-			render_gpu += RenderingServer.viewport_get_measured_render_time_gpu(viewport_rid)
-		var mean := wall / SAMPLES
-		var row := {"mode": mode, "emitters": emitters, "viewport": str(viewport.size),
-			"adapter": RenderingServer.get_video_adapter_name(), "draw_calls": viewport.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME),
-			"cpu_render_ms": render_cpu / SAMPLES, "gpu_timer_ms": render_gpu / SAMPLES, "frame_ms": mean,
-			"fps": 1000.0 / mean, "frame_stddev_ms": sqrt(maxf(0.0, wall_square / SAMPLES - mean * mean)),
-			"first_apply_ms": first_apply_ms, "warm_apply_ms": warm_apply_ms}
-		row.merge(smoke.diagnostics())
-		cases.append(row)
-		print("ATMOSPHERIC_BENCHMARK ", JSON.stringify(row))
+	var rounds := 2 if adaptive and emitters > 0 else 1
+	for trial in rounds:
+		var order := configurations.duplicate()
+		if trial > 0: order.reverse()
+		for configuration in order:
+			for material: ShaderMaterial in shader_pairs:
+				material.shader = shader_pairs[material][1 if configuration.label == "pr1" else 0]
+			var row := await _timed_mode(viewport, smoke, configuration, emitters, adaptive)
+			row["trial"] = trial
+			row["external_pr1"] = configuration.label == "pr1" and not shader_pairs.is_empty()
+			cases.append(row)
+			print("ATMOSPHERIC_BENCHMARK ", JSON.stringify(row))
+	for material: ShaderMaterial in shader_pairs:
+		material.shader = shader_pairs[material][0]
 	FileAccess.open(directory.path_join("atmospheric_benchmark_%d.json" % emitters), FileAccess.WRITE).store_string(JSON.stringify(cases, "  "))
+
+static func _timed_mode(viewport: SubViewport, smoke: RefCounted, configuration: Dictionary, emitters: int, adaptive: bool) -> Dictionary:
+	var viewport_rid := viewport.get_viewport_rid()
+	var mode: int = configuration.mode
+	var values := {"fake_smoke_enabled": mode >= 0, "fake_smoke_field_mode": maxi(mode, 0), "fake_smoke_turbulence": 0.55,
+		"fake_smoke_sampling_quality": configuration.get("quality", 0), "fake_smoke_directional_scattering_enabled": configuration.get("scatter", false)}
+	if adaptive: values["fake_smoke_scale_m"] = 5.0
+	var start := Time.get_ticks_usec()
+	smoke.apply(values)
+	var first_apply_ms := (Time.get_ticks_usec() - start) / 1000.0
+	start = Time.get_ticks_usec()
+	smoke.apply(values)
+	var warm_apply_ms := (Time.get_ticks_usec() - start) / 1000.0
+	await RenderingServer.frame_post_draw
+	var first_draw_wait_ms := (Time.get_ticks_usec() - start) / 1000.0
+	for i in 12: await RenderingServer.frame_post_draw
+	var render_cpu := 0.0
+	var render_gpu := 0.0
+	var wall := 0.0
+	var wall_square := 0.0
+	var frame_times := PackedFloat32Array()
+	var previous := Time.get_ticks_usec()
+	const SAMPLES := 18
+	for i in SAMPLES:
+		await RenderingServer.frame_post_draw
+		var now := Time.get_ticks_usec()
+		var duration := (now - previous) / 1000.0
+		previous = now
+		wall += duration
+		wall_square += duration * duration
+		frame_times.append(duration)
+		render_cpu += RenderingServer.viewport_get_measured_render_time_cpu(viewport_rid)
+		render_gpu += RenderingServer.viewport_get_measured_render_time_gpu(viewport_rid)
+	frame_times.sort()
+	var mean := wall / SAMPLES
+	var row := {"case": configuration.label, "mode": mode, "emitters": emitters, "viewport": str(viewport.size),
+		"adapter": RenderingServer.get_video_adapter_name(), "draw_calls": viewport.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME),
+		"cpu_render_ms": render_cpu / SAMPLES, "gpu_timer_ms": render_gpu / SAMPLES, "frame_ms": mean,
+		"median_frame_ms": (frame_times[8] + frame_times[9]) * 0.5, "p95_frame_ms": frame_times[ceili(SAMPLES * 0.95) - 1],
+		"fps": 1000.0 / mean, "frame_stddev_ms": sqrt(maxf(0.0, wall_square / SAMPLES - mean * mean)),
+		"first_apply_ms": first_apply_ms, "warm_apply_ms": warm_apply_ms, "first_draw_wait_ms": first_draw_wait_ms}
+	row.merge(smoke.diagnostics())
+	return row
