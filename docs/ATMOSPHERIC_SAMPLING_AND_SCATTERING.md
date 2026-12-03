@@ -212,3 +212,22 @@ Use the same test entry with `--rendering-method gl_compatibility` and
 `-- --atmospheric-compatibility-probe` to exercise the interval shader and
 ordinary shaft rendering in Compatibility. The Forward+ depth variant
 and Custom Footprints are validated by the main Forward+ probe.
+
+### PR3 review of the Single Sample path
+
+Single Sample reaches the implicit-derivative density lookup. The adaptive path
+owns the interval, explicit gradients and extra samples. The directional phase
+has its own uniform gate. The vertex orthographic transform is gated by adaptive
+sampling, and Wash alone binds the opaque depth sampler. The default therefore
+already avoids the optional arithmetic and texture accesses at runtime. Both
+branches still share a compiled fragment program, so uniform gating alone
+cannot guarantee the same instruction footprint or register allocation as PR1.
+The extra interpolant and transparent overdraw also remain possible contributors.
+The software measurements above cannot isolate register pressure.
+
+The earlier branch/depth deferral experiments regressed on the same software
+benchmark. A split of the density program would require additional pipeline
+variants and a separate cold-switch assessment. Keep the validated Single
+Sample/isotropic default and the existing PR2 shader path. See
+[Atmospheric Extinction](ATMOSPHERIC_EXTINCTION.md) for the independent scene-depth
+measurements.
