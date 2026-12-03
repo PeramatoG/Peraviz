@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""Verify the separate, unencrypted Godot 4.7 shader and density resources."""
+import argparse
+import hashlib
+from pathlib import Path
+import struct
+
+REQUIRED = (
+    "scripts/shaders/custom_footprint.gdshader",
+    "scripts/shaders/technical_clay.gdshader",
+    "scripts/shaders/technical_lighting.gdshaderinc",
+    "scripts/shaders/technical_highlights.gdshaderinc",
+    "scripts/shaders/volumetric_beam.gdshader",
+    "resources/fake_smoke_density.res",
+    "resources/atmospheric_density.res",
+)
+
+
+def inspect(pack_path, source):
+    with pack_path.open("rb") as pack:
+        magic, pack_version, major, minor, _, flags, payload, directory = struct.unpack(
+            "<4s5I2Q", pack.read(40)
+        )
+        if (magic, pack_version, major, minor) != (b"GDPC", 4, 4, 7) or flags & ~2:
+            raise ValueError("Expected the unencrypted, separate Godot 4.7 V4 pack")
+        pack.seek(directory)
+        count, = struct.unpack("<I", pack.read(4))
+        entries = {}
+        for _ in range(count):
+            length, = struct.unpack("<I", pack.read(4))
+            name = pack.read(length).rstrip(b"\0").decode().removeprefix("res://")
+            offset, size, _, entry_flags = struct.unpack("<QQ16sI", pack.read(36))
+            if name in REQUIRED:
+                if entry_flags or name in entries:
+                    raise ValueError(f"Unexpected entry flags or duplicate for {name}")
+                entries[name] = (offset, size)
+        for name in REQUIRED:
+            if name not in entries:
+                raise ValueError(f"Missing packaged resource {name}")
+            offset, size = entries[name]
+            pack.seek(payload + offset)
+            archived = pack.read(size)
+            if archived != (source / name).read_bytes():
+                raise ValueError(f"Packaged bytes differ for {name}")
+            print(f"{hashlib.sha256(archived).hexdigest()}  {name}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("pack", type=Path)
+    parser.add_argument("--source", type=Path, default=Path.cwd())
+    args = parser.parse_args()
+    inspect(args.pack, args.source)

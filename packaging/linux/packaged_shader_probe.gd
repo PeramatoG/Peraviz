@@ -1,0 +1,99 @@
+extends RefCounted
+
+const Renderer = preload("res://scripts/beam_renderers/volumetric_beam_renderer.gd")
+const Volume = preload("res://scripts/beam_renderers/custom_footprint_volume.gd")
+const Clay = preload("res://scripts/rendering/appearance_surfaces.gd")
+const Smoke = preload("res://scripts/runtime/shared_fake_smoke.gd")
+
+# Run after the exported Viewer handoff using actual material owners and pixels.
+static func run(tree: SceneTree) -> bool:
+	if not ClassDB.class_exists("PeravizPresentationState"): return false
+	var native: Object = ClassDB.instantiate("PeravizPresentationState")
+	if native == null or not native.has_method("get_sizes"): return false
+	if RenderingServer.get_current_rendering_method() != "forward_plus": return false
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(320, 220)
+	viewport.own_world_3d = true
+	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	tree.root.add_child(viewport)
+	var passed := await _exercise(viewport)
+	viewport.free()
+	return passed
+
+static func _exercise(viewport: SubViewport) -> bool:
+	var camera := Camera3D.new()
+	viewport.add_child(camera)
+	camera.position = Vector3(3.2, 1.4, 2.6)
+	camera.look_at(Vector3(0, 0, -2.0))
+	camera.current = true
+	var world := WorldEnvironment.new()
+	world.environment = Environment.new()
+	world.environment.background_mode = Environment.BG_COLOR
+	world.environment.background_color = Color(0.01, 0.01, 0.01)
+	world.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	world.environment.ambient_light_color = Color.WHITE
+	world.environment.ambient_light_energy = 0.25
+	viewport.add_child(world)
+	var receiver := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3(3.0, 3.0, 0.2)
+	receiver.mesh = box
+	viewport.add_child(receiver)
+	receiver.position.z = -4.0
+	var bare := await _frame(viewport)
+	var clay := Clay.new()
+	clay.apply(receiver, "clay")
+	var neutral := await _frame(viewport)
+	if bare == neutral: return _failure("Clay pixels")
+
+	var renderer := Renderer.new()
+	renderer.configure(camera, {"beam_presentation": 1, "wash_intersection_width_m": 0.35})
+	var light := SpotLight3D.new()
+	light.light_energy = 0.0
+	viewport.add_child(light)
+	var params := {"beam_type": "Spot", "beam_angle": 28.0, "field_angle": 42.0,
+		"beam_range": 6.0, "beam_visual_length_m": 6.0, "lens_radius": 0.08,
+		"scaled_intensity": 20.0, "beam_color": Color(0.4, 0.72, 1.0), "haze_density": 0.45}
+	renderer.update_beam(light, params)
+	var shaft: MeshInstance3D = renderer.get_beam_resource(light)
+	if shaft == null or shaft.mesh == null: return false
+	var ordinary := await _frame(viewport)
+	if ordinary == neutral: return _failure("ordinary shaft pixels")
+
+	params["beam_type"] = "Wash"
+	renderer.update_beam(light, params)
+	if shaft.material_override.shader != Renderer.soft_intersection_shader(): return false
+	var wash := await _frame(viewport)
+	if wash == ordinary or wash == neutral: return _failure("depth shaft pixels")
+
+	shaft.hide()
+	var footprint := Volume.new()
+	light.add_child(footprint)
+	footprint.configure(light.get_meta(&"peraviz_optical_projection_state"), 6.0)
+	footprint.material_override.set_shader_parameter("emission_energy", 8.0)
+	var projected := await _frame(viewport)
+	if projected == neutral: return _failure("Custom Footprint pixels")
+	footprint.hide()
+	shaft.show()
+
+	var smoke := Smoke.new()
+	for mode in [Smoke.FieldMode.LEGACY, Smoke.FieldMode.PERFORMANCE]:
+		smoke.apply({"fake_smoke_enabled": true, "fake_smoke_field_mode": mode, "fake_smoke_variation": 0.9,
+			"fake_smoke_wind_speed": 0.0, "fake_smoke_animation_speed": 0.0})
+		var diagnostics := smoke.diagnostics()
+		var expected := 32 if mode == Smoke.FieldMode.LEGACY else 64
+		var atmosphere := await _frame(viewport)
+		if diagnostics.atmosphere_field_mode != mode or diagnostics.atmosphere_texture_dimensions != expected or atmosphere == wash:
+			smoke.release()
+			return _failure("density field %d" % mode)
+	smoke.release()
+	print("[PeravizPackage] rendered Clay, Custom Footprint, ordinary and depth shafts, and 32/64 cubed density volumes; native presentation available")
+	return true
+
+static func _failure(check: String) -> bool:
+	push_error("Packaged shader probe failed at " + check)
+	return false
+
+static func _frame(viewport: SubViewport) -> PackedByteArray:
+	for frame in 4: await RenderingServer.frame_post_draw
+	return viewport.get_texture().get_image().get_data()

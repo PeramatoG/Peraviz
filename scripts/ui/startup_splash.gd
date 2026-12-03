@@ -49,9 +49,10 @@ func _ready() -> void:
 	if screen.size.x >= SPLASH_SIZE.x and screen.size.y >= SPLASH_SIZE.y:
 		window.position = screen.position + Vector2i(Vector2(screen.size - SPLASH_SIZE) * 0.5)
 	set_process(true)
-	var request_error: Error = ResourceLoader.load_threaded_request(VIEWER_SCENE, "PackedScene")
-	if request_error != OK:
-		_show_error("Unable to prepare Peraviz.", "Scene loading request failed: %d" % request_error)
+	if not OS.has_feature("template"):
+		var request_error: Error = ResourceLoader.load_threaded_request(VIEWER_SCENE, "PackedScene")
+		if request_error != OK:
+			_show_error("Unable to prepare Peraviz.", "Scene loading request failed: %d" % request_error)
 
 
 # Waits until Godot has displayed the splash, then transfers to the Viewer.
@@ -62,6 +63,12 @@ func _process(_delta: float) -> void:
 	if _frames_visible < 2:
 		return
 	if _draw_count == 0 and Time.get_ticks_msec() - _startup_started < DRAW_WAIT_MS:
+		return
+	# Godot 4.7.1 can fail shader preloads when resolving exported GDScript
+	# during a threaded scene load. Let the splash draw, then use the same
+	# main-thread Viewer acquisition as the headless export.
+	if OS.has_feature("template"):
+		_open_viewer()
 		return
 	match ResourceLoader.load_threaded_get_status(VIEWER_SCENE):
 		ResourceLoader.THREAD_LOAD_LOADED:
@@ -174,6 +181,13 @@ func _open_viewer(packed_scene: PackedScene = null) -> void:
 	else:
 		hide()
 	print("[PeravizStartup] Viewer ready; renderer=%s driver=%s elapsed_ms=%d" % [RenderingServer.get_current_rendering_method(), RenderingServer.get_current_rendering_driver_name(), Time.get_ticks_msec() - _startup_started])
+	if "--peraviz-package-smoke" in OS.get_cmdline_user_args():
+		var probe = load("res://packaging/linux/packaged_shader_probe.gd")
+		var passed: bool = probe != null and await probe.run(get_tree())
+		if not passed: push_error("Packaged shader rendering probe failed.")
+		get_tree().quit(0 if passed else 1)
+		queue_free()
+		return
 	if native_window:
 		viewer.call("release_startup_file")
 	queue_free()
