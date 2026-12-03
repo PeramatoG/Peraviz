@@ -37,3 +37,7 @@ turbulence, including deformation in still air. Performance is the new-project
 field choice when smoke is enabled. [Density modes and validation](ATMOSPHERIC_DENSITY_FIELD.md)
 
 Sampling Quality chooses the number of positions evaluated along a shaft. Advanced Directional Scattering adjusts viewing-angle response. Older projects retain Single Sample with scattering disabled. [Controls and validation](ATMOSPHERIC_SAMPLING_AND_SCATTERING.md)
+
+## Atmospheric Extinction
+
+Open **Visual Settings → Atmospheric Smoke** for the [Atmospheric Extinction](ATMOSPHERIC_EXTINCTION.md) project controls. With a positive coefficient and Forward+ / Vector Prism active, extinction temporarily takes precedence over Ambient fog density and native volumetric fog. Its ambient contribution follows the current environment ambient energy, including Blackout Night. Disable extinction or set the coefficient to zero to restore the saved fog behavior.

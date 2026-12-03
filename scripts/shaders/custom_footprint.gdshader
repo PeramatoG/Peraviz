@@ -2,6 +2,7 @@
 // and Rytelier, Fake light projection (MIT). See custom_footprint.LICENSE.txt.
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, depth_test_disabled, cull_front, fog_disabled;
+#include "res://scripts/shaders/atmospheric_extinction.gdshaderinc"
 
 uniform sampler2D depth_texture : hint_depth_texture, repeat_disable, filter_nearest;
 uniform sampler2D normal_texture : hint_normal_roughness_texture, repeat_disable, filter_nearest;
@@ -109,5 +110,8 @@ void fragment() {
 	float attenuation = fade / max(distance_squared, 0.01);
 	vec3 projected = artwork.rgb * artwork.a * emission.rgb * emission_energy * radial * incidence * attenuation;
 	ALBEDO = peraviz_clay_surfaces ? technical_highlight(projected) : projected;
+	if (peraviz_extinction_coefficient > 0.0) {
+		ALBEDO *= atmospheric_transmission(view_position);
+	}
 	ALPHA = 1.0;
 }

@@ -61,6 +61,11 @@ peraviz_appearance_shaft_density={
 "value": -1.0
 }
 
+peraviz_extinction_coefficient={
+"type": "float",
+"value": 0.0
+}
+
 peraviz_fake_smoke_enabled={
 "type": "bool",
 "value": false

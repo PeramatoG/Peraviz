@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Extinction = preload("res://scripts/runtime/atmospheric_extinction.gd")
 const Smoke = preload("res://scripts/runtime/shared_fake_smoke.gd")
 
 # Reuses the established six-shaft/opaque receiver probe. No FPS acceptance gates.
@@ -211,6 +212,14 @@ static func _benchmark(viewport: SubViewport, smoke: RefCounted, loader: Node, e
 					reference.code = prior if "#ifdef PERAVIZ_WASH_DEPTH" in shader.code else prior.replace("#ifdef PERAVIZ_WASH_DEPTH", "").replace("#endif // PERAVIZ_WASH_DEPTH", "")
 					references[shader] = reference
 				shader_pairs[shaft.material_override] = [shader, references[shader]]
+	var extinction_benchmark := "--extinction-benchmark" in OS.get_cmdline_user_args()
+	var extinction := Extinction.new()
+	var environment: Environment
+	if extinction_benchmark:
+		for node in viewport.find_children("*", "WorldEnvironment", true, false):
+			if node is WorldEnvironment: environment = node.environment
+		configurations = configurations.filter(func(row: Dictionary) -> bool: return row.label in ["pr1", "single"])
+		configurations.append({"label": "extinction", "mode": field})
 	var cases: Array[Dictionary] = []
 	var rounds := 2 if adaptive and emitters > 0 else 1
 	for trial in rounds:
@@ -219,13 +228,24 @@ static func _benchmark(viewport: SubViewport, smoke: RefCounted, loader: Node, e
 		for configuration in order:
 			for material: ShaderMaterial in shader_pairs:
 				material.shader = shader_pairs[material][1 if configuration.label == "pr1" else 0]
+			var switch_started := Time.get_ticks_usec()
+			if extinction_benchmark:
+				extinction.apply(environment, {Extinction.ENABLED: configuration.label == "extinction",
+					Extinction.COEFFICIENT: 0.02})
+			var switch_ms := (Time.get_ticks_usec() - switch_started) / 1000.0
 			var row := await _timed_mode(viewport, smoke, configuration, emitters, adaptive)
 			row["trial"] = trial
+			if extinction_benchmark:
+				row["extinction_apply_ms"] = switch_ms
+				row["texture_bytes"] = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED)
+				row["buffer_bytes"] = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_BUFFER_MEM_USED)
 			row["external_pr1"] = configuration.label == "pr1" and not shader_pairs.is_empty()
 			cases.append(row)
 			print("ATMOSPHERIC_BENCHMARK ", JSON.stringify(row))
+
 	for material: ShaderMaterial in shader_pairs:
 		material.shader = shader_pairs[material][0]
+	extinction.release()
 	FileAccess.open(directory.path_join("atmospheric_benchmark_%d.json" % emitters), FileAccess.WRITE).store_string(JSON.stringify(cases, "  "))
 
 static func _timed_mode(viewport: SubViewport, smoke: RefCounted, configuration: Dictionary, emitters: int, adaptive: bool) -> Dictionary:

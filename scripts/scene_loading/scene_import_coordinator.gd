@@ -31,7 +31,8 @@ static func load_scene(app: Node, path: String, loaded_file_type: String, rememb
 		var optical_defaults := {"beam_render_mode": 0, "beam_presentation": 1, "footprint_backend": "custom",
 			"enable_realtime_spotlights": false, "footprint_multiplier": 0.6, "footprint_softness": 0.10,
 			"wash_intersection_width_m": 0.5, "lens_emission_multiplier": 1.0}
-		app._apply_visual_settings(optical_defaults.merged(preload("res://scripts/runtime/shared_fake_smoke.gd").DEFAULTS))
+		var atmosphere := preload("res://scripts/runtime/shared_fake_smoke.gd").DEFAULTS.merged(preload("res://scripts/runtime/atmospheric_extinction.gd").DEFAULTS)
+		app._apply_visual_settings(optical_defaults.merged(atmosphere))
 		if app.visual_settings_window != null: app.visual_settings_window.configure(app._project_visual_settings)
 	app._scene_load_failed = false
 	app._scene_setup_resource_metrics.clear()

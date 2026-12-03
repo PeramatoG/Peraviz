@@ -1,12 +1,16 @@
 @tool
 extends "res://scripts/ui/visual/renderer_settings_panel.gd"
 
+const EXTINCTION = preload("res://scripts/runtime/atmospheric_extinction.gd")
 const SMOKE = preload("res://scripts/runtime/shared_fake_smoke.gd")
 const MODE_KEY := "fake_smoke_field_mode"
 const TURBULENCE_KEY := "fake_smoke_turbulence"
 const QUALITY_KEY := "fake_smoke_sampling_quality"
 const SCATTERING_KEY := "fake_smoke_directional_scattering_enabled"
 const ANISOTROPY_KEY := "fake_smoke_anisotropy"
+
+var _visibility_reference: Label
+var _extinction_settings: Dictionary = {}
 
 func _build_ui() -> void:
 	add_theme_constant_override("separation", 10)
@@ -35,6 +39,16 @@ func _build_ui() -> void:
 	_controls["fake_smoke_wind_speed"].tooltip_text = tr("Sets the horizontal speed of atmospheric movement.")
 	_controls[MODE_KEY].item_selected.connect(_sync_mode)
 	_controls[SCATTERING_KEY].item_selected.connect(_sync_scattering)
+	add_child(HSeparator.new())
+	_add_option_row(tr("Atmospheric Extinction"), EXTINCTION.ENABLED, [tr("Disabled"), tr("Enabled")], [false, true])
+	_add_slider_row(tr("Extinction (m⁻¹)"), EXTINCTION.COEFFICIENT, 0.0, EXTINCTION.MAX_COEFFICIENT, 0.001)
+	_add_slider_row(tr("Ambient atmosphere"), EXTINCTION.AMBIENT, 0.0, 1.0, 0.01)
+	_controls[EXTINCTION.ENABLED].tooltip_text = tr("Forward+ and Vector Prism. While active, replaces Ambient fog density and native volumetric fog. Independent of Atmospheric Smoke.")
+	_controls[EXTINCTION.AMBIENT].tooltip_text = tr("Scales atmospheric light by the current environment ambient light. At zero ambient light the atmosphere adds no light.")
+	_visibility_reference = Label.new()
+	add_child(_visibility_reference)
+	_controls[EXTINCTION.ENABLED].item_selected.connect(func(_index: int) -> void: _sync_extinction())
+	_controls[EXTINCTION.COEFFICIENT].value_changed.connect(func(_value: float) -> void: _sync_extinction())
 	_sync_mode(SMOKE.FieldMode.PERFORMANCE)
 	_sync_scattering(0)
 	set_advanced_mode(false)
@@ -44,7 +58,7 @@ func apply_settings(settings: Dictionary) -> void:
 	for key in _controls:
 		var control: Control = _controls[key]
 		if control is HSlider:
-			control.set_value_no_signal(SMOKE.bounded_value(settings.get(key), SMOKE.DEFAULTS[key], control.min_value, control.max_value))
+			control.set_value_no_signal(SMOKE.bounded_value(settings.get(key), SMOKE.DEFAULTS.get(key, EXTINCTION.DEFAULTS.get(key)), control.min_value, control.max_value))
 	var enabled: Variant = settings.get("fake_smoke_enabled", false)
 	(_controls["fake_smoke_enabled"] as OptionButton).select(int(enabled is bool and enabled))
 	var mode := SMOKE.mode_value(settings.get(MODE_KEY, SMOKE.DEFAULTS[MODE_KEY]))
@@ -54,7 +68,25 @@ func apply_settings(settings: Dictionary) -> void:
 	var scattering := int(SMOKE.scattering_enabled(settings.get(SCATTERING_KEY)))
 	(_controls[SCATTERING_KEY] as OptionButton).select(scattering)
 	_sync_scattering(scattering)
+	_extinction_settings = settings
+	(_controls[EXTINCTION.ENABLED] as OptionButton).select(int(settings.get(EXTINCTION.ENABLED, false) == true))
+	_sync_extinction()
 	_update_value_labels()
+
+func _sync_extinction() -> void:
+	var enabled := (_controls[EXTINCTION.ENABLED] as OptionButton).selected == 1
+	var coefficient := (_controls[EXTINCTION.COEFFICIENT] as HSlider).value
+	var fallback := EXTINCTION.fallback_reason(_extinction_settings, RenderingServer.get_current_rendering_method())
+	for key in [EXTINCTION.COEFFICIENT, EXTINCTION.AMBIENT]:
+		(_controls[key] as HSlider).editable = enabled
+	if not enabled:
+		_visibility_reference.text = tr("Legacy fog settings apply.")
+	elif coefficient == 0.0:
+		_visibility_reference.text = tr("100% transmission. Legacy fog settings apply.")
+	elif not fallback.is_empty():
+		_visibility_reference.text = tr("Extinction requires Forward+ and Vector Prism.")
+	else:
+		_visibility_reference.text = tr("Transmission at 20 m: %.0f%%") % (100.0 * EXTINCTION.transmission(coefficient, 20.0))
 
 func _sync_mode(mode: int) -> void:
 	_controls[TURBULENCE_KEY].get_parent().visible = mode == SMOKE.FieldMode.ENHANCED

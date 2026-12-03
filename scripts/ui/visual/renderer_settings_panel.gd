@@ -39,6 +39,7 @@ func _build_ui() -> void:
 	_add_slider_row("Footprint softness", "footprint_softness", 0.0, 0.25, 0.005)
 	_add_slider_row("Bloom", "bloom_multiplier", 0.0, 3.0, 0.01)
 	_add_slider_row("Ambient fog density", "ambient_fog_density", 0.0, 0.05, 0.001)
+	_controls["ambient_fog_density"].tooltip_text = tr("Legacy fog. Atmospheric Extinction temporarily takes precedence while active.")
 	_add_slider_row("Volumetric fog density", "volumetric_fog_density", 0.0, 0.01, 0.0001)
 	_add_slider_row("Shared haze density", "shared_haze_density", 0.0, 0.08, 0.0005)
 	_add_slider_row("Shared haze margin", "shared_haze_margin", 0.0, 30.0, 0.5)
@@ -172,7 +173,7 @@ func _update_value_labels() -> void:
 		match key:
 			"volumetric_fog_density":
 				value_label.text = "%.4f" % value
-			"volumetric_fog_fade":
+			"volumetric_fog_fade", "atmospheric_extinction_coefficient":
 				value_label.text = "%.3f" % value
 			_:
 				value_label.text = "%.2f" % value

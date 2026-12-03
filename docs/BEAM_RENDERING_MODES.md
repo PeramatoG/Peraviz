@@ -124,3 +124,7 @@ Presentation ownership is explicit:
 5. Select Shader Beam Proxy and confirm open/gobo shafts use the same surface centerline at two Pan/Tilt orientations and four indexed angles.
 6. Switch all four modes repeatedly without a new DMX event; confirm no accumulated drift, stale white footprint, or missing gobo.
 7. Capture diagnostics and at least ten settled `--peraviz-perf-trace` lines per experimental mode.
+
+## Atmospheric Extinction
+
+[Atmospheric Extinction](ATMOSPHERIC_EXTINCTION.md) is available on Forward+ with Vector Prism. Spot and Wash use the same coefficients as the opaque scene, evaluated at their optical sample. See the composition table for footprints, native surface lights, lenses and legacy fallback.
