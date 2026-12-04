@@ -120,6 +120,11 @@ func _graphical() -> void:
 	var prefs := UserPreferences.new("user://render-probe-performance.cfg")
 	var service := preload("res://scripts/runtime/performance_settings.gd").new()
 	service.configure(prefs, viewport)
+	service.edit("aa", 2)
+	service.compose({})
+	var aa := service.snapshot().parameters.aa as Dictionary
+	var compatible := RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	test.check(aa.requested == 2 and (aa.effective == 0 if compatible else aa.effective == 2), "Screen-space AA keeps the request and reports the backend fallback")
 	service.edit("aa", 0)
 	for projection in [Camera3D.PROJECTION_PERSPECTIVE, Camera3D.PROJECTION_ORTHOGONAL]:
 		camera.projection = projection as Camera3D.ProjectionType

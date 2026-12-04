@@ -70,8 +70,7 @@ static func read(value: Variant) -> Dictionary:
 	return result
 
 static func capability(key: String, method: String, visual: Dictionary, request: Variant) -> String:
-	if key in ["scale", "aa", "bloom"] and method == "gl_compatibility": return "requires_rd"
-	if key == "shadow" and method != "forward_plus": return "requires_forward_plus"
+	if key == "aa" and method == "gl_compatibility": return "requires_rd"
 	if key == "aa" and request == 2 and method != "forward_plus": return "smaa_requires_forward_plus"
 	if key == "extinction" and method != "forward_plus": return "requires_forward_plus"
 	if key == "extinction" and (int(visual.get("beam_render_mode", 0)) != 0 or int(visual.get("beam_presentation", 1)) != 1):

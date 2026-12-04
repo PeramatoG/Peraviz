@@ -132,7 +132,6 @@ func _resolve(visual: Dictionary, overrides: Dictionary, owner: String) -> Dicti
 			reason = capability
 			if key == "aa": effective = 1 if method == "mobile" and merged == 2 else 0
 			if key == "extinction": effective = false
-			if key == "bloom": effective = 0.0
 		if key == "fps" and _cli:
 			effective = Engine.max_fps
 			reason = "command_line"

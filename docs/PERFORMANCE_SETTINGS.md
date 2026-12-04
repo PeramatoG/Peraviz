@@ -10,11 +10,11 @@ Audit base is `e6fab12cd58f7b6f15ade258ddd9af955831107d` with Godot 4.7.1. The m
 
 | Local key | Values | Authority and live consumer | Capability and future adjustment |
 | --- | --- | --- | --- |
-| `scale` | 50–100%, five-point steps | Existing viewport scale → live `Viewport.scaling_3d_scale` | Forward+ and Mobile. Compatibility follows its baseline. Future Auto eligible. Lower resolution can soften detail. |
+| `scale` | 50–100%, five-point steps | Existing viewport scale → live `Viewport.scaling_3d_scale` | Forward+, Mobile and Compatibility. Compatibility uses the engine’s supported bilinear/nearest modes. Future Auto eligible. Lower resolution can soften detail. |
 | `fps` | 30, 60, 120, Unlimited (0) | View preference / preset → `FrameRateLimit.apply_cap` | Engine-wide. The native CLI detector retains precedence for `--max-fps` and `--fixed-fps`. Independent of future Auto target. |
 | `aa` | Off, FXAA, SMAA | Existing viewport AA → live `Viewport.screen_space_aa` | FXAA on Forward+/Mobile, SMAA offered with Forward+. Mobile resolves a SMAA request to FXAA. Compatibility runs without screen-space AA. Future Auto eligible. |
-| `shadow` | Soft Low, Medium, High | Project engine baseline → `RenderingServer.directional_soft_shadow_filter_set_quality` | Forward+ live directional-light filtering. Shadow ownership and light settings stay with the scene. Future Auto eligible. |
-| `bloom` | Allow or suppress | Project `bloom_multiplier` → `visual_settings_update` and Environment | Forward+/Mobile. Permission preserves authored zero and gain. Future Auto eligible. |
+| `shadow` | Soft Low, Medium, High | Project engine baseline → `RenderingServer.directional_soft_shadow_filter_set_quality` | Live directional-light filtering. Shadow ownership and light settings stay with the scene. Future Auto eligible. |
+| `bloom` | Allow or suppress | Project `bloom_multiplier` → `visual_settings_update` and Environment | Forward+, Mobile and Compatibility. Permission preserves authored zero and gain. Future Auto eligible. |
 | `smoke` | Allow or suppress | Project `fake_smoke_enabled` → shared density field | Shaft modulator only. Basic shaft visibility stays with Vector Prism. Future Auto eligible. |
 | `field`, `samples` | Legacy/Performance/Enhanced and Single/Balanced/High ceilings | Project smoke field and sampling quality → `SharedFakeSmoke` uniforms | Uses existing gates and textures for Vector Prism. Lower tiers can lose detail or change local shaft variation. Future Auto eligible. |
 | `scattering` | Allow or suppress | Project scattering enable → shared phase shader | Preserves the authored anisotropy amount and the smoke gate. Future Auto eligible. |
@@ -49,3 +49,5 @@ For a new control, add its stable key, type/steps, label, owner, factory values 
 Run the headless regression `tests/gdscript/test_performance_presets.gd` with the pinned Godot. Add `-- --performance-graphics` with a graphical Forward+ display to compare internal scale, native-resolution overlay pixels and camera rays. The archive test opens a generated canonical show, changes a restrictive profile, saves a PVZ and verifies authored state on reopening.
 
 For the Windows RTX 3070 and a lower-power laptop, use the same show, camera, window resolution, exposure and FPS cap. Cycle presets with strobe, moving gobos, lit footprints and blackout cues. Check perspective and orthographic picking and UI clarity, including while resizing. Reopen the PVZ on Custom and compare its appearance. Record renderer and driver with any timings. Physical GPU performance remains open.
+
+The pinned [viewport implementation](https://github.com/godotengine/godot/blob/a13da4feb8d8aefc283c3763d33a2f170a18d541/servers/rendering/renderer_viewport.cpp) admits bilinear and nearest scaling in Compatibility and disables its screen-space AA. Its [Compatibility scene backend](https://github.com/godotengine/godot/blob/a13da4feb8d8aefc283c3763d33a2f170a18d541/drivers/gles3/rasterizer_scene_gles3.cpp) consumes environment glow and directional shadow quality.
