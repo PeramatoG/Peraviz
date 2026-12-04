@@ -1,5 +1,7 @@
 extends SceneTree
 
+const Extinction = preload("res://scripts/runtime/atmospheric_extinction.gd")
+const Profiles = preload("res://scripts/rendering/appearance_profiles.gd")
 const TestCase = preload("res://tests/gdscript/headless_test_case.gd")
 var test = TestCase.new()
 
@@ -30,6 +32,9 @@ func _run() -> void:
 	settings["fake_smoke_sampling_quality"] = 2
 	settings["fake_smoke_directional_scattering_enabled"] = true
 	settings["fake_smoke_anisotropy"] = 0.0
+	settings[Extinction.ENABLED] = true
+	settings[Extinction.COEFFICIENT] = 0.037
+	settings[Extinction.AMBIENT] = 0.0
 	var saved: Dictionary = app._project_archive.save_project(project_path, path, "test", settings, {"universe_offset": 2, "auto_start_dmx": false}, {})
 	var round_trip: Dictionary = app._project_archive.open_project(project_path)
 	test.check(round_trip.visual_settings.footprint_backend == "custom", "PVZ preserves explicit custom backend")
@@ -40,6 +45,8 @@ func _run() -> void:
 	legacy_settings.erase("fake_smoke_sampling_quality")
 	legacy_settings.erase("fake_smoke_directional_scattering_enabled")
 	legacy_settings.erase("fake_smoke_anisotropy")
+	for key in Extinction.DEFAULTS: legacy_settings.erase(key)
+	legacy_settings["ambient_fog_density"] = 0.009
 	var legacy_path := ProjectSettings.globalize_path("user://generated_legacy_footprint.pvz")
 	app._project_archive.save_project(legacy_path, path, "test", legacy_settings, {}, {})
 	var legacy: Dictionary = app._project_archive.open_project(legacy_path)
@@ -51,6 +58,9 @@ func _run() -> void:
 	test.check(round_trip.visual_settings.fake_smoke_sampling_quality == 2 and round_trip.visual_settings.fake_smoke_anisotropy == 0.0
 		and legacy.visual_settings.fake_smoke_sampling_quality == 0 and not legacy.visual_settings.fake_smoke_directional_scattering_enabled,
 		"PVZ round trip preserves sampling quality and explicit zero anisotropy, with older archives using Single")
+	test.check(round_trip.visual_settings[Extinction.ENABLED] and round_trip.visual_settings[Extinction.COEFFICIENT] == 0.037
+		and round_trip.visual_settings[Extinction.AMBIENT] == 0.0 and not legacy.visual_settings[Extinction.ENABLED],
+		"PVZ persists extinction, including explicit zero ambient, and migrates older archives disabled")
 	var phases: Array[String] = []
 	var observed: Array[Dictionary] = []
 	var sample: Callable = func() -> void:
@@ -96,6 +106,21 @@ func _run() -> void:
 	test.check(app._fake_smoke._bound_texture == atmosphere_texture and app._fake_smoke.diagnostics().atmosphere_sampling_budget == 1,
 		"Live field switching reuses shared texture and selects the Performance budget")
 	app._apply_visual_settings({"beam_softness": 0.51, "beam_multiplier": 9.0})
+	var environment: Environment = app.world_environment.environment
+	app._apply_visual_settings({"ambient_fog_density": 0.018, "volumetric_fog_density": 0.002})
+	for profile in Profiles.factory_ids():
+		app._appearance.select_profile(profile)
+		test.check(app._visual_settings[Extinction.ENABLED] and app._visual_settings[Extinction.COEFFICIENT] == 0.037,
+			"Factory profiles preserve project extinction")
+	app._appearance.select_profile(Profiles.STANDARD)
+	app._apply_visual_settings({Extinction.COEFFICIENT: 0.0})
+	test.check(environment.fog_enabled and is_equal_approx(environment.fog_density, 0.018) and environment.volumetric_fog_enabled,
+		"Zero coefficient restores the most recently configured legacy fog and volumetric state")
+	app._apply_visual_settings({Extinction.COEFFICIENT: 0.037})
+	if RenderingServer.get_current_rendering_method() == "forward_plus":
+		test.check(environment.fog_enabled and is_equal_approx(environment.fog_density, 0.037) and not environment.volumetric_fog_enabled,
+			"Native exponential fog is the sole active atmosphere")
+
 	var elapsed_ms := (Time.get_ticks_usec() - started) / 1000.0
 	var after: Dictionary = adapter.diagnostics()
 	test.check(int(after["forced_replays"]) == int(before["forced_replays"]), "Combined gain/profile edits perform zero structural group rebuilds")
@@ -122,12 +147,16 @@ func _run() -> void:
 		"Reopen restores saved Enhanced and reuses the atmosphere texture")
 	await app._open_project(legacy_path)
 	test.check(app._fake_smoke._mode == 0 and app._fake_smoke._legacy != null, "Old PVZ restores Legacy after loading Enhanced")
-	app._apply_visual_settings({"footprint_backend": "native", "wash_intersection_width_m": 0.0, "lens_emission_multiplier": 0.0})
+	test.check(not app._visual_settings[Extinction.ENABLED] and is_equal_approx(environment.fog_density, 0.009),
+		"Opening an older PVZ restores its legacy fog after active extinction")
+	app._apply_visual_settings({Extinction.ENABLED: true, "footprint_backend": "native", "wash_intersection_width_m": 0.0, "lens_emission_multiplier": 0.0})
 	await app._load_mvr_scene(path, "mvr", false)
 	test.check(app._visual_settings.footprint_backend == "custom" and app._visual_settings.beam_presentation == 1 and not app._visual_settings.enable_realtime_spotlights, "New MVR document does not inherit the prior project's native backend")
 	test.check(app._visual_settings.wash_intersection_width_m == 0.5 and app._visual_settings.lens_emission_multiplier == 1.0, "New MVR resets intersection and lens gain to production values")
 	test.check(not app._visual_settings.fake_smoke_enabled and app._visual_settings.fake_smoke_field_mode == 1,
 		"New MVR resets smoke to disabled Performance after reopening an older PVZ")
+	test.check(not app._visual_settings[Extinction.ENABLED] and app._visual_settings[Extinction.COEFFICIENT] == 0.012,
+		"New MVR resets extinction to project defaults")
 	app._clear_scene()
 	app.queue_free()
 	await process_frame

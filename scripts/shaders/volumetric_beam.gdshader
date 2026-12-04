@@ -2,7 +2,12 @@ shader_type spatial;
 #if CURRENT_RENDERER == RENDERER_COMPATIBILITY
 render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled;
 #else
+#ifdef PERAVIZ_EXPLICIT_EXTINCTION
+render_mode unshaded, blend_premul_alpha, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
+#include "res://scripts/shaders/atmospheric_extinction.gdshaderinc"
+#else
 render_mode unshaded, blend_premul_alpha, cull_disabled, depth_draw_never, shadows_disabled;
+#endif
 #endif
 
 // Shared presentation only; the uniform branch skips all smoke work when off.
@@ -85,7 +90,11 @@ void vertex() {
 	optical_position = vec3(VERTEX.x, axial * cone_height, VERTEX.z);
 	mat4 world_to_local = inverse(MODEL_MATRIX);
 	vec3 camera_local = (world_to_local * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz;
+	#ifdef PERAVIZ_EXPLICIT_EXTINCTION
+	if (PROJECTION_MATRIX[3].w > 0.5) {
+	#else
 	if (peraviz_fake_smoke_enabled && peraviz_fake_smoke_sampling_quality > 0 && PROJECTION_MATRIX[3].w > 0.5) {
+	#endif
 		vec3 ortho_local = mat3(world_to_local) * -INV_VIEW_MATRIX[2].xyz;
 		optical_ortho_forward = vec3(ortho_local.x, -ortho_local.y * (use_normalized_gobo_topology ? cone_height : 1.0), ortho_local.z);
 	}
@@ -314,6 +323,21 @@ void fragment() {
 		coverage = min(density * 0.60, 0.34) * chroma;
 	}
 	float response = sqrt(max(density, 0.0));
+	#ifdef PERAVIZ_EXPLICIT_EXTINCTION
+	vec3 extinction_sample = VERTEX * t;
+	if (PROJECTION_MATRIX[3].w > 0.5) {
+		// Choose the closest point on the parallel pixel ray. Bound it to
+		// the shaft's finite axial range and keep it in front of the camera.
+		vec3 forward = optical_ortho_forward;
+		float along = -dot(optical_position.xz, forward.xz) / max(dot(forward.xz, forward.xz), 1e-6);
+		if (abs(forward.y) > 0.0001) {
+			vec2 ends = (vec2(0.0, cone_height) - optical_position.y) / forward.y;
+			along = clamp(along, min(ends.x, ends.y), max(ends.x, ends.y));
+		}
+		extinction_sample = vec3(VERTEX.xy, min(VERTEX.z - along, 0.0));
+	}
+	beam_rgb *= atmospheric_transmission(extinction_sample);
+	#endif
 	ALBEDO = beam_rgb * response;
 	#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
 	ALPHA = min(response, 1.0);

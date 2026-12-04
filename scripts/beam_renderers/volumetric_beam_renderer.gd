@@ -45,14 +45,32 @@ var _presentation_mode: int = PRESENTATION_VECTOR_PRISM
 var _fog_controller: FogVolumeGoboBeamController = FogVolumeControllerScript.new()
 var _proxy_controller: ShaderBeamProxyController = ShaderBeamProxyControllerScript.new()
 
+const BEAM_SHADER_PATH := "res://scripts/shaders/volumetric_beam.gdshader"
 static var _soft_intersection_shader: Shader
+static var _base_shader_code := ""
+static var _explicit_extinction := false
+
+# Change the two shared shader programs only at the ownership boundary.
+# Existing materials, parameters, meshes, and native target RIDs stay installed.
+static func set_explicit_extinction(enabled: bool) -> void:
+	if _explicit_extinction == enabled: return
+	var beam_shader: Shader = load(BEAM_SHADER_PATH)
+	if _base_shader_code.is_empty(): _base_shader_code = beam_shader.code
+	_explicit_extinction = enabled
+	beam_shader.code = ("#define PERAVIZ_EXPLICIT_EXTINCTION\n" if enabled else "") + _base_shader_code
+	if _soft_intersection_shader != null:
+		_soft_intersection_shader.code = _depth_shader_code(beam_shader.code)
+
+static func _depth_shader_code(code: String) -> String:
+	return code.replace("#ifdef PERAVIZ_WASH_DEPTH", "").replace("#endif // PERAVIZ_WASH_DEPTH", "")
 
 # Eligible open Wash/Fresnel/PC shafts use the existing depth variant.
 # Spot and gobo materials keep the sharp shader without depth sampling.
 static func soft_intersection_shader() -> Shader:
 	if _soft_intersection_shader == null:
 		_soft_intersection_shader = Shader.new()
-		_soft_intersection_shader.code = load("res://scripts/shaders/volumetric_beam.gdshader").code.replace("#ifdef PERAVIZ_WASH_DEPTH", "").replace("#endif // PERAVIZ_WASH_DEPTH", "")
+		var beam_shader: Shader = load(BEAM_SHADER_PATH)
+		_soft_intersection_shader.code = _depth_shader_code(beam_shader.code)
 	return _soft_intersection_shader
 
 func _compatible_shader(shader: Shader) -> bool:
@@ -60,7 +78,7 @@ func _compatible_shader(shader: Shader) -> bool:
 
 func _init() -> void:
 	_beam_material_template = ShaderMaterial.new()
-	_beam_material_template.shader = load("res://scripts/shaders/volumetric_beam.gdshader")
+	_beam_material_template.shader = load(BEAM_SHADER_PATH)
 	_shape_providers[SHAPE_MODE_GOBO_PRISM] = VolumetricGoboPrismShapeProvider.new()
 	_shape_providers[SHAPE_MODE_CONE] = VolumetricConeShapeProvider.new()
 	_active_shape_provider = _shape_providers[SHAPE_MODE_GOBO_PRISM] as VolumetricBeamShapeProvider

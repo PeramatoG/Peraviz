@@ -3,6 +3,7 @@ extends RefCounted
 const Renderer = preload("res://scripts/beam_renderers/volumetric_beam_renderer.gd")
 const Volume = preload("res://scripts/beam_renderers/custom_footprint_volume.gd")
 const Clay = preload("res://scripts/rendering/appearance_surfaces.gd")
+const Extinction = preload("res://scripts/runtime/atmospheric_extinction.gd")
 const Smoke = preload("res://scripts/runtime/shared_fake_smoke.gd")
 
 # Run after the exported Viewer handoff using actual material owners and pixels.
@@ -88,7 +89,28 @@ static func _exercise(viewport: SubViewport) -> bool:
 			smoke.release()
 			return _failure("density field %d" % mode)
 	smoke.release()
-	print("[PeravizPackage] rendered Clay, Custom Footprint, ordinary and depth shafts, and 32/64 cubed density volumes; native presentation available")
+	if not await _extinction_frames(viewport, world.environment, shaft, footprint, wash, projected):
+		return false
+	print("[PeravizPackage] rendered Clay, Custom Footprint, ordinary and depth shafts, 32/64 cubed density volumes, and atmospheric extinction; native presentation available")
+	return true
+
+static func _extinction_frames(viewport: SubViewport, environment: Environment, shaft: MeshInstance3D,
+		footprint: Node3D, wash: PackedByteArray, projected: PackedByteArray) -> bool:
+	var extinction := Extinction.new()
+	if not extinction.apply(environment, {Extinction.ENABLED: true, Extinction.COEFFICIENT: 0.075, Extinction.AMBIENT: 0.0}):
+		return _failure("extinction setup")
+	var attenuated_wash := await _frame(viewport)
+	shaft.hide()
+	footprint.show()
+	var attenuated_projected := await _frame(viewport)
+	extinction.apply(environment, {})
+	var restored_projected := await _frame(viewport)
+	footprint.hide()
+	shaft.show()
+	var restored_wash := await _frame(viewport)
+	extinction.release()
+	if attenuated_wash == wash or attenuated_projected == projected or restored_wash != wash or restored_projected != projected:
+		return _failure("extinction and exact legacy restoration")
 	return true
 
 static func _failure(check: String) -> bool:

@@ -215,3 +215,5 @@ includes the submission, while driver-side completion can occur later.
 The automated runs passed 76 GDScript tests and 18 CTests. The Godot
 editor import, deterministic generator rerun, architecture and size
 checks, and whitespace checks passed.
+
+[Atmospheric Extinction](ATMOSPHERIC_EXTINCTION.md) adds an independent homogeneous camera-path transmission term. Atmospheric Smoke keeps its shared heterogeneous density field and sampling budget. Extinction alone does not acquire a density texture.

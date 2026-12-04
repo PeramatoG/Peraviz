@@ -48,6 +48,7 @@ var _loaded_bounds: AABB
 var _has_loaded_bounds: bool = false
 var _node_index: Dictionary = {}
 var _asset_cache := PeravizRuntimeAssetCache.new()
+var _extinction = preload("res://scripts/runtime/atmospheric_extinction.gd").new()
 var _fake_smoke = preload("res://scripts/runtime/shared_fake_smoke.gd").new()
 var _debug_coords_enabled: bool = false
 var _debug_asset_cache_enabled: bool = false
@@ -146,7 +147,7 @@ var _visual_settings := {
 	"gobo_debug_shake_amplitude_deg": 1.0,
 	"gobo_debug_shake_frequency_hz": 1.0,
 	"gobo_debug_shake_waveform": 0,
-}.merged(preload("res://scripts/runtime/shared_fake_smoke.gd").DEFAULTS)
+}.merged(preload("res://scripts/runtime/shared_fake_smoke.gd").DEFAULTS).merged(preload("res://scripts/runtime/atmospheric_extinction.gd").DEFAULTS)
 
 
 var _beam_renderers: Dictionary = {}
@@ -410,6 +411,8 @@ func _initialize_runtime(progress: Callable) -> void:
 	_setup_dmx_fixture_runtime()
 	_apply_environment_quality_preset()
 	_capture_visual_environment_baseline()
+	if day_night_environment_controller != null:
+		day_night_environment_controller.ambient_changed.connect(_extinction.refresh_ambient)
 	_appearance.configure(self)
 	_initialize_beam_renderers()
 	if startup_managed:
@@ -509,6 +512,7 @@ func _apply_visual_settings(settings: Dictionary, initialize_environment: bool =
 		_live_settings_trace["structural_refreshes"] = 1 if updates.structural(changed) else 0
 		var counters_after: Dictionary = updates.counters(self)
 		for key in counters_after: _live_settings_trace[key] = int(counters_after[key]) - int(counters_before.get(key, 0))
+		_live_settings_trace.merge(_extinction.diagnostics(), true)
 		print("[PeravizLiveSettings] ", JSON.stringify(_live_settings_trace))
 
 
@@ -2861,6 +2865,7 @@ func _notification(what: int) -> void:
 		_loader.free()
 
 func _exit_tree() -> void:
+	_extinction.release()
 	_fake_smoke.release()
 	_save_user_preferences()
 	if _dmx_controller != null:

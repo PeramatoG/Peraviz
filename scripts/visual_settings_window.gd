@@ -17,9 +17,13 @@ const DebugGoboSettingsPanelScript = preload("res://scripts/ui/visual/debug_gobo
 const BeamPresentationOptionsScript = preload("res://scripts/ui/visual/beam_presentation_options.gd")
 const CUSTOM_PRESET_NAME := "Modified settings"
 
+const EXTINCTION = preload("res://scripts/runtime/atmospheric_extinction.gd")
 const SMOKE_DEFAULTS := preload("res://scripts/runtime/shared_fake_smoke.gd").DEFAULTS
 
 const DEFAULT_SETTINGS := {
+	EXTINCTION.ENABLED: EXTINCTION.DEFAULTS[EXTINCTION.ENABLED],
+	EXTINCTION.COEFFICIENT: EXTINCTION.DEFAULTS[EXTINCTION.COEFFICIENT],
+	EXTINCTION.AMBIENT: EXTINCTION.DEFAULTS[EXTINCTION.AMBIENT],
 	"fake_smoke_enabled": SMOKE_DEFAULTS.fake_smoke_enabled,
 	"fake_smoke_density": SMOKE_DEFAULTS.fake_smoke_density,
 	"fake_smoke_variation": SMOKE_DEFAULTS.fake_smoke_variation,
@@ -453,6 +457,8 @@ func _on_panel_setting_changed(key: String, value: Variant) -> void:
 			_appearance.set_gain(float(value), key)
 			return
 	_settings[key] = value
+	if _fake_smoke_panel != null and key in ["beam_render_mode", "beam_presentation"]:
+		_fake_smoke_panel.apply_settings(_settings)
 	_sync_quick_preset_selection()
 	_emit_settings_changed()
 
