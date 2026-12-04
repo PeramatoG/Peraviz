@@ -41,6 +41,8 @@ const DEFAULT_MVR_XCHANGE_AUTO_UPDATE: bool = false
 var gdtf_model_detail: String = "default"
 var fixture_casing_lod: bool = true
 
+const PerformanceParameters = preload("res://scripts/runtime/performance_parameters.gd")
+var performance := PerformanceParameters.read(null)
 var fps_limit: int = 60
 var show_fps: bool = false
 var inspector_open: bool = true
@@ -91,12 +93,13 @@ func load_from_disk() -> void:
 		_apply_defaults()
 		return
 
+	performance = PerformanceParameters.read(config.get_value("performance", "presets", {}))
 	_load_custom_profiles(config)
 	gdtf_model_detail = str(config.get_value(SETTINGS_SECTION,"gdtf_model_detail","default"))
 	if gdtf_model_detail not in ["default","low","high"]: gdtf_model_detail = "default"
 	fixture_casing_lod = bool(config.get_value(SETTINGS_SECTION,"fixture_casing_lod",true))
-	fps_limit = int(config.get_value(SETTINGS_SECTION, "fps_limit", 60))
-	if fps_limit not in [0, 30, 60, 120]: fps_limit = 60
+	var saved_cap: Variant = config.get_value(SETTINGS_SECTION, "fps_limit", 60)
+	fps_limit = saved_cap if saved_cap is int and saved_cap in PerformanceParameters.FPS_LIMITS else 60
 	show_fps = bool(config.get_value(SETTINGS_SECTION, "show_fps", false))
 	sidebar_open = bool(config.get_value(SETTINGS_SECTION, KEY_SIDEBAR_OPEN, DEFAULT_SIDEBAR_OPEN))
 	inspector_open = bool(config.get_value(SETTINGS_SECTION, "inspector_open", true))
@@ -142,6 +145,7 @@ func save_to_disk() -> void:
 	config.set_value(SETTINGS_SECTION,"fixture_casing_lod",fixture_casing_lod)
 	config.set_value(SETTINGS_SECTION, "show_fps", show_fps)
 	config.set_value(SETTINGS_SECTION, "fps_limit", fps_limit)
+	config.set_value("performance", "presets", performance)
 	for key in ["inspector_open", "explorer_hierarchy", "explorer_sort_by_id", "explorer_width", "inspector_width", "tools_hidden", "ui_scale", "show_object_uuids", "navigation_projection", "navigation_snap", "navigation_compass", "navigation_fit", "transform_snap", "transform_move_step", "transform_rotate_step"]:
 		config.set_value(SETTINGS_SECTION, key, get(key))
 	config.set_value(SETTINGS_SECTION, KEY_SIDEBAR_OPEN, sidebar_open)
@@ -211,6 +215,7 @@ func set_module_visible(module_name: StringName, visible: bool) -> void:
 	module_visibility[str(module_name)] = visible
 
 func _apply_defaults() -> void:
+	performance = PerformanceParameters.read(null)
 	inspector_open = true
 	explorer_hierarchy = false
 	explorer_sort_by_id = false

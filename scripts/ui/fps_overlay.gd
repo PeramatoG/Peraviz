@@ -20,7 +20,7 @@ func _sample() -> void:
 		text = "FPS %d" % Engine.get_frames_per_second()
 
 # View preference belongs to the UI, independently of project and trace settings.
-static func install(topbar: Control, footer_host: Control, preferences: UserPreferences) -> Label:
+static func install(topbar: Control, footer_host: Control, preferences: UserPreferences, performance: RefCounted = null) -> Label:
 	var overlay = load("res://scripts/ui/fps_overlay.gd").new()
 	overlay.name = "FpsOverlay"
 	footer_host.add_child(overlay)
@@ -32,7 +32,7 @@ static func install(topbar: Control, footer_host: Control, preferences: UserPref
 	var popup := view_menu.get_popup()
 	popup.add_check_item("Show FPS", 0)
 	popup.set_item_checked(0, preferences.show_fps)
-	preload("res://scripts/ui/frame_rate_limit.gd").install(popup, preferences)
+	preload("res://scripts/ui/frame_rate_limit.gd").install(popup, preferences, performance)
 	popup.id_pressed.connect(func(id: int) -> void:
 		if id != 0: return
 		preferences.show_fps = not preferences.show_fps

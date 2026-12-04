@@ -445,3 +445,5 @@ Standard per-fixture Pan/Tilt inversion is MVR-owned (`DMXInvertPan`,
 Current importer interfaces do not expose it. Its future native evaluation must
 invert resolved, bit-depth-aware DMX before physical conversion. UI layout and
 transient selection never become canonical MVR/PVZ fixture data.
+
+[Performance settings](PERFORMANCE_SETTINGS.md) apply local presentation constraints after Appearance composition and before the existing visual settings consumers. Device preferences and temporary leases stay outside the project.

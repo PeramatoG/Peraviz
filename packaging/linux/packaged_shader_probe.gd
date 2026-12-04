@@ -18,9 +18,26 @@ static func run(tree: SceneTree) -> bool:
 	viewport.own_world_3d = true
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	tree.root.add_child(viewport)
-	var passed := await _exercise(viewport)
+	var passed := _performance_controls(viewport) and await _exercise(viewport)
 	viewport.free()
 	return passed
+
+static func _performance_controls(viewport: SubViewport) -> bool:
+	var service = load("res://scripts/runtime/performance_settings.gd").new()
+	var preferences := UserPreferences.new()
+	preferences.fps_limit = Engine.max_fps
+	var baseline := viewport.scaling_3d_scale
+	var baseline_aa := viewport.screen_space_aa
+	var native_size := viewport.size
+	service.configure(preferences, viewport)
+	preferences.performance.profile = "performance"
+	service.compose({})
+	var valid := is_equal_approx(viewport.scaling_3d_scale, 0.8) and viewport.screen_space_aa == Viewport.SCREEN_SPACE_AA_FXAA and viewport.size == native_size
+	preferences.performance.profile = "custom"
+	service.compose({})
+	if not valid or viewport.scaling_3d_scale != baseline or viewport.screen_space_aa != baseline_aa:
+		return _failure("live performance settings and restoration")
+	return true
 
 static func _exercise(viewport: SubViewport) -> bool:
 	var camera := Camera3D.new()

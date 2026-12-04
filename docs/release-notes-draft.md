@@ -12,6 +12,7 @@
 - Updated the README and project documentation to reflect the implemented editing, rendering, project activation and build workflows, with explicit standards and support boundaries.
 
 - Studio pairs a distinct pastel sky with a reflective floor and polished scenery. Technical Neutral shows matte gray mesh faces with restrained shadows, colored fixture projections and Forward+ outlines. Both profiles give colored shafts more separation from bright backgrounds.
+- Added editable local performance presets with render scale, shared FPS control, graphics options and atmospheric quality limits.
 - Added experimental PVZ atmosphere regions for oriented stage haze and Ground Fog in Forward+ Vector Prism. The workspace includes a local shaft background control, edit-only bounds, integrated Undo/Redo, and opt-in bounded scene extinction.
 - Added optional scene-depth extinction for Forward+ Vector Prism, with Beer–Lambert transmission for scenery, shafts and projections. PVZ retains the project settings and older files keep their existing fog.
 - Added the Visual appearance lightbulb with Peraviz Standard, Studio, Technical Neutral and Programming. Ambient and haze adjustments update live and can be saved with the PVZ.
