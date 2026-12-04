@@ -48,6 +48,7 @@ var _loaded_bounds: AABB
 var _has_loaded_bounds: bool = false
 var _node_index: Dictionary = {}
 var _asset_cache := PeravizRuntimeAssetCache.new()
+const LOCAL_ATMOSPHERE = preload("res://scripts/runtime/local_atmosphere_settings.gd")
 var _extinction = preload("res://scripts/runtime/atmospheric_extinction.gd").new()
 var _fake_smoke = preload("res://scripts/runtime/shared_fake_smoke.gd").new()
 var _debug_coords_enabled: bool = false
@@ -147,7 +148,7 @@ var _visual_settings := {
 	"gobo_debug_shake_amplitude_deg": 1.0,
 	"gobo_debug_shake_frequency_hz": 1.0,
 	"gobo_debug_shake_waveform": 0,
-}.merged(preload("res://scripts/runtime/shared_fake_smoke.gd").DEFAULTS).merged(preload("res://scripts/runtime/atmospheric_extinction.gd").DEFAULTS)
+}.merged({LOCAL_ATMOSPHERE.KEY: LOCAL_ATMOSPHERE.DEFAULTS.duplicate(true)}).merged(preload("res://scripts/runtime/shared_fake_smoke.gd").DEFAULTS).merged(preload("res://scripts/runtime/atmospheric_extinction.gd").DEFAULTS)
 
 
 var _beam_renderers: Dictionary = {}
@@ -674,6 +675,9 @@ func _open_visual_settings_window() -> void:
 		push_warning("VisualSettingsWindow is not ready for popup_settings().")
 
 func _on_visual_settings_changed(settings: Dictionary) -> void:
+	if settings.has(LOCAL_ATMOSPHERE.KEY) and app_shell != null and app_shell._configured:
+		app_shell.document.set_local_atmosphere(settings[LOCAL_ATMOSPHERE.KEY])
+		settings.erase(LOCAL_ATMOSPHERE.KEY)
 	_apply_visual_settings(settings)
 
 func _on_file_selected(path: String) -> void:
@@ -1575,6 +1579,7 @@ func _classify_gdtf_primitive_shape(primitive_type: String) -> String:
 	return "box"
 
 func _clear_scene() -> void:
+	if _extinction.is_local(): _extinction.release()
 	_appearance.clear_scene_surfaces()
 	_scene_load_generation += 1
 	if app_shell != null and app_shell._configured: app_shell.retire_scene()

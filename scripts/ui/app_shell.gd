@@ -12,6 +12,8 @@ var inspector: FixtureInspectionPanel
 var _owner: Node3D
 var _preferences: UserPreferences
 var _left: PanelContainer
+var _scene_tabs: TabContainer
+var _atmosphere_panel: VBoxContainer
 var _right: PanelContainer
 var _outer: HSplitContainer
 var _inner: HSplitContainer
@@ -62,6 +64,11 @@ func configure(owner_node: Node3D, preferences: UserPreferences, details: Fixtur
 	explorer.show_object_uuids = preferences.show_object_uuids
 	document = preload("res://scripts/document/mvr_editing_service.gd").new()
 	document.configure(_owner, self)
+	_atmosphere_panel = preload("res://scripts/ui/local_atmosphere_panel.gd").new()
+	_scene_tabs.add_child(_atmosphere_panel)
+	_atmosphere_panel.configure(_owner, document)
+	_owner.visual_settings_window.manage_local_atmosphere.connect(_show_atmosphere)
+	_owner.visual_settings_window.settings_changed.connect(func(_settings: Dictionary) -> void: _atmosphere_panel.refresh())
 	explorer.configure_activation(document)
 	document.activation.changed.connect(func(ids: PackedStringArray) -> void:
 		_activation_bounds_dirty = true
@@ -112,8 +119,11 @@ func _build_layout() -> void:
 	_left = PanelContainer.new()
 	_left.custom_minimum_size.x = 180
 	_outer.add_child(_left)
+	_scene_tabs = TabContainer.new()
+	_left.add_child(_scene_tabs)
 	explorer = SceneExplorer.new()
-	_left.add_child(explorer)
+	explorer.name = "Scene"
+	_scene_tabs.add_child(explorer)
 	explorer.configure(selection, _preferences)
 	_inner = HSplitContainer.new()
 	_inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -545,7 +555,13 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _on_viewport_click(position: Vector2, additive: bool) -> void:
 	if _configured and not _modes.active and not _owner._scene_loading:
-		pick(position, additive)
+		if not _atmosphere_panel.pick(position): pick(position, additive)
+
+func _show_atmosphere() -> void:
+	_preferences.sidebar_open = true
+	_layout_changed()
+	_scene_tabs.current_tab = _atmosphere_panel.get_index()
+	_owner.visual_settings_window.hide()
 
 func pick(position: Vector2, additive: bool = false) -> void:
 	var camera: Camera3D = _owner.camera

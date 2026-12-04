@@ -1,6 +1,9 @@
 @tool
 extends "res://scripts/ui/visual/renderer_settings_panel.gd"
 
+signal manage_local_atmosphere
+
+const LOCAL = preload("res://scripts/runtime/local_atmosphere_settings.gd")
 const EXTINCTION = preload("res://scripts/runtime/atmospheric_extinction.gd")
 const SMOKE = preload("res://scripts/runtime/shared_fake_smoke.gd")
 const MODE_KEY := "fake_smoke_field_mode"
@@ -10,6 +13,7 @@ const SCATTERING_KEY := "fake_smoke_directional_scattering_enabled"
 const ANISOTROPY_KEY := "fake_smoke_anisotropy"
 
 var _visibility_reference: Label
+var _local_status: Label
 var _extinction_settings: Dictionary = {}
 
 func _build_ui() -> void:
@@ -47,6 +51,14 @@ func _build_ui() -> void:
 	_controls[EXTINCTION.AMBIENT].tooltip_text = tr("Scales atmospheric light by the current environment ambient light. At zero ambient light the atmosphere adds no light.")
 	_visibility_reference = Label.new()
 	add_child(_visibility_reference)
+	add_child(HSeparator.new())
+	_local_status = Label.new()
+	_local_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	add_child(_local_status)
+	var manage := Button.new()
+	manage.text = tr("Manage atmosphere volumes…")
+	manage.pressed.connect(func() -> void: manage_local_atmosphere.emit())
+	add_child(manage)
 	_controls[EXTINCTION.ENABLED].item_selected.connect(func(_index: int) -> void: _sync_extinction())
 	_controls[EXTINCTION.COEFFICIENT].value_changed.connect(func(_value: float) -> void: _sync_extinction())
 	_sync_mode(SMOKE.FieldMode.PERFORMANCE)
@@ -68,6 +80,8 @@ func apply_settings(settings: Dictionary) -> void:
 	var scattering := int(SMOKE.scattering_enabled(settings.get(SCATTERING_KEY)))
 	(_controls[SCATTERING_KEY] as OptionButton).select(scattering)
 	_sync_scattering(scattering)
+	var local: Dictionary = settings.get(LOCAL.KEY, LOCAL.DEFAULTS)
+	_local_status.text = tr("Local atmosphere · %d saved regions · up to %d active") % [local.regions.size(), LOCAL.MAX_ACTIVE]
 	_extinction_settings = settings
 	(_controls[EXTINCTION.ENABLED] as OptionButton).select(int(settings.get(EXTINCTION.ENABLED, false) == true))
 	_sync_extinction()

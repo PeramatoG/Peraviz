@@ -52,7 +52,7 @@ func save_project(project_path: String, source_mvr_path: String, peraviz_version
 	if write_error == OK:
 		write_error = _write_raw_file(packer, SCENE_MVR_PATH, mvr_bytes)
 	if write_error == OK:
-		write_error = _write_json_file(packer, VISUAL_SETTINGS_PATH, _normalize_json_value(visual_settings))
+		write_error = _write_json_file(packer, VISUAL_SETTINGS_PATH, _normalize_json_value(visual_settings), true)
 	if write_error == OK:
 		write_error = _write_json_file(packer, DMX_SETTINGS_PATH, _merge_dmx_defaults(saved_dmx))
 	if write_error == OK:
@@ -184,8 +184,8 @@ func get_default_dmx_settings() -> Dictionary:
 		"dmx_enabled_when_saved": false,
 	}
 
-func _write_json_file(packer: ZIPPacker, archive_path: String, value: Variant) -> Error:
-	var json_text: String = JSON.stringify(value, "\t") + "\n"
+func _write_json_file(packer: ZIPPacker, archive_path: String, value: Variant, full_precision: bool = false) -> Error:
+	var json_text: String = JSON.stringify(value, "\t", true, full_precision) + "\n"
 	return _write_raw_file(packer, archive_path, json_text.to_utf8_buffer())
 
 func _write_raw_file(packer: ZIPPacker, archive_path: String, bytes: PackedByteArray) -> Error:

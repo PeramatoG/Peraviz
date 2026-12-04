@@ -186,6 +186,14 @@ int main() {
         restore << original_bytes;
     }
 
+    if (!check(doc.prepare_local_atmosphere("{}", "{\"version\":1}") && doc.pending_local_atmosphere() &&
+                   doc.commit() && !doc.dirty() && doc.xml() == initial &&
+                   doc.prepare_history(false) && doc.pending_local_atmosphere() &&
+                   doc.pending()[0].atmosphere_after == "{}" && doc.commit() &&
+                   doc.prepare_history(true) && doc.pending()[0].atmosphere_before == "{}" &&
+                   doc.commit() && doc.prepare_history(false) && doc.commit(),
+               "Project atmosphere participates in the common history without touching XML"))
+        return 1;
     if (!check(!doc.fixture(a)->current[0].present && !doc.fixture(a)->current[0].value,
                "Absent inversion remains distinct from explicit false"))
         return 1;

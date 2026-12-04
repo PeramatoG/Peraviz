@@ -1,5 +1,6 @@
 extends SceneTree
 
+const Local = preload("res://scripts/runtime/local_atmosphere_settings.gd")
 const Extinction = preload("res://scripts/runtime/atmospheric_extinction.gd")
 const Profiles = preload("res://scripts/rendering/appearance_profiles.gd")
 const TestCase = preload("res://tests/gdscript/headless_test_case.gd")
@@ -157,7 +158,48 @@ func _run() -> void:
 		"New MVR resets smoke to disabled Performance after reopening an older PVZ")
 	test.check(not app._visual_settings[Extinction.ENABLED] and app._visual_settings[Extinction.COEFFICIENT] == 0.012,
 		"New MVR resets extinction to project defaults")
+	var canonical_path := ProjectSettings.globalize_path("user://local_project_source.mvr")
+	test.check(OS.execute("python3", PackedStringArray([ProjectSettings.globalize_path("res://tests/integration/generate_mvr_editing_fixture.py"), canonical_path])) == 0,
+		"Generate a source with a canonical XML document for atmosphere editing")
+	await app._load_mvr_scene(canonical_path, "mvr", false)
+	await _check_atmosphere(app, canonical_path)
 	app._clear_scene()
 	app.queue_free()
 	await process_frame
 	test.finish(self)
+
+
+func _check_atmosphere(app: Node, source: String) -> void:
+	var doc: RefCounted = app.app_shell.document
+	var panel: VBoxContainer = app.app_shell._atmosphere_panel
+	panel._add_region()
+	var id: String = panel._selected
+	test.check(not id.is_empty() and doc.local_atmosphere().regions.size() == 1, "Atmosphere editor creates and selects a stable volume")
+	panel._presets.select(2)
+	panel._add_region()
+	var ground: String = panel._selected
+	panel._fields.name.text = "Deck haze"
+	panel._fields.position_m[2].value = 1.25
+	panel._fields.extinction_coefficient.value = 0.0
+	panel._apply_region()
+	panel._duplicate_region()
+	var duplicate: String = panel._selected
+	test.check(duplicate != ground and not doc.local_atmosphere().regions[2].enabled, "Duplication creates a disabled region with a new UUID")
+	panel._delete_region()
+	test.check(await doc.history(false) and doc.local_atmosphere().regions[2].id == duplicate, "Undo restores deletion and original identity")
+	test.check(await doc.history(true) and doc.local_atmosphere().regions.size() == 2, "Redo removes the same authored region")
+	panel._set_setting("enabled", true)
+	panel._set_setting("background_shaft", 0.0)
+	var stored: Dictionary = doc.local_atmosphere().duplicate(true)
+	test.check(doc.state().dirty and not doc.native.state().dirty, "Presentation edits dirty only the PVZ state")
+	var mvr := ProjectSettings.globalize_path("user://local_unchanged-%d.mvr" % OS.get_process_id())
+	test.check(doc.native.export_mvr(mvr) and FileAccess.get_sha256(mvr) == FileAccess.get_sha256(source),
+		"Local atmosphere leaves the canonical MVR byte-identical")
+	var pvz := ProjectSettings.globalize_path("user://local_regions-%d.pvz" % OS.get_process_id())
+	app._on_save_project_selected(pvz)
+	test.check(not doc.state().dirty, "Saving PVZ records the local atmosphere save point")
+	await app._open_project(pvz)
+	test.check(doc.local_atmosphere() == stored and not doc.state().dirty and stored.regions.size() == 2 and doc.local_atmosphere().regions[1].position_m[2] == 1.25,
+		"Reopen restores local settings, transforms, names, zeros and identities")
+	await app._load_mvr_scene(source, "mvr", false)
+	test.check(doc.local_atmosphere().regions.is_empty() and not doc.local_atmosphere().enabled, "New MVR starts clear of saved local regions")

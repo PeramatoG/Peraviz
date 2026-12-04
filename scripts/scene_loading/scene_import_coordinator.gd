@@ -28,7 +28,8 @@ static func load_scene(app: Node, path: String, loaded_file_type: String, rememb
 		app._appearance.open_plain_scene(app.last_loaded_file_type == "pvz")
 		# A new MVR document has no saved presentation policy. PVZ restoration
 		# below instead preserves explicit and migrated legacy settings.
-		var optical_defaults := {"beam_render_mode": 0, "beam_presentation": 1, "footprint_backend": "custom",
+		var local := preload("res://scripts/runtime/local_atmosphere_settings.gd")
+		var optical_defaults := {local.KEY: local.DEFAULTS, "beam_render_mode": 0, "beam_presentation": 1, "footprint_backend": "custom",
 			"enable_realtime_spotlights": false, "footprint_multiplier": 0.6, "footprint_softness": 0.10,
 			"wash_intersection_width_m": 0.5, "lens_emission_multiplier": 1.0}
 		var atmosphere := preload("res://scripts/runtime/shared_fake_smoke.gd").DEFAULTS.merged(preload("res://scripts/runtime/atmospheric_extinction.gd").DEFAULTS)
@@ -194,6 +195,7 @@ static func load_scene(app: Node, path: String, loaded_file_type: String, rememb
 	metrics["budget_yield_wait_ms"] = budget.yield_wait_us / 1000.0
 	app._scene_load_failed = not bool(import_result.get("ok", false))
 	app._scene_loading = false
+	if app.app_shell != null and app.app_shell._configured: app.app_shell.document.changed.emit()
 	import_result["load_metrics"] = metrics
 	if budget.trace_enabled:
 		print("[peraviz-load] ", JSON.stringify(metrics))
