@@ -53,6 +53,10 @@ static func _prerequisite(viewer: Node, row: Dictionary, sample: Dictionary) -> 
 	if row.has("key"):
 		var key: String = row.key
 		var parameter: Dictionary = snapshot.parameters[key]
+		if key in ["scale", "shadow"] and float(parameter.effective) <= float(row.value):
+			return "Already at or below the comparison quality."
+		if not str(parameter.capability).is_empty() and key in ["aa", "extinction"]:
+			return "Backend fallback: " + str(parameter.capability)
 		if not str(parameter.capability).is_empty(): return parameter.capability
 		if key == "scale" and float(snapshot.render_scale) <= 0.6001: return "Current scale is at or below 60%."
 		if key == "bloom" and not sample.bloom: return "Environment bloom is inactive."

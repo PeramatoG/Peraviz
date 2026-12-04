@@ -38,6 +38,7 @@ var _cancel_reason := ""
 var _generation := -1
 var _camera := Transform3D.IDENTITY
 var _projection := []
+var _presentation_revision := -1
 var _has_lease := false
 var _mutating := false
 var _uncap := false
@@ -83,6 +84,7 @@ func start(mode: String, selected: Array, profile: String, config: Dictionary) -
 	_generation = _viewer._scene_load_generation
 	_camera = _viewer.camera.global_transform
 	_projection = _camera_properties()
+	_presentation_revision = _viewer._active_beam_renderer._resource_revision
 	_visual_baseline = _viewer._project_visual_settings.duplicate(true)
 	var fingerprint := [str(_camera), str(_projection), _before.display.viewport_px, _before.workload.configured_fixtures,
 		_before.workload.physical_emitter_outputs]

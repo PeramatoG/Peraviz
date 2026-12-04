@@ -20,7 +20,7 @@ static func snapshot(viewer: Node, inventory: bool = false) -> Dictionary:
 	var native: Dictionary = dense._native.get_sizes() if dense != null and dense.is_installed() else {}
 	var gobo: RefCounted = viewer._native_target_registry._gobo_resources
 	var environment: Environment = viewer.world_environment.environment
-	var runtime: Object = controller._dmx_fixture_runtime._native_visual_runtime
+	var runtime: Object = controller._dmx_fixture_runtime._native_visual_runtime if controller._dmx_fixture_runtime != null else null
 	var evaluation: Dictionary = runtime.get_stats() if is_instance_valid(runtime) else {}
 	var timing := {}
 	for prefix in ["rx_to_native", "native_to_apply", "rx_to_apply"]:

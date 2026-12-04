@@ -10,7 +10,7 @@ from xml.etree import ElementTree as ET
 from generate_render_group_fixture import generate
 
 path = Path(sys.argv[1])
-generate(path, sources=1, wheel="gobo", benchmark_grid=True)
+generate(path, sources=1, wheel="gobo" if "--gobo" in sys.argv else "", benchmark_grid=True)
 with zipfile.ZipFile(path) as source:
     scene = ET.fromstring(source.read("GeneralSceneDescription.xml"))
     fixture_type = source.read("source.gdtf")
