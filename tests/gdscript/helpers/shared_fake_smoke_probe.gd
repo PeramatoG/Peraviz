@@ -1,5 +1,6 @@
 extends RefCounted
 
+const LocalAtmosphere = preload("res://scripts/runtime/local_atmosphere_settings.gd")
 const Extinction = preload("res://scripts/runtime/atmospheric_extinction.gd")
 const Smoke = preload("res://scripts/runtime/shared_fake_smoke.gd")
 
@@ -185,6 +186,8 @@ static func _benchmark(viewport: SubViewport, smoke: RefCounted, loader: Node, e
 			field = Smoke.mode_value(int(argument.trim_prefix("--smoke-bench-field=")))
 		if argument.begins_with("--pr1-reference-shader="):
 			prior = FileAccess.get_file_as_string(argument.trim_prefix("--pr1-reference-shader="))
+		if argument.begins_with("--pr3-reference-shader="):
+			prior = FileAccess.get_file_as_string(argument.trim_prefix("--pr3-reference-shader="))
 	var configurations: Array[Dictionary] = [
 		{"label": "disabled", "mode": -1},
 		{"label": "legacy", "mode": Smoke.FieldMode.LEGACY},
@@ -213,13 +216,32 @@ static func _benchmark(viewport: SubViewport, smoke: RefCounted, loader: Node, e
 					references[shader] = reference
 				shader_pairs[shaft.material_override] = [shader, references[shader]]
 	var extinction_benchmark := "--extinction-benchmark" in OS.get_cmdline_user_args()
+	var local_benchmark := "--local-atmosphere-benchmark" in OS.get_cmdline_user_args()
 	var extinction := Extinction.new()
 	var environment: Environment
-	if extinction_benchmark:
+	var stage: Node3D
+	if extinction_benchmark or local_benchmark:
 		for node in viewport.find_children("*", "WorldEnvironment", true, false):
-			if node is WorldEnvironment: environment = node.environment
+			if node is WorldEnvironment:
+				environment = node.environment
+				stage = node.get_parent()
+	if extinction_benchmark:
 		configurations = configurations.filter(func(row: Dictionary) -> bool: return row.label in ["pr1", "single"])
 		configurations.append({"label": "extinction", "mode": field})
+	if local_benchmark:
+		configurations.clear()
+		var regions: Array[Dictionary] = []
+		for index in LocalAtmosphere.MAX_ACTIVE:
+			var region := LocalAtmosphere.create(0, AABB())
+			region.position_m = [float(index - 1) * 4.0, 0.0, 3.0]
+			region.size_m = [8.0, 10.0, 6.0]
+			regions.append(region)
+		var ground := LocalAtmosphere.create(2, AABB())
+		for entry in [["pr3", false, []], ["empty", true, []], ["disabled", false, regions],
+				["one", true, regions.slice(0, 1)], ["two", true, regions.slice(0, 2)],
+				["four", true, regions], ["ground", true, [ground]], ["shaft_only_one", true, regions.slice(0, 1)], ["shaft_only_four", true, regions]]:
+			configurations.append({"label": entry[0], "mode": field,
+				LocalAtmosphere.KEY: LocalAtmosphere.DEFAULTS.merged({"enabled": entry[1], "surface_extinction": not str(entry[0]).begins_with("shaft_only"), "regions": entry[2]}, true)})
 	var cases: Array[Dictionary] = []
 	var rounds := 2 if adaptive and emitters > 0 else 1
 	for trial in rounds:
@@ -227,15 +249,41 @@ static func _benchmark(viewport: SubViewport, smoke: RefCounted, loader: Node, e
 		if trial > 0: order.reverse()
 		for configuration in order:
 			for material: ShaderMaterial in shader_pairs:
-				material.shader = shader_pairs[material][1 if configuration.label == "pr1" else 0]
+				material.shader = shader_pairs[material][1 if configuration.label in ["pr1", "pr3"] else 0]
 			var switch_started := Time.get_ticks_usec()
 			if extinction_benchmark:
 				extinction.apply(environment, {Extinction.ENABLED: configuration.label == "extinction",
 					Extinction.COEFFICIENT: 0.02})
+			var local_settings := {}
+			if local_benchmark:
+				local_settings = {Extinction.ENABLED: true, Extinction.COEFFICIENT: 0.02,
+					"volumetric_fog_length": 45.0, LocalAtmosphere.KEY: configuration[LocalAtmosphere.KEY]}
+				extinction.apply(environment, local_settings, stage)
+				# The external baseline uses PR3's own explicit homogeneous program.
+				if configuration.label == "pr3":
+					for material: ShaderMaterial in shader_pairs:
+						var reference: Shader = shader_pairs[material][1]
+						if not reference.code.begins_with("#define PERAVIZ_EXPLICIT_EXTINCTION"):
+							reference.code = "#define PERAVIZ_EXPLICIT_EXTINCTION\n" + reference.code
 			var switch_ms := (Time.get_ticks_usec() - switch_started) / 1000.0
 			var row := await _timed_mode(viewport, smoke, configuration, emitters, adaptive)
 			row["trial"] = trial
-			if extinction_benchmark:
+			if local_benchmark:
+				row.merge(extinction.diagnostics())
+				row["external_pr3"] = configuration.label == "pr3" and not shader_pairs.is_empty()
+				if configuration.label == "pr3" and shader_pairs.is_empty() and emitters > 0:
+					push_error("PR3 reference shader was not provided")
+				var operation_started := Time.get_ticks_usec()
+				extinction.apply(environment, local_settings, stage)
+				row["local_warm_ms"] = (Time.get_ticks_usec() - operation_started) / 1000.0
+				if extinction.is_local():
+					var moved := local_settings.duplicate(true)
+					moved[LocalAtmosphere.KEY].regions[0].position_m[0] += 0.05
+					operation_started = Time.get_ticks_usec()
+					extinction.apply(environment, moved, stage)
+					row["local_move_ms"] = (Time.get_ticks_usec() - operation_started) / 1000.0
+					extinction.apply(environment, local_settings, stage)
+			if extinction_benchmark or local_benchmark:
 				row["extinction_apply_ms"] = switch_ms
 				row["texture_bytes"] = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED)
 				row["buffer_bytes"] = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_BUFFER_MEM_USED)
