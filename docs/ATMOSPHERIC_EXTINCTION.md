@@ -99,3 +99,5 @@ godot --rendering-method forward_plus --script res://tests/gdscript/test_custom_
 ```
 
 [Enabled and disabled capture pairs](images/atmospheric-extinction-comparison.png)
+
+[Local Atmosphere Volumes](LOCAL_ATMOSPHERE_VOLUMES.md) add optional bounded media through explicit optical depths for additive contributions and a Forward+ froxel grid for materials. Deactivation restores the PR3 homogeneous path.

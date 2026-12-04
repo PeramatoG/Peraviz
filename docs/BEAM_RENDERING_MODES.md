@@ -128,3 +128,7 @@ Presentation ownership is explicit:
 ## Atmospheric Extinction
 
 [Atmospheric Extinction](ATMOSPHERIC_EXTINCTION.md) is available on Forward+ with Vector Prism. Spot and Wash use the same coefficients as the opaque scene, evaluated at their optical sample. See the composition table for footprints, native surface lights, lenses and legacy fallback.
+
+## Local Atmosphere
+
+[Local Atmosphere Volumes](LOCAL_ATMOSPHERE_VOLUMES.md) provide oriented stage haze and Ground Fog for Forward+ Vector Prism, with an experimental option for local scene extinction.

@@ -231,3 +231,5 @@ variants and a separate cold-switch assessment. Keep the validated Single
 Sample/isotropic default and the existing PR2 shader path. See
 [Atmospheric Extinction](ATMOSPHERIC_EXTINCTION.md) for the independent scene-depth
 measurements.
+
+[Local Atmosphere Volumes](LOCAL_ATMOSPHERE_VOLUMES.md) clip the existing finite optical interval and retain the established density texture budget. The inactive shader compiles without region evaluation. The PR2 Single Sample specialization remains a separate optimization candidate.
