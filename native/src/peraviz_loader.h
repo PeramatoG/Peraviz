@@ -31,6 +31,7 @@ protected:
     static void _bind_methods();
 
 public:
+    Dictionary diagnostics_build_info() const;
     Array load_mvr(const String &path, bool peraviz_debug_baseline = false,
                    bool peraviz_debug_coords = false);
     bool set_dmx_auto_span_policy(const String &policy);

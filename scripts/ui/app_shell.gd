@@ -43,6 +43,7 @@ var _dirty_marker: Label
 var _pick_bounds: Dictionary = {}
 var _configured: bool = false
 var _activation_bounds_dirty := false
+var _performance_tools: Node
 var _placement_tools: Node
 var _placement_buttons: Array[Button] = []
 
@@ -59,6 +60,9 @@ func configure(owner_node: Node3D, preferences: UserPreferences, details: Fixtur
 	_modes.configure(_owner.get_window())
 	_build_layout()
 	_build_toolbar()
+	_performance_tools = preload("res://scripts/ui/visual/performance_tools.gd").new()
+	add_child(_performance_tools)
+	_performance_tools.configure(_owner)
 	_owner.camera.selection_clicked.connect(_on_viewport_click)
 	inspector.show_object_uuids = preferences.show_object_uuids
 	explorer.show_object_uuids = preferences.show_object_uuids
@@ -249,14 +253,24 @@ func _build_toolbar() -> void:
 	_view.add_item("Reset Layout", 7)
 	_view.add_separator()
 	for index in range(3): _view.add_item(["UI scale 100%", "UI scale 125%", "UI scale 150%"][index], index + 9)
+	_view.add_separator()
+	_view.add_item("Performance Monitor…", 12)
 	_view.id_pressed.connect(_view_action)
 	_view.about_to_popup.connect(_sync_view)
 	var tools := MenuButton.new()
+	tools.name = "ToolsMenu"
 	tools.text = "Tools"
 	_toolbar_menus.add_child(tools)
 	for label in ["DMX connection…", "DMX technical monitor…", "MVR-xchange…", "Diagnostics…"]: tools.get_popup().add_item(label)
 	tools.get_popup().add_check_item("Show object UUIDs", 4)
 	tools.get_popup().set_item_checked(4, _preferences.show_object_uuids)
+	tools.get_popup().about_to_popup.connect(func() -> void:
+		var tools_popup := tools.get_popup()
+		var diagnostics_index := tools_popup.get_item_index(5)
+		if _preferences.advanced_mode and diagnostics_index == -1:
+			tools_popup.add_item(tr("Performance Diagnostics…"), 5)
+		elif not _preferences.advanced_mode and diagnostics_index != -1:
+			tools_popup.remove_item(diagnostics_index))
 	tools.get_popup().id_pressed.connect(func(id: int) -> void:
 		match id:
 			0: _windows[1].popup_centered()
@@ -272,6 +286,7 @@ func _build_toolbar() -> void:
 				inspector.refresh([])
 				explorer.set_technical_identity(_preferences.show_object_uuids)
 				_save()
+			5: _performance_tools.open_diagnostics()
 	)
 	var dmx := _toolbar_group("DmxControls", 3)
 	_receiver_button = _button(dmx, "Art-Net", "Start / stop Art-Net reception", func() -> void:
@@ -475,6 +490,7 @@ func _view_action(id: int) -> void:
 		5: toggle_fullscreen()
 		6: _owner._scale_reference_controller._toggle.button_pressed = not _owner._scale_reference_controller._toggle.button_pressed
 		7: reset_layout()
+		12: _performance_tools.open_monitor()
 		9, 10, 11:
 			_preferences.ui_scale = [1.0, 1.25, 1.5][id - 9]
 			_owner.get_window().content_scale_factor = _preferences.ui_scale

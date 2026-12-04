@@ -493,6 +493,8 @@ func performance_snapshot() -> Dictionary:
 	return snapshot
 
 func _apply_visual_settings(settings: Dictionary, initialize_environment: bool = false, notify_appearance: bool = true) -> void:
+	if not settings.is_empty() and is_instance_valid(app_shell) and is_instance_valid(app_shell._performance_tools):
+		app_shell._performance_tools.benchmark.cancel("The visual settings changed during the run.")
 	settings = VisualSettingsMigration.migrate(settings)
 	var previous_settings: Dictionary = _visual_settings.duplicate()
 	if _project_visual_settings.is_empty(): _project_visual_settings = _visual_settings.duplicate()
@@ -709,6 +711,7 @@ func _is_scene_load_current(generation: int) -> bool:
 	return is_inside_tree() and _scene_load_generation == generation
 
 func _load_mvr_scene(path: String, loaded_file_type: String = "mvr", remember_loaded_file: bool = true, project_context: Dictionary = {}) -> Dictionary:
+	if is_instance_valid(app_shell._performance_tools): app_shell._performance_tools.benchmark.abort("Scene replacement started.")
 	return await preload("res://scripts/scene_loading/scene_import_coordinator.gd").load_scene(self, path, loaded_file_type, remember_loaded_file, null, project_context)
 
 
@@ -1592,6 +1595,8 @@ func _classify_gdtf_primitive_shape(primitive_type: String) -> String:
 	return "box"
 
 func _clear_scene() -> void:
+	if app_shell != null and app_shell._performance_tools != null:
+		app_shell._performance_tools.benchmark.abort("Scene retired.")
 	if _extinction.is_local(): _extinction.release()
 	_appearance.clear_scene_surfaces()
 	_scene_load_generation += 1
@@ -2883,6 +2888,7 @@ func _notification(what: int) -> void:
 		_loader.free()
 
 func _exit_tree() -> void:
+	if is_instance_valid(app_shell) and is_instance_valid(app_shell._performance_tools): app_shell._performance_tools.shutdown()
 	_extinction.release()
 	_fake_smoke.release()
 	_save_user_preferences()

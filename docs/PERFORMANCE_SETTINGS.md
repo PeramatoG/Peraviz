@@ -51,3 +51,5 @@ Run the headless regression `tests/gdscript/test_performance_presets.gd` with th
 For the Windows RTX 3070 and a lower-power laptop, use the same show, camera, window resolution, exposure and FPS cap. Cycle presets with strobe, moving gobos, lit footprints and blackout cues. Check perspective and orthographic picking and UI clarity, including while resizing. Reopen the PVZ on Custom and compare its appearance. Record renderer and driver with any timings. Physical GPU performance remains open.
 
 The pinned [viewport implementation](https://github.com/godotengine/godot/blob/a13da4feb8d8aefc283c3763d33a2f170a18d541/servers/rendering/renderer_viewport.cpp) admits bilinear and nearest scaling in Compatibility and disables its screen-space AA. Its [Compatibility scene backend](https://github.com/godotengine/godot/blob/a13da4feb8d8aefc283c3763d33a2f170a18d541/drivers/gles3/rasterizer_scene_gles3.cpp) consumes environment glow and directional shadow quality.
+
+See [Performance diagnostics](PERFORMANCE_DIAGNOSTICS.md) for the monitor, comparison session and measurement API.

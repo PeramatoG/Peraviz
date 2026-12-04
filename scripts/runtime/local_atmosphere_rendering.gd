@@ -8,6 +8,9 @@ const FOG_PROPERTIES := [&"volumetric_fog_density", &"volumetric_fog_length", &"
 	&"volumetric_fog_ambient_inject", &"volumetric_fog_gi_inject", &"volumetric_fog_sky_affect",
 	&"volumetric_fog_temporal_reprojection_enabled"]
 
+# Session-only flags. The authored regions remain with the project settings.
+var diagnostic_suppress := false
+var diagnostic_suppress_surface := false
 var requested := false
 var stored_count := 0
 var fallback := ""
@@ -30,8 +33,8 @@ func sync(settings: Dictionary, environment: Environment, owner: Node3D, reason:
 		fallback = reason
 		if environment == null or owner == null: fallback = "missing_scene"
 		if selected.size() > SETTINGS.MAX_ACTIVE: fallback = "active_limit"
-	var next_count := selected.size() if fallback.is_empty() else 0
-	var froxel_extinction: bool = next_count > 0 and local.surface_extinction and selected.any(
+	var next_count := selected.size() if fallback.is_empty() and not diagnostic_suppress else 0
+	var froxel_extinction: bool = next_count > 0 and not diagnostic_suppress_surface and local.surface_extinction and selected.any(
 		func(row: Dictionary) -> bool: return row.extinction_coefficient > 0.0)
 	if _environment != environment:
 		_restore_environment()
@@ -44,14 +47,12 @@ func sync(settings: Dictionary, environment: Environment, owner: Node3D, reason:
 		_clear_volumes()
 		_restore_environment()
 		_published_rows.clear()
-		_parameters = Vector2.ZERO
+		_set_parameters(Vector2.ZERO)
 		return
 
 	var reach := clampf(float(settings.get("volumetric_fog_length", 64.0)), 1.0, 500.0)
 	var parameters := Vector2(local.background_shaft, reach if froxel_extinction else 0.0)
-	if _parameters != parameters:
-		_parameters = parameters
-		RenderingServer.global_shader_parameter_set(&"peraviz_local_atmosphere", parameters)
+	_set_parameters(parameters)
 	var desired_volumes := {}
 	for index in active_count:
 		var row := selected[index].duplicate()
@@ -71,6 +72,11 @@ func sync(settings: Dictionary, environment: Environment, owner: Node3D, reason:
 		_restore_environment()
 	else:
 		_configure_environment(reach)
+
+func _set_parameters(parameters: Vector2) -> void:
+	if _parameters == parameters: return
+	_parameters = parameters
+	RenderingServer.global_shader_parameter_set(&"peraviz_local_atmosphere", parameters)
 
 func _send_region(index: int, row: Dictionary) -> void:
 	var placement := SETTINGS.transform(row)
@@ -156,7 +162,7 @@ func release() -> void:
 	_restore_environment()
 	_environment = null
 	_published_rows.clear()
-	_parameters = Vector2.ZERO
+	_set_parameters(Vector2.ZERO)
 	if active_count > 0:
 		RenderingServer.global_shader_parameter_set(&"peraviz_region_count", 0)
 		_set_footprint_variant(false)
@@ -165,7 +171,7 @@ func release() -> void:
 func diagnostics() -> Dictionary:
 	return {"local_atmosphere_requested": requested, "local_atmosphere_effective": active_count > 0,
 		"local_atmosphere_backend": ("native_froxel_and_analytic" if has_fog() else "analytic_shafts") if active_count > 0 else "inactive",
-		"local_atmosphere_volume_count": stored_count, "local_atmosphere_active_count": active_count,
+		"local_atmosphere_surface_volumes": _volumes.size(), "local_atmosphere_volume_count": stored_count, "local_atmosphere_active_count": active_count,
 		"local_atmosphere_max_supported": SETTINGS.MAX_ACTIVE, "local_atmosphere_active_uniform_bytes": active_count * SLOT_BYTES,
 		"local_atmosphere_uniform_capacity_bytes": SETTINGS.MAX_ACTIVE * SLOT_BYTES,
 		"local_atmosphere_additional_fullscreen_passes": 0, "local_atmosphere_fallback_reason": fallback}

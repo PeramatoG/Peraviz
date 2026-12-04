@@ -280,6 +280,7 @@ func resolve_controls_host() -> Control:
 	return _get_controls_host_callback.call() as Control
 
 func exit_tree() -> void:
+	if _perf_snapshot != null: _perf_snapshot.configure(null)
 	if _dmx_receiver != null:
 		_dmx_receiver.stop()
 

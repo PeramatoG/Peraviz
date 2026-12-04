@@ -99,6 +99,10 @@ var _trace: bool = false:
 		_trace = value
 		for volume in _footprints.volumes: volume.trace_enabled = value
 var _mode: String = "full"
+var _diagnostic_shaft_layers := {}
+var _diagnostic_footprint_layers := {}
+var _diagnostic_hide_shafts := false
+var _diagnostic_hide_footprints := false
 var _render_isolation: String = "none"
 var _surface_multiplier: float = 1.0
 var _shaft_multiplier: float = 1.0
@@ -132,6 +136,7 @@ func _disconnect_handle(handle: LightHandle) -> void:
 	handle.visibility_callback = Callable()
 
 func clear() -> void:
+	set_diagnostic_consumers(false, false)
 	_footprints.clear(_native)
 	_lens_batches.clear(_native)
 	_invalidate_native_beams()
@@ -599,7 +604,9 @@ func _bind_beam_resource(handle: LightHandle, beam: MeshInstance3D) -> void:
 		handle.initialization_failed = false
 		_record_event(&"beam_resource_rebounds")
 	handle.beam = beam
-	if is_instance_valid(beam) and _render_isolation == "no-volumetric-shafts": beam.layers = 0
+	if is_instance_valid(beam):
+		if _render_isolation == "no-volumetric-shafts": beam.layers = 0
+		_apply_diagnostic_shaft_gate(beam)
 	if is_instance_valid(beam): handle.bound_state = BoundBeamStateScript.resolve(beam)
 
 func _capture_renderer_mutations() -> void:
@@ -641,6 +648,37 @@ func apply_light_state(light: SpotLight3D) -> int:
 	return _apply_spot(handle, bool(settings.get("enable_realtime_spotlights", false)), int(settings.get("beam_presentation", 1)))
 
 # Mode changes replay held native state immediately, even without another DMX packet.
+func set_diagnostic_consumers(hide_shafts: bool, hide_footprints: bool) -> void:
+	if hide_shafts != _diagnostic_hide_shafts:
+		_diagnostic_hide_shafts = hide_shafts
+		if hide_shafts:
+			for output in _outputs + _render_bindings.aggregate_outputs():
+				for handle in output.lights: _apply_diagnostic_shaft_gate(handle.beam)
+		else:
+			_restore_consumer_layers(_diagnostic_shaft_layers)
+	if hide_footprints != _diagnostic_hide_footprints:
+		_diagnostic_hide_footprints = hide_footprints
+		if hide_footprints:
+			for volume in _footprints.volumes: _suppress_consumer(volume, _diagnostic_footprint_layers)
+		else:
+			_restore_consumer_layers(_diagnostic_footprint_layers)
+
+func _apply_diagnostic_shaft_gate(beam: MeshInstance3D) -> void:
+	if _diagnostic_hide_shafts: _suppress_consumer(beam, _diagnostic_shaft_layers)
+
+# Layer zero excludes the mesh from every camera without changing live visibility or DMX.
+func _suppress_consumer(mesh_node: MeshInstance3D, saved: Dictionary) -> void:
+	if not is_instance_valid(mesh_node): return
+	var id := mesh_node.get_instance_id()
+	if not saved.has(id): saved[id] = [weakref(mesh_node), mesh_node.layers]
+	mesh_node.layers = 0
+
+func _restore_consumer_layers(saved: Dictionary) -> void:
+	for entry: Array in saved.values():
+		var mesh_node := entry[0].get_ref() as MeshInstance3D
+		if is_instance_valid(mesh_node): mesh_node.layers = entry[1]
+	saved.clear()
+
 func _sync_presentation_policy() -> void:
 	# Aggregate rows do not apply their physical members. Restore their optical
 	# parents at this cold boundary so held independent footprints can reappear.
@@ -935,9 +973,14 @@ func _install_render_bindings(rebind: bool = false) -> bool:
 		for row in _render_bindings.rows:
 			for handle in row.output.lights:
 				if is_instance_valid(handle.beam): handle.beam.layers = 0
+	if _diagnostic_hide_shafts:
+		for output in _outputs + _render_bindings.aggregate_outputs():
+			for handle in output.lights: _apply_diagnostic_shaft_gate(handle.beam)
 	_install_groups()
 	if _trace: _totals["shaft_resource_binding_us"] = int(_totals.get("shaft_resource_binding_us", 0)) + Time.get_ticks_usec() - binding_start
 	if not _footprints.install(self): return false
+	if _diagnostic_hide_footprints:
+		for volume in _footprints.volumes: _suppress_consumer(volume, _diagnostic_footprint_layers)
 	_native.set_footprints_enabled(_mode == "full" and _render_isolation != "no-custom-footprints")
 	return _install_lens_bindings(rebind)
 

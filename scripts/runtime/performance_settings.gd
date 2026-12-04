@@ -102,6 +102,15 @@ func resolve(visual: Dictionary, overrides: Dictionary) -> Dictionary:
 	var copy := visual.duplicate(true)
 	return {"visual": copy, "parameters": _resolve(copy, overrides, "preview")}
 
+# Include explicit inheritance so another profile never inherits the current profile's edits.
+func profile_requests(profile: String) -> Dictionary:
+	if not Registry.PROFILES.has(profile): return {}
+	var values := {}
+	for key in Registry.PARAMETERS:
+		values[key] = Registry.FACTORY[profile].get(key)
+	values.merge(_prefs.performance.edits.get(profile, {}), true)
+	return values
+
 func _resolve(visual: Dictionary, overrides: Dictionary, owner: String) -> Dictionary:
 	var profile: String = _prefs.performance.profile
 	var edits: Dictionary = _prefs.performance.edits.get(profile, {})

@@ -1,5 +1,7 @@
 # Peraviz v0.x.x
 
+- Added a Performance Monitor and cancellable diagnostics for the loaded show, with local ZIP bundles containing JSON, CSV and a readable log.
+
 - Added Balanced and High sampling for atmospheric smoke and optional directional scattering. Existing projects retain the original Single Sample appearance.
 - Fixed exported Viewer startup when loading shader dependencies and added graphical shader validation for the Linux AppImage.
 
