@@ -217,3 +217,5 @@ editor import, deterministic generator rerun, architecture and size
 checks, and whitespace checks passed.
 
 [Atmospheric Extinction](ATMOSPHERIC_EXTINCTION.md) adds an independent homogeneous camera-path transmission term. Atmospheric Smoke keeps its shared heterogeneous density field and sampling budget. Extinction alone does not acquire a density texture.
+
+[Local Atmosphere Volumes](LOCAL_ATMOSPHERE_VOLUMES.md) weight shaft visibility in world-space boxes while retaining the shared density field and motion controls.

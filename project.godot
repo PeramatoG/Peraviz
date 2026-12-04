@@ -66,6 +66,56 @@ peraviz_extinction_coefficient={
 "value": 0.0
 }
 
+peraviz_region_count={
+"type": "int",
+"value": 0
+}
+
+peraviz_local_atmosphere={
+"type": "vec2",
+"value": Vector2(1, 64)
+}
+
+peraviz_region_0={
+"type": "mat4",
+"value": Projection(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
+}
+
+peraviz_region_optics_0={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+
+peraviz_region_1={
+"type": "mat4",
+"value": Projection(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
+}
+
+peraviz_region_optics_1={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+
+peraviz_region_2={
+"type": "mat4",
+"value": Projection(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
+}
+
+peraviz_region_optics_2={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+
+peraviz_region_3={
+"type": "mat4",
+"value": Projection(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
+}
+
+peraviz_region_optics_3={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+
 peraviz_fake_smoke_enabled={
 "type": "bool",
 "value": false

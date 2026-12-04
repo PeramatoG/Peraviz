@@ -4,10 +4,12 @@ signal changed
 signal operation_committed(operation: Dictionary)
 signal project_operation_committed(operation: Dictionary)
 
+const LOCAL_ATMOSPHERE = preload("res://scripts/runtime/local_atmosphere_settings.gd")
 const TransformValidation = preload("res://scripts/scene_loading/transform_validation.gd")
 
 var activation := preload("res://scripts/document/scene_activation_service.gd").new()
 var _document_identity := ""
+var _saved_atmosphere := LOCAL_ATMOSPHERE.DEFAULTS
 var _preview: Dictionary = {}
 var transform_error := ""
 var native: RefCounted
@@ -72,6 +74,7 @@ func open_scene(path: String, project_context: Dictionary = {}) -> void:
 	retire()
 	if _owner._status_presenter != null: _owner._status_presenter.clear_critical()
 	context = project_context.duplicate(true)
+	_saved_atmosphere = LOCAL_ATMOSPHERE.read(context.get("visual_settings", {}).get(LOCAL_ATMOSPHERE.KEY))
 	_document_identity = Crypto.new().generate_random_bytes(16).hex_encode()
 	if ClassDB.class_exists("PeravizMvrDocument"):
 		native = ClassDB.instantiate("PeravizMvrDocument")
@@ -93,7 +96,7 @@ func retire() -> void:
 func state() -> Dictionary:
 	if native == null: return {"ready": false, "dirty": false, "can_undo": false, "can_redo": false}
 	var report: Dictionary = native.state()
-	report["dirty"] = report.dirty or activation.state.is_dirty()
+	report["dirty"] = report.dirty or activation.state.is_dirty() or local_atmosphere() != _saved_atmosphere
 	report["project_revision"] = activation.state.revision
 	return report
 
@@ -371,12 +374,43 @@ func _commit_mode(id: String, mode: String, assignments: Array = [], description
 	if _owner._status_presenter != null: _owner._status_presenter.notify_warnings(mode_warnings)
 	return true
 
+func local_atmosphere() -> Dictionary:
+	return _owner._project_visual_settings.get(LOCAL_ATMOSPHERE.KEY, LOCAL_ATMOSPHERE.DEFAULTS)
+
+func set_local_atmosphere(value: Dictionary) -> bool:
+	var settings := LOCAL_ATMOSPHERE.read(value)
+	var before := local_atmosphere()
+	if before == settings: return true
+	var error := _edit_error()
+	if not error.is_empty():
+		_message(error)
+		return false
+	if not native.prepare_local_atmosphere(JSON.stringify(before, "", true, true), JSON.stringify(settings, "", true, true)):
+		_message(str(native.state().error))
+		return false
+	return _commit_local_atmosphere()
+
+func _commit_local_atmosphere() -> bool:
+	var rows: Array = native.pending_values()
+	if rows.size() != 1 or LOCAL_ATMOSPHERE.read(JSON.parse_string(rows[0].previous_atmosphere)) != local_atmosphere():
+		native.cancel()
+		_message("The atmosphere changed before the operation could be applied.")
+		return false
+	var settings := LOCAL_ATMOSPHERE.read(JSON.parse_string(rows[0].atmosphere))
+	if not native.commit(): return false
+	_owner._apply_visual_settings({LOCAL_ATMOSPHERE.KEY: settings})
+	if _owner.visual_settings_window != null:
+		_owner.visual_settings_window.configure.call_deferred(_owner._project_visual_settings)
+	changed.emit()
+	return true
+
 func history(redo: bool) -> bool:
 	var error := _edit_error()
 	if not error.is_empty():
 		_message(error)
 		return false
 	if not native.prepare_history(redo): return false
+	if native.pending_local_atmosphere(): return _commit_local_atmosphere()
 	if native.pending_activation():
 		return _commit_activation(native.pending_values(), "Redo object activation" if redo else "Undo object activation")
 	return await _commit_pending("local", "Redo scene edit" if redo else "Undo scene edit")
@@ -452,6 +486,7 @@ func _commit_patch(values: Array, runtime, base: int, description: String) -> bo
 func mark_saved() -> void:
 	if native != null: native.mark_saved()
 	activation.state.mark_saved()
+	_saved_atmosphere = local_atmosphere().duplicate(true)
 	changed.emit()
 
 func export_dialog() -> void:

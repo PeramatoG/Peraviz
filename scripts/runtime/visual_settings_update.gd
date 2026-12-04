@@ -5,6 +5,7 @@ const VisualSettingsMigration = preload("res://scripts/visual_settings_migration
 # Only listed value domains bypass the controlled structural lifecycle. Unknown
 # optical/experimental settings retain the established replacement fallback.
 const EXTINCTION = preload("res://scripts/runtime/atmospheric_extinction.gd")
+const LOCAL = preload("res://scripts/runtime/local_atmosphere_settings.gd")
 const ATMOSPHERE = preload("res://scripts/runtime/shared_fake_smoke.gd")
 
 const GAINS := ["lens_emission_multiplier", "beam_multiplier", "footprint_multiplier", "spot_multiplier"]
@@ -19,7 +20,7 @@ static func changed(previous: Dictionary, current: Dictionary) -> Dictionary:
 
 static func environment_changed(changes: Dictionary) -> bool:
 	for key in changes:
-		if str(key).begins_with("environment_") or key in ENVIRONMENT or key in EXTINCTION.DEFAULTS or key in ["beam_render_mode", "beam_presentation"]: return true
+		if str(key).begins_with("environment_") or key in ENVIRONMENT or key == LOCAL.KEY or key in EXTINCTION.DEFAULTS or key in ["beam_render_mode", "beam_presentation"]: return true
 	return false
 
 static func apply_environment(loader: Node, changes: Dictionary, initialize: bool) -> void:
@@ -35,7 +36,8 @@ static func apply_environment(loader: Node, changes: Dictionary, initialize: boo
 			environment.glow_intensity = defaults.glow_intensity * bloom
 			environment.glow_strength = defaults.glow_strength * bloom
 		var had_extinction: bool = loader._extinction.is_active()
-		var extinction_active: bool = loader._extinction.apply(environment, settings)
+		var had_local: bool = loader._extinction.is_local()
+		var extinction_active: bool = loader._extinction.apply(environment, settings, loader)
 		var restore_legacy := had_extinction and not extinction_active
 		if not extinction_active:
 			if initialize or restore_legacy or changes.has("ambient_fog_density"):
@@ -43,9 +45,10 @@ static func apply_environment(loader: Node, changes: Dictionary, initialize: boo
 				if environment.fog_enabled: environment.fog_density = settings.ambient_fog_density
 			if initialize or restore_legacy or changes.has("beam_presentation") or changes.has("volumetric_fog_density"):
 				environment.volumetric_fog_enabled = settings.volumetric_fog_density > 0.0001 or int(settings.beam_presentation) in [0, 2]
-		if initialize or changes.has("volumetric_fog_density"):
+		var local_active: bool = loader._extinction.is_local()
+		if not local_active and (initialize or had_local or changes.has("volumetric_fog_density")):
 			environment.volumetric_fog_density = maxf(settings.volumetric_fog_density, 0.0)
-		if initialize or changes.has("volumetric_fog_length"):
+		if not local_active and (initialize or had_local or changes.has("volumetric_fog_length")):
 			environment.volumetric_fog_length = clampf(settings.volumetric_fog_length, 1.0, 500.0)
 	var clock: DayNightEnvironmentController = loader.day_night_environment_controller
 	if clock != null:
@@ -63,13 +66,13 @@ static func update_shared_haze(loader: Node) -> void:
 
 static func structural(changes: Dictionary) -> bool:
 	for key in changes:
-		if key not in EXTINCTION.DEFAULTS and key not in ATMOSPHERE.KEYS and key not in GAINS and key not in PROFILES and key not in ENVIRONMENT and not str(key).begins_with("environment_"): return true
+		if key != LOCAL.KEY and key not in EXTINCTION.DEFAULTS and key not in ATMOSPHERE.KEYS and key not in GAINS and key not in PROFILES and key not in ENVIRONMENT and not str(key).begins_with("environment_"): return true
 	return false
 
 static func refresh_shaft_optics(changes: Dictionary) -> bool:
 	for key in changes:
 		if key in ["lens_emission_multiplier", "footprint_backend", "enable_realtime_spotlights", "footprint_multiplier", "spot_multiplier", "light_volumetric_fog_energy"]: continue
-		if key in EXTINCTION.DEFAULTS or key in ATMOSPHERE.KEYS or key in ENVIRONMENT or str(key).begins_with("environment_"): continue
+		if key == LOCAL.KEY or key in EXTINCTION.DEFAULTS or key in ATMOSPHERE.KEYS or key in ENVIRONMENT or str(key).begins_with("environment_"): continue
 		return true
 	return false
 

@@ -73,6 +73,8 @@ void PeravizMvrDocument::_bind_methods() {
     ClassDB::bind_method(D_METHOD("prepare_transforms","changes","revision","preview"), &PeravizMvrDocument::prepare_transforms, DEFVAL(false));
     ClassDB::bind_method(D_METHOD("scene_objects"), &PeravizMvrDocument::scene_objects);
     ClassDB::bind_method(D_METHOD("activation_hierarchy"), &PeravizMvrDocument::activation_hierarchy);
+    ClassDB::bind_method(D_METHOD("prepare_local_atmosphere", "before", "after"), &PeravizMvrDocument::prepare_local_atmosphere);
+    ClassDB::bind_method(D_METHOD("pending_local_atmosphere"), &PeravizMvrDocument::pending_local_atmosphere);
     ClassDB::bind_method(D_METHOD("prepare_activation", "rows"), &PeravizMvrDocument::prepare_activation);
     ClassDB::bind_method(D_METHOD("pending_activation"), &PeravizMvrDocument::pending_activation);
     ClassDB::bind_method(D_METHOD("pending_transform"), &PeravizMvrDocument::pending_transform);
@@ -278,6 +280,14 @@ bool PeravizMvrDocument::prepare_activation(const Array &rows) {
     return document_.prepare_activation(changes);
 }
 
+// Marshal bounded presentation snapshots into the shared command history.
+bool PeravizMvrDocument::prepare_local_atmosphere(const String &before, const String &after) {
+    return document_.prepare_local_atmosphere(before.utf8().get_data(), after.utf8().get_data());
+}
+
+// Select project atmosphere restoration before entering canonical fixture handling.
+bool PeravizMvrDocument::pending_local_atmosphere() const { return document_.pending_local_atmosphere(); }
+
 // Identify a project-local command before applying its external state.
 bool PeravizMvrDocument::pending_activation() const { return document_.pending_activation(); }
 
@@ -293,6 +303,13 @@ bool PeravizMvrDocument::prepare_history(bool redo) { return document_.prepare_h
 Array PeravizMvrDocument::pending_values() const {
     Array result;
     for (const auto &change : document_.pending()) {
+        if (change.kind==peraviz::document::Change::Kind::LocalAtmosphere) {
+            Dictionary row;
+            row["previous_atmosphere"] = String::utf8(change.atmosphere_before.c_str());
+            row["atmosphere"] = String::utf8(change.atmosphere_after.c_str());
+            result.push_back(row);
+            continue;
+        }
         if (change.kind==peraviz::document::Change::Kind::Activation) {
             Dictionary row;
             row["object_uuid"]=String::utf8(change.uuid.c_str());

@@ -32,6 +32,8 @@ class PeravizMvrDocument : public RefCounted {
     bool pending_transform() const;
     Dictionary activation_hierarchy() const;
     Array scene_objects() const;
+    bool prepare_local_atmosphere(const String &before, const String &after);
+    bool pending_local_atmosphere() const;
     bool prepare_activation(const Array &rows);
     bool pending_activation() const;
     bool pending_mode() const;

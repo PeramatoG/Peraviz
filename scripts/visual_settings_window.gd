@@ -3,6 +3,7 @@ extends Window
 
 class_name VisualSettingsWindow
 
+signal manage_local_atmosphere
 signal project_dmx_reset
 const AppearanceProfiles = preload("res://scripts/rendering/appearance_profiles.gd")
 
@@ -17,10 +18,12 @@ const DebugGoboSettingsPanelScript = preload("res://scripts/ui/visual/debug_gobo
 const BeamPresentationOptionsScript = preload("res://scripts/ui/visual/beam_presentation_options.gd")
 const CUSTOM_PRESET_NAME := "Modified settings"
 
+const LOCAL_ATMOSPHERE = preload("res://scripts/runtime/local_atmosphere_settings.gd")
 const EXTINCTION = preload("res://scripts/runtime/atmospheric_extinction.gd")
 const SMOKE_DEFAULTS := preload("res://scripts/runtime/shared_fake_smoke.gd").DEFAULTS
 
 const DEFAULT_SETTINGS := {
+	LOCAL_ATMOSPHERE.KEY: LOCAL_ATMOSPHERE.DEFAULTS,
 	EXTINCTION.ENABLED: EXTINCTION.DEFAULTS[EXTINCTION.ENABLED],
 	EXTINCTION.COEFFICIENT: EXTINCTION.DEFAULTS[EXTINCTION.COEFFICIENT],
 	EXTINCTION.AMBIENT: EXTINCTION.DEFAULTS[EXTINCTION.AMBIENT],
@@ -348,6 +351,7 @@ func _build_ui() -> void:
 	_fake_smoke_panel = preload("res://scripts/ui/visual/fake_smoke_settings_panel.gd").new()
 	_fake_smoke_panel.name = tr("Atmospheric Smoke")
 	_fake_smoke_panel.setting_changed.connect(_on_panel_setting_changed)
+	_fake_smoke_panel.manage_local_atmosphere.connect(func() -> void: manage_local_atmosphere.emit())
 	_tabs.add_child(_fake_smoke_panel)
 
 	var actions_row: HBoxContainer = HBoxContainer.new()

@@ -66,7 +66,7 @@ struct Change {
     std::string uuid;
     int axis = 0;
     Inversion before, after;
-    enum class Kind { Inversion, Patch, Mode, Transform, Activation } kind = Kind::Inversion;
+    enum class Kind { Inversion, Patch, Mode, Transform, Activation, LocalAtmosphere } kind = Kind::Inversion;
     PatchState patch_before, patch_after;
     int patch_break = -1;
     ModeValue mode_before, mode_after;
@@ -74,6 +74,7 @@ struct Change {
     bool mode_before_geometry = false, mode_after_geometry = true;
     MatrixValue matrix_before, matrix_after;
     bool enabled_before = true, enabled_after = true;
+    std::string atmosphere_before, atmosphere_after;
 };
 class MvrDocument {
   public:
@@ -102,6 +103,8 @@ class MvrDocument {
         const Axis3 &delta_metres, const Placement &rotation, const Axis3 &pivot_metres, bool individual);
     bool prepare_transforms(const std::vector<TransformRequest> &requests, uint64_t expected_revision, bool preview = false);
     bool pending_transform() const { return !pending_.empty() && pending_[0].kind == Change::Kind::Transform; }
+    bool prepare_local_atmosphere(const std::string &before, const std::string &after);
+    bool pending_local_atmosphere() const { return !pending_.empty() && pending_[0].kind == Change::Kind::LocalAtmosphere; }
     bool prepare_activation(const std::vector<Change> &changes);
     std::vector<std::pair<std::string, std::string>> activation_hierarchy() const;
     std::vector<const SceneObject *> scene_objects() const;

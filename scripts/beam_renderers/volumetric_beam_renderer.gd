@@ -49,15 +49,19 @@ const BEAM_SHADER_PATH := "res://scripts/shaders/volumetric_beam.gdshader"
 static var _soft_intersection_shader: Shader
 static var _base_shader_code := ""
 static var _explicit_extinction := false
+static var _local_atmosphere := false
 
 # Change the two shared shader programs only at the ownership boundary.
 # Existing materials, parameters, meshes, and native target RIDs stay installed.
-static func set_explicit_extinction(enabled: bool) -> void:
-	if _explicit_extinction == enabled: return
+static func set_explicit_extinction(enabled: bool, local_atmosphere: bool = false) -> void:
+	if _explicit_extinction == enabled and _local_atmosphere == local_atmosphere: return
 	var beam_shader: Shader = load(BEAM_SHADER_PATH)
 	if _base_shader_code.is_empty(): _base_shader_code = beam_shader.code
 	_explicit_extinction = enabled
-	beam_shader.code = ("#define PERAVIZ_EXPLICIT_EXTINCTION\n" if enabled else "") + _base_shader_code
+	_local_atmosphere = local_atmosphere
+	var defines := "#define PERAVIZ_EXPLICIT_EXTINCTION\n" if enabled else ""
+	if local_atmosphere: defines += "#define PERAVIZ_LOCAL_ATMOSPHERE\n"
+	beam_shader.code = defines + _base_shader_code
 	if _soft_intersection_shader != null:
 		_soft_intersection_shader.code = _depth_shader_code(beam_shader.code)
 

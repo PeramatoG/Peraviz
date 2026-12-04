@@ -2,6 +2,7 @@
 extends RefCounted
 
 const EXTINCTION = preload("res://scripts/runtime/atmospheric_extinction.gd")
+const LOCAL = preload("res://scripts/runtime/local_atmosphere_settings.gd")
 const SMOKE = preload("res://scripts/runtime/shared_fake_smoke.gd")
 
 # Older archives used Spot intensity for the surface light. Explicit new values
@@ -22,12 +23,14 @@ static func migrate(settings: Dictionary) -> Dictionary:
 		result["fake_smoke_directional_scattering_enabled"] = SMOKE.scattering_enabled(result.fake_smoke_directional_scattering_enabled)
 	for key in EXTINCTION.DEFAULTS:
 		if result.has(key): result[key] = EXTINCTION.normalize(result[key], key)
+	if result.has(LOCAL.KEY): result[LOCAL.KEY] = LOCAL.read(result[LOCAL.KEY])
 	return result
 
 # Restoration fills only missing values. Explicit selections and zero remain exact;
 # partial live updates never introduce defaults or change the backend.
 static func migrate_saved(settings: Dictionary) -> Dictionary:
 	var result := EXTINCTION.DEFAULTS.merged(migrate(settings), true)
+	if not result.has(LOCAL.KEY): result[LOCAL.KEY] = LOCAL.DEFAULTS.duplicate(true)
 	if not result.has("fake_smoke_field_mode"): result["fake_smoke_field_mode"] = SMOKE.FieldMode.LEGACY
 	if not result.has("fake_smoke_sampling_quality"): result["fake_smoke_sampling_quality"] = SMOKE.SamplingQuality.SINGLE
 	if not result.has("fake_smoke_directional_scattering_enabled"): result["fake_smoke_directional_scattering_enabled"] = false

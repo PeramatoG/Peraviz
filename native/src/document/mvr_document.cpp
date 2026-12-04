@@ -709,7 +709,7 @@ const Fixture *MvrDocument::fixture(const std::string &uuid) const {
 }
 // Compute byte-size changes from indexed field ranges without copying or reparsing XML.
 int64_t MvrDocument::size_delta(const Change &change) const {
-    if (change.kind==Change::Kind::Activation) return 0;
+    if (change.kind==Change::Kind::Activation || change.kind==Change::Kind::LocalAtmosphere) return 0;
     if (change.kind==Change::Kind::Transform) {
         const auto &node=objects_.at(key(change.uuid));
         const auto delta=[&](const MatrixValue &v) -> int64_t {
@@ -782,13 +782,22 @@ bool MvrDocument::prepare(const std::vector<std::string> &ids, int axis, bool va
 // Bound staged history and serialized size before any runtime transaction.
 bool MvrDocument::validate_pending() {
     size_t retained = pending_.size();
+    size_t atmosphere_bytes = 0;
     for (size_t i = 0; i < cursor_; ++i) {
         retained += history_[i].size();
-        for (const auto &change : history_[i])
+        for (const auto &change : history_[i]) {
             retained += change.patch_before.size() + change.patch_after.size();
+            atmosphere_bytes += change.atmosphere_before.size() + change.atmosphere_after.size();
+        }
     }
-    for (const auto &change : pending_)
+    for (const auto &change : pending_) {
         retained += change.patch_before.size() + change.patch_after.size();
+        atmosphere_bytes += change.atmosphere_before.size() + change.atmosphere_after.size();
+    }
+    if (atmosphere_bytes > 32 * 1024 * 1024) {
+        cancel();
+        return fail("Project atmosphere history limit reached; save and reopen the project");
+    }
     if (retained > 200000) {
         cancel();
         return fail("Undo change bound reached; save/reopen before more edits");
@@ -851,6 +860,22 @@ bool MvrDocument::prepare_activation(const std::vector<Change> &changes) {
     return validate_pending();
 }
 
+// Keep project atmosphere edits in the common history without updating MVR XML.
+bool MvrDocument::prepare_local_atmosphere(const std::string &before, const std::string &after) {
+    cancel();
+    error_.clear();
+    if (!ready() || before.size() > 65536 || after.size() > 65536)
+        return fail("Invalid or oversized local atmosphere edit");
+    if (before != after) {
+        Change change;
+        change.kind = Change::Kind::LocalAtmosphere;
+        change.atmosphere_before = before;
+        change.atmosphere_after = after;
+        pending_.push_back(std::move(change));
+    }
+    return validate_pending();
+}
+
 // Stage Undo or Redo without publishing any document/runtime state yet.
 bool MvrDocument::prepare_history(bool redo) {
     cancel();
@@ -867,6 +892,7 @@ bool MvrDocument::prepare_history(bool redo) {
             std::swap(change.mode_before_geometry, change.mode_after_geometry);
             std::swap(change.matrix_before, change.matrix_after);
             std::swap(change.enabled_before, change.enabled_after);
+            std::swap(change.atmosphere_before, change.atmosphere_after);
         }
     pending_kind_ = redo ? 3 : 2;
     return true;
@@ -887,7 +913,7 @@ bool MvrDocument::commit() {
         --cursor_;
     else
         ++cursor_;
-    if (pending_activation()) { cancel(); return true; }
+    if (pending_activation() || pending_local_atmosphere()) { cancel(); return true; }
     for (const auto &change : pending_) {
         if (change.kind==Change::Kind::Transform) {
             auto &node=objects_.at(key(change.uuid));

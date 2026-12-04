@@ -41,3 +41,7 @@ Sampling Quality chooses the number of positions evaluated along a shaft. Advanc
 ## Atmospheric Extinction
 
 Open **Visual Settings → Atmospheric Smoke** for the [Atmospheric Extinction](ATMOSPHERIC_EXTINCTION.md) project controls. With a positive coefficient and Forward+ / Vector Prism active, extinction temporarily takes precedence over Ambient fog density and native volumetric fog. Its ambient contribution follows the current environment ambient energy, including Blackout Night. Disable extinction or set the coefficient to zero to restore the saved fog behavior.
+
+## Local Atmosphere
+
+Use the [Atmosphere tab](LOCAL_ATMOSPHERE_VOLUMES.md) to create world-space haze. Set **Background shafts** to zero for clear regions outside the volume. The global Atmospheric Extinction and experimental local extinction controls independently affect viewing-path transmission.

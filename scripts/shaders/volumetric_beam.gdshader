@@ -5,6 +5,9 @@ render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabl
 #ifdef PERAVIZ_EXPLICIT_EXTINCTION
 render_mode unshaded, blend_premul_alpha, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
 #include "res://scripts/shaders/atmospheric_extinction.gdshaderinc"
+#ifdef PERAVIZ_LOCAL_ATMOSPHERE
+#include "res://scripts/shaders/local_atmosphere.gdshaderinc"
+#endif
 #else
 render_mode unshaded, blend_premul_alpha, cull_disabled, depth_draw_never, shadows_disabled;
 #endif
@@ -263,6 +266,40 @@ void fragment() {
 		}
 	}
 	#endif // PERAVIZ_WASH_DEPTH
+	#ifdef PERAVIZ_LOCAL_ATMOSPHERE
+	if (density <= 0.0) { discard; }
+	bool local_ortho = PROJECTION_MATRIX[3].w > 0.5;
+	vec3 local_view_forward = local_ortho ? vec3(0.0, 0.0, -1.0) : normalize(VERTEX);
+	vec3 local_optical_forward = local_ortho ? optical_ortho_forward : ray / max(length(VERTEX), 1e-6);
+	float local_near = (PROJECTION_MATRIX[3].w - PROJECTION_MATRIX[3].z)
+		/ (PROJECTION_MATRIX[2].z - PROJECTION_MATRIX[2].w);
+	float start_view = (local_near - VERTEX.z) / min(local_view_forward.z, -1e-6);
+	float end_view = has_scene_depth ? dot(scene_view - VERTEX, local_view_forward) : 1e8;
+	float along = local_ortho ? -dot(optical_position.xz, local_optical_forward.xz) / max(dot(local_optical_forward.xz, local_optical_forward.xz), 1e-6)
+		: length(VERTEX) * (t - 1.0);
+	if (local_ortho && abs(local_optical_forward.y) > 0.0001) {
+		vec2 ends = (vec2(0.0, cone_height) - optical_position.y) / local_optical_forward.y;
+		along = clamp(along, min(ends.x, ends.y), max(ends.x, ends.y));
+	}
+	vec3 local_sample_view = VERTEX + local_view_forward * max(along, start_view);
+	vec2 local_chord = vec2(0.0);
+	if (!has_gobo_energy) {
+		local_chord = atmosphere_interval(optical_position, local_optical_forward, vec2(start_view, end_view),
+			vec2(topology_near_radius, topology_far_radius), cone_height, profile_parameters.zw);
+	}
+	bool point_only = has_gobo_energy || local_chord.y <= local_chord.x + 1e-5;
+	vec3 first_view = point_only ? local_sample_view : VERTEX + local_view_forward * local_chord.x;
+	vec3 last_view = point_only ? local_sample_view : VERTEX + local_view_forward * local_chord.y;
+	vec3 first = (INV_VIEW_MATRIX * vec4(first_view, 1.0)).xyz;
+	vec3 last = (INV_VIEW_MATRIX * vec4(last_view, 1.0)).xyz;
+	vec2 medium = local_shaft_medium(first, last, point_only);
+	float local_density = peraviz_local_atmosphere.x + medium.x;
+	if (local_density <= 0.0) { discard; }
+	if (peraviz_local_atmosphere.x <= 0.0 && !point_only) {
+		local_sample_view = mix(first_view, last_view, medium.y);
+	}
+	density *= local_density;
+	#endif
 	if (peraviz_fake_smoke_enabled) {
 		float modulation = 1.0;
 		bool integrate_density = peraviz_fake_smoke_sampling_quality > 0 && !has_gobo_energy && peraviz_fake_smoke_shape.y > 0.0;
@@ -275,6 +312,9 @@ void fragment() {
 		if (peraviz_fake_smoke_shape.y > 0.0) {
 			vec3 shell_world = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 			vec3 world_sample = mix(CAMERA_POSITION_WORLD, shell_world, t);
+			#ifdef PERAVIZ_LOCAL_ATMOSPHERE
+			world_sample = (INV_VIEW_MATRIX * vec4(local_sample_view, 1.0)).xyz;
+			#endif
 			float atmosphere;
 			if (integrate_density) {
 				vec3 world_forward = mat3(INV_VIEW_MATRIX) * (-outgoing_view);
@@ -324,6 +364,9 @@ void fragment() {
 	}
 	float response = sqrt(max(density, 0.0));
 	#ifdef PERAVIZ_EXPLICIT_EXTINCTION
+	#ifdef PERAVIZ_LOCAL_ATMOSPHERE
+	beam_rgb *= atmospheric_transmission(local_sample_view) * local_transmission(local_sample_view, INV_VIEW_MATRIX, local_ortho);
+	#else
 	vec3 extinction_sample = VERTEX * t;
 	if (PROJECTION_MATRIX[3].w > 0.5) {
 		// Choose the closest point on the parallel pixel ray. Bound it to
@@ -337,6 +380,7 @@ void fragment() {
 		extinction_sample = vec3(VERTEX.xy, min(VERTEX.z - along, 0.0));
 	}
 	beam_rgb *= atmospheric_transmission(extinction_sample);
+	#endif
 	#endif
 	ALBEDO = beam_rgb * response;
 	#if CURRENT_RENDERER == RENDERER_COMPATIBILITY

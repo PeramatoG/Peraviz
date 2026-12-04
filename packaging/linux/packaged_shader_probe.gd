@@ -4,6 +4,7 @@ const Renderer = preload("res://scripts/beam_renderers/volumetric_beam_renderer.
 const Volume = preload("res://scripts/beam_renderers/custom_footprint_volume.gd")
 const Clay = preload("res://scripts/rendering/appearance_surfaces.gd")
 const Extinction = preload("res://scripts/runtime/atmospheric_extinction.gd")
+const Local = preload("res://scripts/runtime/local_atmosphere_settings.gd")
 const Smoke = preload("res://scripts/runtime/shared_fake_smoke.gd")
 
 # Run after the exported Viewer handoff using actual material owners and pixels.
@@ -91,7 +92,9 @@ static func _exercise(viewport: SubViewport) -> bool:
 	smoke.release()
 	if not await _extinction_frames(viewport, world.environment, shaft, footprint, wash, projected):
 		return false
-	print("[PeravizPackage] rendered Clay, Custom Footprint, ordinary and depth shafts, 32/64 cubed density volumes, and atmospheric extinction; native presentation available")
+	if not await _local_frames(viewport, world.environment, light, shaft, footprint, wash, projected):
+		return false
+	print("[PeravizPackage] rendered Clay, Custom Footprint, ordinary and depth shafts, 32/64 cubed density volumes, atmospheric extinction, and local volumes; native presentation available")
 	return true
 
 static func _extinction_frames(viewport: SubViewport, environment: Environment, shaft: MeshInstance3D,
@@ -111,6 +114,32 @@ static func _extinction_frames(viewport: SubViewport, environment: Environment, 
 	extinction.release()
 	if attenuated_wash == wash or attenuated_projected == projected or restored_wash != wash or restored_projected != projected:
 		return _failure("extinction and exact legacy restoration")
+	return true
+
+static func _local_frames(viewport: SubViewport, environment: Environment, owner: Node3D,
+		shaft: MeshInstance3D, footprint: Node3D, wash: PackedByteArray, projected: PackedByteArray) -> bool:
+	var extinction := Extinction.new()
+	var row := Local.create(0, AABB())
+	row.position_m = [0.0, 3.0, 0.0]
+	row.size_m = [3.0, 4.0, 3.0]
+	row.rotation_deg = [0.0, 0.0, 15.0]
+	var local := Local.DEFAULTS.merged({"enabled": true, "surface_extinction": true, "background_shaft": 0.0, "regions": [row]}, true)
+	var settings := {Local.KEY: local, "volumetric_fog_length": 22.0}
+	if not extinction.apply(environment, settings, owner) or not extinction.is_local():
+		return _failure("local atmosphere setup")
+	var local_shaft := await _frame(viewport)
+	shaft.hide()
+	footprint.show()
+	var local_projection := await _frame(viewport)
+	local.enabled = false
+	extinction.apply(environment, settings, owner)
+	var restored_projection := await _frame(viewport)
+	footprint.hide()
+	shaft.show()
+	var restored_shaft := await _frame(viewport)
+	extinction.release()
+	if local_shaft == wash or local_projection == projected or restored_shaft != wash or restored_projection != projected:
+		return _failure("local shaft, footprint and exact homogeneous restoration")
 	return true
 
 static func _failure(check: String) -> bool:
