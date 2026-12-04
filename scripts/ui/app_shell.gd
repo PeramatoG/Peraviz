@@ -120,6 +120,7 @@ func _build_layout() -> void:
 	_left.custom_minimum_size.x = 180
 	_outer.add_child(_left)
 	_scene_tabs = TabContainer.new()
+	_scene_tabs.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	_left.add_child(_scene_tabs)
 	explorer = SceneExplorer.new()
 	explorer.name = "Scene"

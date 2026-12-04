@@ -25,11 +25,11 @@ func configure(app: Node3D, document: RefCounted) -> void:
 	_document = document
 	name = "Atmosphere"
 	_enabled = CheckButton.new()
-	_enabled.text = "Local atmosphere"
+	_enabled.text = "Local atmosphere (experimental)"
 	add_child(_enabled)
 	_enabled.toggled.connect(func(value: bool) -> void: _set_setting("enabled", value))
 	_surface_extinction = CheckButton.new()
-	_surface_extinction.text = "Local extinction (experimental)"
+	_surface_extinction.text = "Scene and surface extinction"
 	_surface_extinction.tooltip_text = "Adds depth to scene surfaces, lenses, transparency and projections. Uses the Forward+ fog grid."
 	add_child(_surface_extinction)
 	_surface_extinction.toggled.connect(func(value: bool) -> void: _set_setting("surface_extinction", value))
