@@ -3,6 +3,9 @@
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, depth_test_disabled, cull_front, fog_disabled;
 #include "res://scripts/shaders/atmospheric_extinction.gdshaderinc"
+#ifdef PERAVIZ_LOCAL_ATMOSPHERE
+#include "res://scripts/shaders/local_atmosphere.gdshaderinc"
+#endif
 
 uniform sampler2D depth_texture : hint_depth_texture, repeat_disable, filter_nearest;
 uniform sampler2D normal_texture : hint_normal_roughness_texture, repeat_disable, filter_nearest;
@@ -113,5 +116,8 @@ void fragment() {
 	if (peraviz_extinction_coefficient > 0.0) {
 		ALBEDO *= atmospheric_transmission(view_position);
 	}
+	#ifdef PERAVIZ_LOCAL_ATMOSPHERE
+	ALBEDO *= local_transmission(view_position, INV_VIEW_MATRIX, PROJECTION_MATRIX[3].w > 0.5);
+	#endif
 	ALPHA = 1.0;
 }
