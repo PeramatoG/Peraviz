@@ -246,6 +246,27 @@ func bind_appearance(appearance: RefCounted, clock: DayNightEnvironmentControlle
 		if visible: _environment_panel.sync_appearance(_appearance.profile, _appearance.ambient(), _appearance.has_custom_cycle()))
 	_sync_appearance()
 
+func bind_performance(service: RefCounted) -> void:
+	var panel = preload("res://scripts/ui/visual/performance_panel.gd").new()
+	_tabs.add_child(panel)
+	panel.configure(service)
+	var indication := Label.new()
+	indication.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_backend_status.get_parent().add_child(indication)
+	_backend_status.get_parent().move_child(indication, _backend_status.get_index() + 1)
+	var refresh := func() -> void:
+		var state: Dictionary = service.snapshot()
+		var restrictions: PackedStringArray = []
+		for key in state.get("parameters", {}):
+			var row: Dictionary = state.parameters[key]
+			if row.authored != row.effective and panel.Registry.PARAMETERS[key].has("key"):
+				restrictions.append("%s · %s (%s)" % [panel.Registry.PARAMETERS[key].label, panel._format(key, row.effective), panel.reason_label(row.source)])
+		indication.visible = not restrictions.is_empty()
+		indication.text = tr("Local restrictions apply. See effective values in Performance.")
+		indication.tooltip_text = "\n".join(restrictions)
+	service.snapshot_changed.connect(refresh)
+	refresh.call()
+
 func _sync_appearance() -> void:
 	if _appearance == null or _environment_panel == null: return
 	_environment_panel.sync_appearance(_appearance.profile, _appearance.ambient(), _appearance.has_custom_cycle())
@@ -359,7 +380,7 @@ func _build_ui() -> void:
 	layout.add_child(actions_row)
 
 	var reset_button: Button = Button.new()
-	reset_button.text = "Reset"
+	reset_button.text = "Reset project visual settings"
 	reset_button.pressed.connect(_on_reset_pressed)
 	actions_row.add_child(reset_button)
 

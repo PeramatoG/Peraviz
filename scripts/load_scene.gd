@@ -393,10 +393,12 @@ func _initialize_runtime(progress: Callable) -> void:
 	var manual_fixture_test_enabled: bool = _read_manual_fixture_test_setting()
 	_fixture_debug_controller.set_manual_fixture_test_enabled(manual_fixture_test_enabled)
 	_load_user_preferences()
+	_performance.configure(_user_preferences, get_viewport())
+	_performance.requested_changed.connect(func() -> void: _apply_visual_settings({}))
 	if startup_managed:
 		await _startup_checkpoint(progress, "controls and preferences", "Preparing interface...")
 	preload("res://scripts/ui/geometry_quality_controls.gd").install(visual_settings_window._tabs,_user_preferences,_asset_cache.derived_lods,get_viewport())
-	preload("res://scripts/ui/fps_overlay.gd").install(topbar_row, $UIRoot/RootVBox/StatusBar/StatusRow/Diagnostics, _user_preferences)
+	preload("res://scripts/ui/fps_overlay.gd").install(topbar_row, $UIRoot/RootVBox/StatusBar/StatusRow/Diagnostics, _user_preferences, _performance)
 	_refresh_ui_module_visibility()
 	_asset_cache.configure_debug_logging(_debug_asset_cache_enabled, 100)
 	_ensure_debug_gizmo_root()
@@ -427,7 +429,9 @@ func _initialize_runtime(progress: Callable) -> void:
 	else:
 		push_warning("VisualSettingsWindow is not ready for configure(); initial visual settings not pushed.")
 	_apply_visual_settings(_visual_settings, true)
-	if visual_settings_window != null: visual_settings_window.bind_appearance(_appearance, day_night_environment_controller)
+	if visual_settings_window != null:
+		visual_settings_window.bind_appearance(_appearance, day_night_environment_controller)
+		visual_settings_window.bind_performance(_performance)
 	if startup_managed:
 		await _startup_checkpoint(progress, "visual settings", "Finishing interface...")
 	app_shell.configure(self, _user_preferences, _fixture_inspection_panel)
@@ -479,6 +483,14 @@ func _initialize_beam_renderers() -> void:
 	_update_beam_renderer_mode(true)
 
 var _live_settings_trace: Dictionary = {}
+var _performance := preload("res://scripts/runtime/performance_settings.gd").new()
+
+
+func performance_snapshot() -> Dictionary:
+	var snapshot := _performance.snapshot()
+	snapshot["smoke"] = _fake_smoke.diagnostics()
+	snapshot["extinction"] = _extinction.diagnostics()
+	return snapshot
 
 func _apply_visual_settings(settings: Dictionary, initialize_environment: bool = false, notify_appearance: bool = true) -> void:
 	settings = VisualSettingsMigration.migrate(settings)
@@ -487,6 +499,7 @@ func _apply_visual_settings(settings: Dictionary, initialize_environment: bool =
 	for key in _project_visual_settings:
 		if settings.has(key): _project_visual_settings[key] = settings[key]
 	_appearance.compose(_project_visual_settings, _visual_settings)
+	_performance.compose(_visual_settings)
 
 	var updates = preload("res://scripts/runtime/visual_settings_update.gd")
 	var changed: Dictionary = updates.changed(previous_settings, _visual_settings)
