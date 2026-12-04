@@ -27,7 +27,7 @@ func _run() -> void:
 	_source = _path.path_join("private-source.mvr")
 	var generator := ProjectSettings.globalize_path("res://tests/integration/generate_performance_diagnostics_fixture.py")
 	var args := [generator, _source]
-	if graphics and RenderingServer.get_current_rendering_method() == "forward_plus": args.append("--gobo")
+	if not graphics or RenderingServer.get_current_rendering_method() == "forward_plus": args.append("--gobo")
 	test.check(OS.execute("python3", args) == 0, "Generate canonical presentation workload")
 	app = load("res://test.tscn").instantiate()
 	root.add_child(app)
