@@ -1,3 +1,4 @@
+#include "peraviz_version.h"
 #include "peraviz_loader.h"
 #include "coordinate_mapper.h"
 #include "document/mvr_document_godot.h"
@@ -134,8 +135,18 @@ godot::Dictionary serialize_runtime_table_row(const std::string &row_uuid, const
 
 namespace godot {
 
+// Returns packaging metadata without accessing Git or the host filesystem at runtime.
+Dictionary PeravizLoader::diagnostics_build_info() const {
+    Dictionary info;
+    info["version"] = peraviz::kApplicationVersion;
+    info["commit"] = PERAVIZ_BUILD_COMMIT;
+    info["tree"] = PERAVIZ_BUILD_TREE;
+    return info;
+}
+
 // Registers class methods so they are callable from Godot scripts.
 void PeravizLoader::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("diagnostics_build_info"), &PeravizLoader::diagnostics_build_info);
     ClassDB::bind_method(D_METHOD("commit_document_transforms", "document"), &PeravizLoader::commit_document_transforms);
     ClassDB::bind_method(D_METHOD("sync_document_inversions","values"), &PeravizLoader::sync_document_inversions);
     ClassDB::bind_method(D_METHOD("stage_document_mode", "document", "uuid", "name", "universe_offset", "assignments"),

@@ -21,22 +21,11 @@ const PROXY_COLLECTIONS: PackedStringArray = ["_allocated_ids", "_visible_ids"]
 var _viewport: WeakRef
 var _sampled_high_water: Dictionary = {}
 
+var _timer := preload("res://scripts/runtime/performance/viewport_timing.gd").new()
+
 func configure(viewport: Viewport) -> void:
-	_disable_measurement()
 	_viewport = weakref(viewport) if viewport != null else null
-	if viewport != null:
-		RenderingServer.viewport_set_measure_render_time(viewport.get_viewport_rid(), true)
-
-func _notification(what: int) -> void:
-	if what == NOTIFICATION_PREDELETE:
-		var viewport: Viewport = _viewport.get_ref() as Viewport if _viewport != null else null
-		if viewport != null:
-			RenderingServer.viewport_set_measure_render_time(viewport.get_viewport_rid(), false)
-
-func _disable_measurement() -> void:
-	var viewport: Viewport = _viewport.get_ref() as Viewport if _viewport != null else null
-	if viewport != null:
-		RenderingServer.viewport_set_measure_render_time(viewport.get_viewport_rid(), false)
+	_timer.acquire(viewport)
 
 func collect(owner: Node, native_runtime: Object) -> Dictionary:
 	var result: Dictionary = {

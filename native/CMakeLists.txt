@@ -13,6 +13,27 @@ project(PeravizNative VERSION "${PERAVIZ_VERSION}" LANGUAGES CXX)
 
 set(PERAVIZ_APPLICATION_NAME "Peraviz")
 set(PERAVIZ_DISPLAY_VERSION "${PERAVIZ_VERSION}")
+set(PERAVIZ_BUILD_COMMIT "unknown")
+set(PERAVIZ_BUILD_TREE "unknown")
+find_package(Git QUIET)
+if(Git_FOUND)
+    execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse --verify HEAD
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.." OUTPUT_VARIABLE _peraviz_commit
+        OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET RESULT_VARIABLE _peraviz_git_status)
+    if(_peraviz_git_status EQUAL 0 AND _peraviz_commit MATCHES "^[0-9a-f]+$")
+        set(PERAVIZ_BUILD_COMMIT "${_peraviz_commit}")
+        execute_process(COMMAND "${GIT_EXECUTABLE}" status --porcelain --untracked-files=no
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.." OUTPUT_VARIABLE _peraviz_changes
+            OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET RESULT_VARIABLE _peraviz_git_status)
+        if(_peraviz_git_status EQUAL 0)
+            if(_peraviz_changes STREQUAL "")
+                set(PERAVIZ_BUILD_TREE "clean")
+            else()
+                set(PERAVIZ_BUILD_TREE "dirty")
+            endif()
+        endif()
+    endif()
+endif()
 configure_file(
     "${CMAKE_CURRENT_SOURCE_DIR}/src/peraviz_build_version.h.in"
     "${CMAKE_CURRENT_BINARY_DIR}/generated/peraviz_build_version.h"

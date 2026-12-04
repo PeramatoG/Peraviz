@@ -447,3 +447,5 @@ invert resolved, bit-depth-aware DMX before physical conversion. UI layout and
 transient selection never become canonical MVR/PVZ fixture data.
 
 [Performance settings](PERFORMANCE_SETTINGS.md) apply local presentation constraints after Appearance composition and before the existing visual settings consumers. Device preferences and temporary leases stay outside the project.
+
+The [Performance Monitor and Diagnostics](PERFORMANCE_DIAGNOSTICS.md) share viewport timing with the CLI trace. Benchmark-owned renderer leases are scoped to a single scene generation and stay outside project and fixture state.
