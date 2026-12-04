@@ -75,7 +75,8 @@ func start(mode: String, selected: Array, profile: String, config: Dictionary) -
 		"utc": Time.get_datetime_string_from_system(true) + "Z", "status": "running", "original": _before,
 		"configuration": {"mode": mode, "warmup_s": warmup, "sample_s": duration,
 			"min_intervals": clampi(int(config.get("min_intervals", 20)), 3, 300),
-			"timeout_s": duration + 5.0, "max_intervals": MAX_INTERVALS, "requested_uncapped": config.get("uncap", false)},
+			"timeout_s": duration + 5.0, "first_draw_timeout_s": clampf(float(config.get("first_draw_timeout_s", 20.0)), 5.0, 60.0),
+			"max_intervals": MAX_INTERVALS, "requested_uncapped": config.get("uncap", false)},
 		"method": "Monotonic intervals bounded by Godot frame_post_draw. Excludes warm-up. CPU/GPU gauges are sampled at most 4 Hz.",
 		"limitations": ["Draw completion cadence is not screen presentation. CPU and GPU timings overlap.",
 			"Software adapters do not represent physical GPU performance.", "No receipt, source, camera or temporal authority is changed.",
@@ -152,7 +153,7 @@ func _process(_delta: float) -> void:
 		"setup":
 			_begin_window()
 		"warm-up":
-			if now - _changed > int((_report.configuration.warmup_s + 5.0) * 1e6):
+			if _first_draw == 0 and now - _changed > int(_report.configuration.first_draw_timeout_s * 1e6):
 				_finish("failed", "Timed out waiting for a rendered frame.")
 			elif _first_draw > 0 and now - _first_draw >= int(_report.configuration.warmup_s * 1e6):
 				_phase = "sampling"
