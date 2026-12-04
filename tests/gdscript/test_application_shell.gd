@@ -62,6 +62,11 @@ func _run() -> void:
 	test.check(not shell._toolbar.visible and not shell._cube.visible, "Distraction-free hides viewport tools and navigation cube")
 	shell.toggle_tools()
 	test.check(not shell._left.visible and not shell._right.visible and shell._toolbar.visible, "Restore respects individually hidden panels")
+	shell.toggle_tools()
+	app.visual_settings_window.manage_local_atmosphere.emit()
+	test.check(shell._left.visible and shell._scene_tabs.get_current_tab_control() == shell._atmosphere_panel,
+		"Atmosphere shortcut opens the region editor even from the distraction-free workspace")
+	shell._scene_tabs.current_tab = 0
 	shell.reset_layout()
 	var presenter: StatusPresenter = app._status_presenter
 	var toast := presenter._toast_label

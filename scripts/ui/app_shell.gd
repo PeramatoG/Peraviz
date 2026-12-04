@@ -560,9 +560,11 @@ func _on_viewport_click(position: Vector2, additive: bool) -> void:
 
 func _show_atmosphere() -> void:
 	_preferences.sidebar_open = true
+	_preferences.tools_hidden = false
 	_layout_changed()
 	_scene_tabs.current_tab = _atmosphere_panel.get_index()
 	_owner.visual_settings_window.hide()
+	_save()
 
 func pick(position: Vector2, additive: bool = false) -> void:
 	var camera: Camera3D = _owner.camera
