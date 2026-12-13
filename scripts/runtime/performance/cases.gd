@@ -76,6 +76,8 @@ static func availability(viewer: Node, row: Dictionary, sample: Dictionary, opti
 	if not Workload.ready(viewer): return "A ready canonical show is required."
 	var gate: String = row.get("gate", "")
 	var held: bool = row.workload == "held"
+	if (held or gate == "held") and viewer._active_beam_mode == 1:
+		return "Legacy Cone noise uses renderer TIME without a held-state clock. Use Dynamic isolation."
 	if held and gate in ["apply_hold", "receiver_off", "gobo_motion", "shutter_motion", "smoke_motion", "daylight_motion", "held"]:
 		return "Run input and motion interventions in Dynamic isolation."
 	if (held or gate in ["gobo_motion", "shutter_motion", "smoke_motion", "daylight_motion", "held"]) and not options.get("allow_temporal", false):

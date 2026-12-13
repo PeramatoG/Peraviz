@@ -89,7 +89,7 @@ static func isolation_readback(viewer: Node) -> Dictionary:
 
 static func controlled_boundary(viewer: Node, workload: Dictionary) -> bool:
 	var readback := isolation_readback(viewer)
-	return readback.temporal_owner == "diagnostics" and readback.gobo_held and readback.shutter_held and readback.smoke_held and (
+	return viewer._active_beam_mode != 1 and readback.temporal_owner == "diagnostics" and readback.gobo_held and readback.shutter_held and readback.smoke_held and (
 		viewer.day_night_environment_controller == null or readback.daylight_held) and (
 		not workload.receiver_running or readback.transport == "hold")
 

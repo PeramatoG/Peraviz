@@ -6,7 +6,7 @@ Choose **Live observation**, **Dynamic isolation**, or **Controlled held-state c
 
 Live observation acquires no settings, mesh or input leases. Dynamic comparisons are exploratory even when counts and frame intervals appear similar. Motion, colors, coverage and cue contents can differ. The report retains warm-up, paired baselines, workload endpoints and the policy used in every window. A run with no usable isolation reports `observation_only`.
 
-In a held comparison, the app drains already submitted work, holds new input application while the receiver continues ingesting, and suspends the independent temporal owners. Those policies remain in force across a case's paired windows. The report verifies the owners in effect. The held cue starts from the actual presentation. A new held case can use a newer cue. No console interaction, forced blackout or DMX replay archive is required.
+In a held comparison, the app drains already submitted work, holds new input application while the receiver continues ingesting, and suspends the independent temporal owners. Those policies remain in force across a case's paired windows. The report verifies the owners in effect. The held cue starts from the actual presentation. A new held case can use a newer cue. Legacy Cone has its own shader clock and offers Dynamic isolation for those comparisons. No console interaction, forced blackout or DMX replay archive is required.
 
 ## Metrics and ownership
 
