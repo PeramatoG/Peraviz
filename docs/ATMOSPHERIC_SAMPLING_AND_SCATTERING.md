@@ -109,7 +109,7 @@ or updates. Performance traces report the maximum sample and lookup budgets.
 
 ## Validation procedure
 
-Run the existing Forward+ graphical probe with Godot 4.7.1. Use the same
+Run the existing Forward+ graphical probe with the pinned Godot editor. Use the same
 viewport, arrangement, exposure and field settings for comparisons.
 
 ```sh

@@ -6,12 +6,12 @@
 
 `native/cmake/GodotCompatibility.cmake` is authoritative:
 
-- Godot runtime: **4.7.1**
-- GDExtension API: **4.7**
-- minimum GDExtension compatibility: **4.7**
-- `godot-cpp` revision: **`82c6c449b9432d1eae1fbaa087bd579c77e6e8d5`**
+- Godot runtime: **4.8 stable**
+- GDExtension API: **4.8**
+- minimum GDExtension compatibility: **4.8**
+- `godot-cpp` revision: **`7d69bf214ce5f4bd2a75ce9047f606bdd536e679`**
 
-The revision is immutable. Repository validation rejects inconsistent version declarations.
+The revision is immutable. Repository validation rejects inconsistent version declarations. See the [engine upgrade procedure](GODOT_ENGINE.md).
 
 ## Dependencies
 

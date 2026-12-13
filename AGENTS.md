@@ -61,6 +61,14 @@ Peraviz is not intended to become a GDTF editor or a formal certification tool. 
 - If Godot is unavailable, explicitly report that resource metadata generation and validation could not be performed.
 - Update `docs/release-notes-draft.md` for meaningful user-facing or internal changes and keep it release-ready.
 
+## Godot engine baseline
+
+- Follow recent stable Godot releases during active development. Maintain a reproducible baseline and pin the reference editor, binding API, extension minimum and immutable `godot-cpp` revision in the [engine contract](docs/GODOT_ENGINE.md).
+- Keep engine upgrades localized and validate them before changing the reference version. Support for historical Godot releases requires an explicit project requirement.
+- Prefer documented Godot APIs. Use capability detection where it solves a real compatibility problem, and avoid unnecessary version checks and workarounds for limitations fixed upstream.
+- Consider the capabilities of the current baseline when designing changes. Adopt new features when they have a clear functional, quality, performance or maintenance benefit.
+- Keep engine versioning independent of Peraviz versions and the MVR and GDTF specifications.
+
 ## Validation
 
 Run checks relevant to the change. The normal baseline is:

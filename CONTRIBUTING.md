@@ -92,7 +92,7 @@ python3 .github/scripts/run_gdscript_tests.py --godot "$GODOT_BIN" --project . -
 git diff --check
 ```
 
-`project.godot` currently declares Godot 4.7 compatibility, so use the pinned runtime documented in `README.md` and `.github/workflows/ci-tests.yml`.
+Use the official stable editor selected by the [engine contract](docs/GODOT_ENGINE.md).
 
 Maintainers can manually run **CI Debug Tests** with the `cache_warm` input enabled to prepare vcpkg download/binary, sccache, and immutable Godot distribution caches. Cache warming always resolves and verifies the repository's current default-branch commit; it cannot publish shared caches from a requested pull-request ref. Normal pull-request runs never use this shortcut and always execute the complete test suite.
 

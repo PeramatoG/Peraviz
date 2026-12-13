@@ -31,8 +31,6 @@ jobs:
       VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/.cache/vcpkg-binary,readwrite
       VCPKG_DOWNLOADS: ${{ github.workspace }}/.cache/vcpkg-downloads
       VCPKG_COMMIT: 9d7f79f56ae1a9b4704d6a7fb8237e347a974133
-      GODOT_VERSION: 4.7.1
-      GODOT_DIR: ${{ github.workspace }}/.tools/godot-4.7.1
       BUILD_DIR: ${{ github.workspace }}/out/linux-debug
       LOG_DIR: ${{ github.workspace }}/out/ci-results
       CACHE_WARMING: ${{ inputs.cache_warm == true && 'true' || 'false' }}
@@ -44,6 +42,9 @@ jobs:
         with:
           ref: ${{ inputs.cache_warm == true && github.event.repository.default_branch || github.event.pull_request.head.sha || github.sha }}
           fetch-depth: ${{ inputs.cache_warm == true && 0 || 1 }}
+
+      - name: Read and validate Godot contract
+        run: python3 .github/scripts/validate_godot_compatibility.py --github-env
 
       - name: Verify exact and trusted source
         id: source
@@ -169,23 +170,24 @@ jobs:
         id: godot-restore
         uses: actions/cache/restore@v4
         with:
-          path: .tools/godot-4.7.1
+          path: ${{ env.GODOT_DIR }}
           key: godot-dist-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.GODOT_VERSION }}
 
       - name: Install and verify pinned Godot
         run: |
           set -euo pipefail
-          godot_bin="$GODOT_DIR/Godot_v${GODOT_VERSION}-stable_linux.x86_64"
+          godot_bin="$GITHUB_WORKSPACE/$GODOT_DIR/${GODOT_PREFIX}_linux.x86_64"
           if [[ "${{ steps.godot-restore.outputs.cache-hit }}" != "true" ]]; then
             rm -rf "$GODOT_DIR"
             mkdir -p "$GODOT_DIR"
             curl --fail --location --retry 3 \
-              "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" \
+              "$GODOT_RELEASE_URL/${GODOT_PREFIX}_linux.x86_64.zip" \
               --output /tmp/godot.zip
             unzip -q /tmp/godot.zip -d "$GODOT_DIR"
           fi
           test -x "$godot_bin"
           "$godot_bin" --version | tee "$LOG_DIR/godot-version.txt"
+          python3 .github/scripts/validate_godot_compatibility.py --verify-engine "$(cat "$LOG_DIR/godot-version.txt")"
           echo "GODOT_BIN=$godot_bin" >> "$GITHUB_ENV"
 
       - name: Save pinned Godot distribution
@@ -193,7 +195,7 @@ jobs:
         if: steps.godot-restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
-          path: .tools/godot-4.7.1
+          path: ${{ env.GODOT_DIR }}
           key: ${{ steps.godot-restore.outputs.cache-primary-key }}
 
       - name: Run complete unfiltered CTest suite

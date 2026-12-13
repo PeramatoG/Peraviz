@@ -1,13 +1,13 @@
 # Linux AppImage (experimental)
 
-The Peraviz Linux packaging workflow follows the [Perastage AppImage pipeline](https://github.com/PeramatoG/Perastage/blob/main/.github/workflows/linux-installer.yml) but uses Godot 4.7.1 Linux export templates and the Peraviz GDExtension.
+The Peraviz Linux packaging workflow follows the [Perastage AppImage pipeline](https://github.com/PeramatoG/Perastage/blob/main/.github/workflows/linux-installer.yml) but uses the pinned Godot Linux export templates and the Peraviz GDExtension.
 
 ## Scope
 
 - Linux x86_64 only. The Windows installer remains a separate workflow.
 - Builds within an Ubuntu 22.04 container on an Actions runner to match Perastage's conservative compatibility target.
 - Reuses Perastage's ELF ceilings: GLIBC 2.35, GLIBCXX 3.4.30, CXXABI 1.3.13.
-- Pins vcpkg to the same revision as Peraviz's Linux CI and both Godot editor and templates to 4.7.1 stable.
+- Pins vcpkg to the same revision as Peraviz's Linux CI and both Godot editor and templates to the [engine contract](GODOT_ENGINE.md).
 - Uses the pinned, SHA-256-verified linuxdeploy and appimagetool releases from Perastage.
 - Uploads an experimental AppImage to GitHub Actions as an artifact, not a public GitHub Release.
 - Uses the existing 512px Linux icon from assets/icons/app/linux/hicolor/512x512/apps/peraviz_app.png.

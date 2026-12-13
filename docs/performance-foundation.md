@@ -515,7 +515,7 @@ Clean-cache/CLI/lifecycle verification is run by:
 python3 .github/scripts/check_clean_runtime.py --godot "$GODOT_BIN" --project . --output /tmp/peraviz-clean-runtime
 ```
 
-This uses pinned Godot 4.7.1, removes the project's generated cache for the test,
+This requires the pinned stable editor and removes the project's generated cache for the test,
 then exercises normal startup, both prism lifecycles, nine real command-line
 cases and negative installation/initialization contracts. Exit ObjectDB warnings
 fail the checker. See the [closure ownership audit](performance-foundation-ownership.md).

@@ -78,7 +78,7 @@ python3 .github/scripts/run_gdscript_tests.py --godot "$GODOT_BIN" --project . -
 ctest --test-dir native/build --output-on-failure --timeout 120
 ```
 
-`GODOT_BIN` must point to pinned Godot **4.7.1 stable**. The checker intentionally
+`GODOT_BIN` must point to the pinned stable Godot editor. The checker intentionally
 removes only the specified project's generated `.godot` directory, imports from
 scratch, and rejects script/parse/compile/load errors even on exit code zero.
 Deleting a cache is a test setup, not the dependency fix. It then removes any

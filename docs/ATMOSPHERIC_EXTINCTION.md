@@ -15,7 +15,7 @@ additive result = source contribution * T
 half-transmission distance = ln(2) / sigma_t
 ```
 
-Peraviz uses the pinned [Godot 4.7.1 Forward+ conventional fog implementation](https://github.com/godotengine/godot/blob/a13da4feb8d8aefc283c3763d33a2f170a18d541/servers/rendering/renderer_rd/shaders/forward_clustered/scene_forward_clustered.glsl). Its exponential mode maps density directly to the Beer–Lambert coefficient. It uses the length of the view-space position and combines the fog and surface contributions before tone mapping. The renderer evaluates fog at each visible material fragment, including emission and ordinary alpha-blended materials. Native sky affect, directional scattering, aerial perspective and height attenuation are set to zero while the feature owns fog. Native volumetric fog is suspended for the same interval. Disabling extinction restores the original environment parameters and the latest saved legacy settings.
+Peraviz uses Forward+ conventional fog. The original implementation audit used [Godot 4.7.1 Forward+ conventional fog](https://github.com/godotengine/godot/blob/a13da4feb8d8aefc283c3763d33a2f170a18d541/servers/rendering/renderer_rd/shaders/forward_clustered/scene_forward_clustered.glsl). Its exponential mode maps density directly to the Beer–Lambert coefficient. It uses the length of the view-space position and combines the fog and surface contributions before tone mapping. The renderer evaluates fog at each visible material fragment, including emission and ordinary alpha-blended materials. Native sky affect, directional scattering, aerial perspective and height attenuation are set to zero while the feature owns fog. Native volumetric fog is suspended for the same interval. Disabling extinction restores the original environment parameters and the latest saved legacy settings.
 
 A shared opaque-depth pass was considered. It would add a full-resolution depth/color pass and need separate handling for lenses, transparent scenery, shafts and footprints. An opaque-only depth pass could implement a strictly parallel travel metric in orthographic views. Native fog already handles visible material distance, engine ordering and emission with no new pass. Native volumetric fog remains an experimental path with its existing settings and resolution/cost trade-offs.
 
@@ -47,7 +47,7 @@ An arbitrary imported shader can opt out with Godot's `fog_disabled` or define c
 
 ## Reproducible validation
 
-Use the repository-pinned Godot 4.7.1 and Forward+ with an active graphical display.
+Use the repository-pinned Godot editor and Forward+ with an active graphical display.
 
 ```sh
 godot --rendering-method forward_plus --script res://tests/gdscript/test_atmospheric_extinction.gd -- \

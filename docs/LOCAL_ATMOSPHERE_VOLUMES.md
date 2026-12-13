@@ -52,7 +52,7 @@ The native compiler keeps general channel/function data and diagnoses families w
 
 ## Validation
 
-Run the graphical reference with the pinned Godot 4.7.1 on a Forward+ display.
+Run the graphical reference with the pinned Godot editor on a Forward+ display.
 
 ```sh
 godot --rendering-method forward_plus --script res://tests/gdscript/test_local_atmosphere.gd -- \

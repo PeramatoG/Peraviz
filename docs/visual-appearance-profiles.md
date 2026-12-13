@@ -170,13 +170,13 @@ leaves quality settings, arbitrary resources and renderer identities out.
 
 ## Reproduction
 
-Use the repository's pinned Godot 4.7.1 and a compatible native extension. The
+Use the repository's pinned Godot editor and a compatible native extension. Set `GODOT_BIN` to the editor executable. The
 following PowerShell example captures an active fixture scene in Forward+:
 
 ```powershell
 python tests/integration/generate_mvr_editing_fixture.py audit.mvr
 foreach ($id in @('standard', 'studio', 'technical_neutral', 'programming')) {
-  & .\Godot_v4.7.1-stable_win64.exe --path . --rendering-method forward_plus --script tests/manual/ambient_render_audit.gd -- --profile=$id --mvr=audit.mvr --dmx=160 --view=close --resolution=800x450 --warmup=20 --frames=18 --gpu-time --out=audit
+  & $env:GODOT_BIN --path . --rendering-method forward_plus --script tests/manual/ambient_render_audit.gd -- --profile=$id --mvr=audit.mvr --dmx=160 --view=close --resolution=800x450 --warmup=20 --frames=18 --gpu-time --out=audit
 }
 ```
 
@@ -263,8 +263,7 @@ not produce a sufficiently readable floor projection for visual sign-off.
 
 ## Studio and Technical Neutral refinement audit
 
-Generate the stage and run the pinned Godot 4.7.1 Windows build with the
-native extension in place. The audit adds a stage platform, a roof, steel
+The original audit used Godot 4.7.1 on Windows with the native extension in place. The audit adds a stage platform, a roof, steel
 posts and equipment cases to an MVR with two trusses and eight RGB/gobo
 fixtures. All captures use the same camera, geometry and cue.
 

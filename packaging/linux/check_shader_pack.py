@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the separate, unencrypted Godot 4.7 shader and density resources."""
+"""Verify the separate, unencrypted Godot shader and density resources."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -21,13 +21,14 @@ REQUIRED = (
 )
 
 
-def inspect(pack_path, source):
+def inspect(pack_path, source, engine_version):
+    expected_engine = tuple(map(int, engine_version.split(".")[:2]))
     with pack_path.open("rb") as pack:
         magic, pack_version, major, minor, _, flags, payload, directory = struct.unpack(
             "<4s5I2Q", pack.read(40)
         )
-        if (magic, pack_version, major, minor) != (b"GDPC", 4, 4, 7) or flags & ~2:
-            raise ValueError("Expected the unencrypted, separate Godot 4.7 V4 pack")
+        if (magic, pack_version, major, minor) != (b"GDPC", 4, *expected_engine) or flags & ~2:
+            raise ValueError(f"Expected an unencrypted, separate Godot {engine_version} V4 pack")
         pack.seek(directory)
         count, = struct.unpack("<I", pack.read(4))
         entries = {}
@@ -54,5 +55,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("pack", type=Path)
     parser.add_argument("--source", type=Path, default=Path.cwd())
+    parser.add_argument("--engine-version", required=True)
     args = parser.parse_args()
-    inspect(args.pack, args.source)
+    inspect(args.pack, args.source, args.engine_version)
