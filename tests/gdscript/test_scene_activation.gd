@@ -109,4 +109,8 @@ func queue_dmx() -> void:
 	data[2] = 32
 	packet.append_array(data)
 	test.check(udp.put_packet(packet) == OK, "Send native loopback ArtDmx")
-	await create_timer(0.04).timeout
+	# Wait for the receiver thread without letting the controller drain the mailbox.
+	var receiver = app._dmx_controller._dmx_receiver
+	var deadline := Time.get_ticks_msec() + 1000
+	while receiver.get_stats().mailbox_pending_dirty == 0 and Time.get_ticks_msec() < deadline:
+		await process_frame
