@@ -111,7 +111,7 @@ jobs:
           base="$GODOT_RELEASE_URL"
           prefix="$GODOT_PREFIX"
           mkdir -p out/godot-editor out/godot-templates
-          curl --fail --location --retry 3 "$base/$prefix"_macos.universal.zip -o out/godot-editor.zip
+          curl --fail --location --retry 3 "$base/$prefix"_macos.arm64.zip -o out/godot-editor.zip
           unzip -q out/godot-editor.zip -d out/godot-editor
           godot_bin="$(find "$GITHUB_WORKSPACE/out/godot-editor" -type f -path '*/Contents/MacOS/Godot' -print -quit)"
           test -n "$godot_bin" && test -s "$godot_bin"
