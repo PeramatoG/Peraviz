@@ -66,6 +66,10 @@ def validate(contract: dict[str, str]) -> None:
         path = f".github/workflows/{workflow}.yml"
         require(r'validate_godot_compatibility\.py --github-env', path, "shared Godot environment")
         require(r'validate_godot_compatibility\.py --verify-engine', path, "verification of the downloaded editor")
+        require(r'\bGODOT_RELEASE_URL\b', path, "derived Godot download URL")
+        if workflow != "ci-tests":
+            require(r'\bGODOT_TEMPLATE_VERSION\b', path, "derived export-template version")
+            require(r'\bversion\.txt\b', path, "verification of the export-template manifest")
         content = (ROOT / path).read_text()
         if re.search(r'GODOT_VERSION:\s*[\'"]?\d|\.tools/godot-\d|releases/download/\d[^\s]+-stable', content):
             raise ValueError(f"{path} hardcodes a Godot release")
