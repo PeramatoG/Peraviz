@@ -34,6 +34,11 @@ void PeravizPresentationState::retire_async(bool replay_domains) {
     async_.reset(); async_runtime_.unref(); async_snapshot_bytes_=async_worker_bytes_=0;
     state_.invalidate_renderer(); projection_.invalidate();
 }
+// Report the normal publication boundary without joining or retiring the worker.
+bool PeravizPresentationState::diagnostic_input_drained() const {
+    return async_ ? async_->drained() : !resume_pending_ && deferred_domains_.descriptors.empty();
+}
+
 // Stop the worker before changing renderer targets or detaching fixture resources.
 void PeravizPresentationState::pause_for_mode_edit() {
     retire_async(false);

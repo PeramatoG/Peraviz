@@ -9,6 +9,7 @@ const FOG_PROPERTIES := [&"volumetric_fog_density", &"volumetric_fog_length", &"
 	&"volumetric_fog_temporal_reprojection_enabled"]
 
 # Session-only flags. The authored regions remain with the project settings.
+var diagnostic_owner := ""
 var diagnostic_suppress := false
 var diagnostic_suppress_surface := false
 var requested := false

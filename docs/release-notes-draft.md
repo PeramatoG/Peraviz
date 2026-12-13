@@ -1,6 +1,7 @@
 # Peraviz v0.x.x
 
 - Added a Performance Monitor and cancellable diagnostics for the loaded show, with local ZIP bundles containing JSON, CSV and a readable log.
+- Performance Diagnostics can now compare rendering settings while an animated show receives Art-Net. Optional approved holds isolate input or motion, and the report distinguishes changing lighting from a failed restoration.
 
 - Added Balanced and High sampling for atmospheric smoke and optional directional scattering. Existing projects retain the original Single Sample appearance.
 - Fixed exported Viewer startup when loading shader dependencies and added graphical shader validation for the Linux AppImage.

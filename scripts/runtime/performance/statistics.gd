@@ -22,7 +22,27 @@ static func frame_summary(values: PackedFloat64Array) -> Dictionary:
 	var duration: Variant = summary.mean * summary.valid if summary.valid > 0 else null
 	summary["duration_ms"] = duration
 	summary["throughput_fps"] = 1000.0 * summary.valid / duration if duration != null else null
+	summary["cadence"] = _cadence(values, summary)
 	return summary
+
+# Detect separated short and long clusters using quantile anchors and a sparse gap.
+static func _cadence(values: PackedFloat64Array, summary: Dictionary) -> Dictionary:
+	if summary.valid < 12: return {"classification": "insufficient"}
+	var sorted := PackedFloat64Array()
+	for value in values:
+		if is_finite(value) and value > 0.0: sorted.append(value)
+	sorted.sort()
+	var short := percentile(sorted, 0.2)
+	var long := percentile(sorted, 0.8)
+	var split := (short + long) * 0.5
+	var gap := 0
+	var long_intervals := 0
+	for value in sorted:
+		if absf(value - split) <= (long - short) * 0.25: gap += 1
+		if value >= maxf(25.0, summary.median * 1.5): long_intervals += 1
+	var mixed := long >= short * 1.8 and float(gap) / sorted.size() <= 0.15
+	return {"classification": "mixed_intervals" if mixed else "no_separated_clusters",
+		"p20_ms": short, "p80_ms": long, "long_fraction": float(long_intervals) / sorted.size()}
 
 static func compare(before: Dictionary, candidate: Dictionary, after: Dictionary) -> Dictionary:
 	var durations: Array = [before.get("mean"), candidate.get("mean"), after.get("mean")]

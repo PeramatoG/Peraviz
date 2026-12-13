@@ -24,6 +24,7 @@ protected:
 public:
     ~PeravizPresentationState();
     void pause_for_mode_edit();
+    bool diagnostic_input_drained() const;
     void restore_mode_physical(const PackedInt32Array &excluded);
     void resume_mode_layout(const Ref<PeravizVisualRuntime> &runtime);
     bool apply_document_mode(const Ref<PeravizVisualRuntime> &runtime, int64_t generation,

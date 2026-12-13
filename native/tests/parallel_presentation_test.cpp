@@ -172,6 +172,9 @@ bool equivalence(bool compact) {
         if (!check(ok,"serial/parallel physical values, masks, domains or ordering differ")) return false;
     }
     if (!check(tasks>1 && (!compact || failures==1),"production calculations must run parallel tasks and safely retry a deliberate worker failure")) return false;
+    const auto drain_deadline=Clock::now()+std::chrono::seconds(2);
+    while (!session.drained() && Clock::now()<drain_deadline) std::this_thread::yield();
+    if (!check(session.drained(),"the final published batch has drained")) return false;
     if (!check(session.try_acquire()==nullptr,"hold must not publish a partial or repeated generation")) return false;
     session.reclaim(b,pb); b.invalidate_renderer(); pb.invalidate(); a.invalidate_renderer(); pa.invalidate();
     AsyncPresentationPipeline replacement(core,std::move(b),std::move(pb),options);

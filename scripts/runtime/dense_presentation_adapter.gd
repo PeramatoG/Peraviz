@@ -99,6 +99,7 @@ var _trace: bool = false:
 		_trace = value
 		for volume in _footprints.volumes: volume.trace_enabled = value
 var _mode: String = "full"
+var diagnostic_layer_owner := ""
 var _diagnostic_shaft_layers := {}
 var _diagnostic_footprint_layers := {}
 var _diagnostic_hide_shafts := false
@@ -136,7 +137,8 @@ func _disconnect_handle(handle: LightHandle) -> void:
 	handle.visibility_callback = Callable()
 
 func clear() -> void:
-	set_diagnostic_consumers(false, false)
+	_apply_diagnostic_consumers(false, false)
+	diagnostic_layer_owner = ""
 	_footprints.clear(_native)
 	_lens_batches.clear(_native)
 	_invalidate_native_beams()
@@ -648,7 +650,38 @@ func apply_light_state(light: SpotLight3D) -> int:
 	return _apply_spot(handle, bool(settings.get("enable_realtime_spotlights", false)), int(settings.get("beam_presentation", 1)))
 
 # Mode changes replay held native state immediately, even without another DMX packet.
-func set_diagnostic_consumers(hide_shafts: bool, hide_footprints: bool) -> void:
+func acquire_diagnostic_layers(owner: String) -> bool:
+	if owner.is_empty() or not diagnostic_layer_owner.is_empty() or _diagnostic_hide_shafts or _diagnostic_hide_footprints: return false
+	diagnostic_layer_owner = owner
+	return true
+
+func diagnostic_layer_readback() -> Dictionary:
+	return {"owner": diagnostic_layer_owner, "shafts": _diagnostic_hide_shafts, "footprints": _diagnostic_hide_footprints,
+		"shafts_hidden": _suppressed_count(_diagnostic_shaft_layers), "footprints_hidden": _suppressed_count(_diagnostic_footprint_layers)}
+
+func _suppressed_count(saved: Dictionary) -> int:
+	var count := 0
+	for entry: Array in saved.values():
+		var node := entry[0].get_ref() as MeshInstance3D
+		if is_instance_valid(node) and node.layers == 0: count += 1
+	return count
+
+func release_diagnostic_layers(owner: String) -> bool:
+	if diagnostic_layer_owner != owner: return false
+	var saved: Array = _diagnostic_shaft_layers.values() + _diagnostic_footprint_layers.values()
+	_apply_diagnostic_consumers(false, false)
+	diagnostic_layer_owner = ""
+	for entry: Array in saved:
+		var node := entry[0].get_ref() as MeshInstance3D
+		if is_instance_valid(node) and node.layers != entry[1]: return false
+	return true
+
+func set_diagnostic_consumers(owner: String, hide_shafts: bool, hide_footprints: bool) -> bool:
+	if owner.is_empty() or diagnostic_layer_owner != owner: return false
+	_apply_diagnostic_consumers(hide_shafts, hide_footprints)
+	return true
+
+func _apply_diagnostic_consumers(hide_shafts: bool, hide_footprints: bool) -> void:
 	if hide_shafts != _diagnostic_hide_shafts:
 		_diagnostic_hide_shafts = hide_shafts
 		if hide_shafts:

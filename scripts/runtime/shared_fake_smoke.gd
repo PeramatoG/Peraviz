@@ -33,6 +33,7 @@ var _anisotropy := 0.0
 var _budget := 0
 var _enabled := false
 var _animated := false
+var diagnostic_motion_hold := false
 var _turbulence := 0.0
 
 static func mode_value(value: Variant) -> FieldMode:
@@ -115,6 +116,12 @@ func apply(settings: Dictionary) -> void:
 	RenderingServer.global_shader_parameter_set("peraviz_fake_smoke_scattering_g", _anisotropy)
 	RenderingServer.global_shader_parameter_set("peraviz_fake_smoke_enabled", _enabled)
 
+# Hold the GPU field at its deterministic zero-time phase. Release resumes renderer TIME.
+func set_diagnostic_motion_hold(held: bool) -> void:
+	if diagnostic_motion_hold == held: return
+	diagnostic_motion_hold = held
+	RenderingServer.global_shader_parameter_set(&"peraviz_fake_smoke_hold", held)
+
 func _select_texture() -> void:
 	var selected: ImageTexture3D
 	if _mode != FieldMode.LEGACY:
@@ -158,7 +165,7 @@ static func _build_texture(atlas: Image, size: int, mipmaps: bool) -> ImageTextu
 
 func diagnostics() -> Dictionary:
 	return {
-		"atmosphere_enabled": _enabled, "atmosphere_field_mode": _mode, "atmosphere_animation_active": _animated,
+		"atmosphere_enabled": _enabled, "atmosphere_field_mode": _mode, "atmosphere_animation_active": _animated and not diagnostic_motion_hold, "atmosphere_diagnostic_phase_hold": diagnostic_motion_hold,
 		"atmosphere_sampling_budget": _budget, "atmosphere_turbulence": _turbulence,
 		"atmosphere_sampling_quality": _quality, "atmosphere_max_sample_positions": _positions,
 		"atmosphere_adaptive_sampling_enabled": _positions > 1, "atmosphere_max_density_lookups": _budget,

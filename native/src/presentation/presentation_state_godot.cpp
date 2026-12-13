@@ -51,6 +51,7 @@ void PeravizPresentationState::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_beam_policy", "enabled", "multiplier"), &PeravizPresentationState::set_beam_policy);
     ClassDB::bind_method(D_METHOD("clear"), &PeravizPresentationState::clear);
     ClassDB::bind_method(D_METHOD("compose", "generation", "descriptors", "integers", "values", "trace"), &PeravizPresentationState::compose);
+    ClassDB::bind_method(D_METHOD("diagnostic_input_drained"), &PeravizPresentationState::diagnostic_input_drained);
     ClassDB::bind_method(D_METHOD("consume_runtime", "runtime", "generation", "schema_generation", "trace", "poll_only"), &PeravizPresentationState::consume_runtime,DEFVAL(false));
     ClassDB::bind_method(D_METHOD("install_shutter_resources","generation","beams","thresholds","group_materials","lights","owners"),&PeravizPresentationState::install_shutter_resources);
     ClassDB::bind_method(D_METHOD("advance_shutters","generation","test_now"),&PeravizPresentationState::advance_shutters,DEFVAL(-1.0));

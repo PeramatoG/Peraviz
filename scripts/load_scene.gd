@@ -2874,13 +2874,17 @@ func _refresh_dmx_fixture_bindings(budget: SceneLoadBudget = null, recover_edit:
 		_status_presenter.set_scene_state_warning_unbound(unbound_count)
 	return _fixture_light_apply_service.is_dense_presentation_active()
 
+var diagnostic_temporal_owner := ""
+var diagnostic_gobo_hold := false
+var diagnostic_shutter_hold := false
+
 func _process(delta: float) -> void:
 	if not startup_initialized or _scene_loading or _scene_load_failed or app_shell.document.is_busy(): return
-	if _native_target_registry != null:
+	if _native_target_registry != null and not diagnostic_gobo_hold:
 		_native_target_registry.advance_gobo_motion(delta)
 	if _dmx_controller != null:
 		_dmx_controller.process_dmx(delta)
-	if _fixture_light_apply_service != null: _fixture_light_apply_service.advance_temporal()
+	if _fixture_light_apply_service != null and not diagnostic_shutter_hold: _fixture_light_apply_service.advance_temporal()
 
 # PeravizLoader extends Object; release its scene model when this owner is destroyed.
 func _notification(what: int) -> void:
