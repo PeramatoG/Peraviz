@@ -40,6 +40,8 @@ const CYCLE_KEYFRAMES := [
 		if use_continuous_cycle:
 			_apply_environment_state()
 
+var diagnostic_time_hold := false
+
 @export var auto_advance: bool = false
 @export_range(0.0, 1.0, 0.0001) var cycle_speed: float = 0.02
 
@@ -238,7 +240,7 @@ func _process(delta: float) -> void:
 		return
 	if not _can_run_runtime_updates():
 		return
-	if use_continuous_cycle and auto_advance:
+	if use_continuous_cycle and auto_advance and not diagnostic_time_hold:
 		time_of_day = wrapf(time_of_day + delta * cycle_speed, 0.0, 1.0)
 
 

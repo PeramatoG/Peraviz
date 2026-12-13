@@ -20,6 +20,12 @@ var _chart: Control
 var _status: Label
 var _results: RichTextLabel
 var _mode: OptionButton
+var _workload_mode: OptionButton
+var _input_hold: CheckBox
+var _receiver_off: CheckBox
+var _motion_hold: CheckBox
+var _combined: CheckBox
+var _include_held: CheckBox
 var _profile: OptionButton
 var _custom: MenuButton
 var _warm: SpinBox
@@ -184,6 +190,19 @@ func _build_diagnostics() -> void:
 	_mode = OptionButton.new()
 	for label in ["Quick test", "Full test", "Custom test"]: _mode.add_item(tr(label))
 	options.add_child(_mode)
+	_workload_mode = OptionButton.new()
+	for choice in ["Live observation", "Dynamic isolation", "Controlled held-state comparison"]:
+		_workload_mode.add_item(tr(choice))
+	_workload_mode.select(1)
+	options.add_child(_workload_mode)
+	_workload_mode.item_selected.connect(func(_index: int) -> void: _preview())
+	var consent := HFlowContainer.new()
+	body.add_child(consent)
+	_input_hold = _consent(consent, "Allow holding DMX application")
+	_receiver_off = _consent(consent, "Allow temporary Art-Net interruption")
+	_motion_hold = _consent(consent, "Allow suspending animation")
+	_combined = _consent(consent, "Include combined raster case")
+	_include_held = _consent(consent, "Include held comparisons in Full")
 	_custom = MenuButton.new()
 	_custom.text = tr("Cases")
 	options.add_child(_custom)
@@ -211,7 +230,7 @@ func _build_diagnostics() -> void:
 	var timing := HFlowContainer.new()
 	body.add_child(timing)
 	_warm = _spin(timing, "Warm-up (s)", 0.1, 15, 0.1, 1)
-	_duration = _spin(timing, "Sample (s)", 0.2, 30, 0.1, 2)
+	_duration = _spin(timing, "Sample (s)", 0.2, 60, 0.1, 2)
 	_minimum = _spin(timing, "Min. intervals", 3, 300, 1, 20)
 	_mode.item_selected.connect(_mode_changed)
 	_profile.item_selected.connect(func(_index: int) -> void: _preview())
@@ -234,6 +253,19 @@ func _build_diagnostics() -> void:
 	_diagnostics.visibility_changed.connect(func() -> void:
 		if not _diagnostics.visible: benchmark.cancel("Diagnostics window closed."))
 	_active(false)
+
+func _consent(parent: Control, caption: String) -> CheckBox:
+	var choice := CheckBox.new()
+	choice.text = tr(caption)
+	parent.add_child(choice)
+	choice.toggled.connect(func(_pressed: bool) -> void: _preview())
+	return choice
+
+func _options() -> Dictionary:
+	return {"workload": ["live", "dynamic", "held"][_workload_mode.selected],
+		"allow_input_hold": _input_hold.button_pressed, "allow_interrupt": _receiver_off.button_pressed,
+		"allow_temporal": _motion_hold.button_pressed, "include_combined": _combined.button_pressed,
+		"include_held": _include_held.button_pressed}
 
 func _spin(parent: Control, caption: String, lower: float, upper: float, step: float, value: float) -> SpinBox:
 	var name_label := Label.new()
@@ -266,7 +298,7 @@ func _selected_cases() -> Array:
 
 func _preview() -> void:
 	if _results == null or benchmark.is_active(): return
-	var plan: Array[Dictionary] = benchmark.preflight(_mode_id(), _selected_cases(), _profile.get_selected_metadata())
+	var plan: Array[Dictionary] = benchmark.preflight(_mode_id(), _selected_cases(), _profile.get_selected_metadata(), _options())
 	_displayed_plan = plan
 	var lines := PackedStringArray()
 	var workload := Workload.snapshot(_viewer)
@@ -274,10 +306,11 @@ func _preview() -> void:
 	lines.append("%s · %s · %s fixtures · Art-Net %s · %s FPS cap" % [
 		device.renderer, device.adapter, workload.configured_fixtures, _dmx_label(workload), _cap(Engine.max_fps)])
 	lines.append(tr("Each changed setting is measured between fresh baselines. Passive observations may include changing lighting."))
+	lines.append(tr("Dynamic comparisons are exploratory. Graphics cases keep the console and internal motion active. Approved input or motion cases interrupt those owners temporarily."))
 	if _uncap.button_pressed: lines.append(tr("Uncapped comparisons temporarily disable VSync where supported. Explicit CLI limits retain priority."))
 	var windows := 0
 	for row in plan:
-		if row.skip.is_empty(): windows += 1 if row.passive else (5 if _mode_id() == "full" else 3)
+		if row.skip.is_empty(): windows += 1 if row.passive else (5 if _mode_id() == "full" and row.get("gate", "") != "receiver_off" else 3)
 		lines.append("• %s%s" % [tr(row.label), " — " + tr(row.skip) if not row.skip.is_empty() else ""])
 	lines.append(tr("Measurement windows: %d. Each includes warm-up and sampling.") % windows)
 	_results.text = "\n".join(lines)
@@ -285,14 +318,14 @@ func _preview() -> void:
 	_status.text = tr("Review the plan, then choose Run displayed plan to confirm.")
 
 func _begin() -> void:
-	var current: Array[Dictionary] = benchmark.preflight(_mode_id(), _selected_cases(), _profile.get_selected_metadata())
+	var current: Array[Dictionary] = benchmark.preflight(_mode_id(), _selected_cases(), _profile.get_selected_metadata(), _options())
 	if current != _displayed_plan:
 		_preview()
 		_status.text = tr("The scene or available cases changed. Review the refreshed plan.")
 		return
 	if not benchmark.start(_mode_id(), _selected_cases(), _profile.get_selected_metadata(),
-		{"warmup_s": _warm.value, "sample_s": _duration.value, "min_intervals": int(_minimum.value),
-		"uncap": _uncap.button_pressed, "confirmed": true}):
+		_options().merged({"warmup_s": _warm.value, "sample_s": _duration.value, "min_intervals": int(_minimum.value),
+		"uncap": _uncap.button_pressed, "confirmed": true})):
 		_status.text = tr("The scene or presentation is busy. Try again after the current operation.")
 
 func _active(active: bool) -> void:
@@ -300,6 +333,8 @@ func _active(active: bool) -> void:
 	_cancel.disabled = not active
 	_export.disabled = active or _report.is_empty()
 	_mode.disabled = active
+	_workload_mode.disabled = active
+	for choice in [_input_hold, _receiver_off, _motion_hold, _combined, _include_held]: choice.disabled = active
 	_profile.disabled = active
 	_custom.disabled = active
 	_uncap.disabled = active
@@ -312,8 +347,7 @@ func _completed(report: Dictionary) -> void:
 	if _diagnostics == null: return
 	_report = report
 	_export.disabled = false
-	var same: bool = report.restoration.same_owner_readback
-	_status.text = "%s · %s" % [tr(report.status), tr("Original render state restored.") if same else tr("Temporary controls released. Current state differs from the original.")]
+	_status.text = "%s · %s" % [tr(report.status), tr(report.restoration.state)]
 	var lines := PackedStringArray(["%s · %.1f s" % [tr(report.status), report.elapsed_ms / 1000.0], tr(report.reason),
 		tr("Negative delta means a shorter frame interval. Effect changes can interact.")])
 	var measured: Array[Dictionary] = []
@@ -325,7 +359,7 @@ func _completed(report: Dictionary) -> void:
 	if not measured.is_empty():
 		lines.append(tr("Largest observed reduction: %s (%s ms).") % [tr(measured[0].label), _number(measured[0].delta_ms)])
 	for result: Dictionary in report.cases:
-		lines.append(tr(result.label))
+		lines.append("%s · %s" % [tr(result.status), tr(result.label)])
 		if result.has("reason"): lines.append("    " + tr(result.reason))
 		for item: Dictionary in result.get("comparisons", []):
 			var window: Dictionary = result.windows[item.candidate]
@@ -351,8 +385,9 @@ func _dmx_label(workload: Dictionary) -> String:
 
 func _load_hint(frames: Dictionary, gauges: Dictionary, display: Dictionary) -> String:
 	if frames.mean == null: return tr("Limit unknown")
+	if frames.cadence.classification == "mixed_intervals": return tr("Mixed cadence · bottleneck unknown")
 	if display.fps_cap > 0 and absf(frames.throughput_fps / display.fps_cap - 1.0) < 0.08: return tr("Near FPS cap")
-	if display.vsync != DisplayServer.VSYNC_DISABLED: return tr("VSync or workload limited")
+	if display.vsync != DisplayServer.VSYNC_DISABLED: return tr("Pacing or workload limit unknown · VSync enabled")
 	if gauges.viewport_gpu_ms == null or gauges.viewport_cpu_ms == null: return tr("Limit unknown")
 	if gauges.viewport_gpu_ms > frames.mean * 0.8 and gauges.viewport_cpu_ms < gauges.viewport_gpu_ms * 0.7: return tr("Possibly GPU limited")
 	if gauges.viewport_cpu_ms > frames.mean * 0.8 and gauges.viewport_gpu_ms < gauges.viewport_cpu_ms * 0.7: return tr("Possibly render CPU limited")

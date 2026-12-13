@@ -14,6 +14,8 @@ var runner: Node
 var results := {}
 var _path := ""
 var _source := ""
+var _changing_frame := 0
+var _peer: PacketPeerUDP
 
 func _initialize() -> void:
 	_run.call_deferred()
@@ -27,7 +29,9 @@ func _run() -> void:
 	_source = _path.path_join("private-source.mvr")
 	var generator := ProjectSettings.globalize_path("res://tests/integration/generate_performance_diagnostics_fixture.py")
 	var args := [generator, _source]
-	if not graphics or RenderingServer.get_current_rendering_method() == "forward_plus": args.append("--gobo")
+	var force_parallel := "--performance-diagnostics-async" in OS.get_cmdline_user_args()
+	if force_parallel: OS.set_environment("PERAVIZ_NATIVE_EVALUATION", "parallel")
+	if not force_parallel and (not graphics or RenderingServer.get_current_rendering_method() == "forward_plus"): args.append("--gobo")
 	test.check(OS.execute("python3", args) == 0, "Generate canonical presentation workload")
 	app = load("res://test.tscn").instantiate()
 	root.add_child(app)
@@ -60,7 +64,11 @@ func _run() -> void:
 	var lower_cases: Array[Dictionary] = runner.preflight("custom", ["isolation.scale"], "low_power")
 	test.check(lower_cases[0].skip.contains("Already at or below"), "Reduce scale never raises a lower starting scale")
 	app._performance.release_temporary("test-low-scale")
-	if graphics: await _graphical()
+	if graphics and "--performance-diagnostics-temporal" in OS.get_cmdline_user_args():
+		await _temporal_show()
+	elif graphics and force_parallel:
+		await _dynamic_show(true)
+	elif graphics: await _graphical()
 	else: _headless()
 	_export()
 	app.queue_free()
@@ -72,6 +80,15 @@ func _math() -> void:
 	test.check(sample.valid == 4 and sample.median == 25.0 and sample.throughput_fps == 40.0, "Throughput uses the sum of valid intervals")
 	test.check_close(sample.p95, 38.5, 0.001, "Percentile interpolates ranks")
 	test.check(Stats.frame_summary(PackedFloat64Array()).throughput_fps == null, "Empty input keeps unavailable metrics null")
+	var mixed := PackedFloat64Array()
+	for i in 48: mixed.append(7.5 + (i % 3) * 0.6 if i < 13 else 29.0 + (i % 5) * 0.65)
+	test.check(Stats.frame_summary(mixed).cadence.classification == "mixed_intervals", "Two separated pacing clusters are reported without assigning a cause")
+	var metrics_script := preload("res://scripts/runtime/performance/metrics.gd")
+	test.check(metrics_script._timing_status(6.5, 6.5) == "equal_freshness_unknown" and metrics_script._timing_status(NAN, 1.0) == "unavailable",
+		"Equal timing and unavailable timing are different states")
+	var rates := preload("res://scripts/runtime/performance/window_evidence.gd")
+	var reset := rates.deltas({"receiver_epoch": 1, "accepted_packets_total": 10}, {"receiver_epoch": 2, "accepted_packets_total": 11}, 1000)
+	test.check(reset.accepted_packets_total.state == "counter_epoch_changed", "Restart epochs invalidate even increasing counters")
 	var drift := Stats.compare({"mean": 10.0}, {"mean": 8.0}, {"mean": 14.0})
 	test.check(drift.confidence == "drifting_baseline" and drift.delta_ms == -4.0, "Paired comparison flags baseline drift")
 	test.check(JSON.parse_string(Export.to_json({"fps": INF})).fps == null, "Export keeps non-finite numbers unavailable")
@@ -108,7 +125,7 @@ func _graphical() -> void:
 	var original_vsync := DisplayServer.window_get_vsync_mode()
 	var original_scale := root.scaling_3d_scale
 	var original_cap := Engine.max_fps
-	var config := {"confirmed": true, "uncap": true, "warmup_s": 0.15, "sample_s": 0.35, "min_intervals": 3}
+	var config := {"confirmed": true, "workload": "held", "allow_temporal": true, "uncap": true, "warmup_s": 0.15, "sample_s": 0.35, "min_intervals": 3}
 	var selected := ["baseline.current", "isolation.scale"]
 	if forward: selected.append_array(["isolation.shafts", "isolation.footprints", "isolation.atmosphere.local_surface"])
 	test.check(runner.start("custom", selected, "low_power", config), "Start actual diagnostics on the loaded scene")
@@ -116,7 +133,7 @@ func _graphical() -> void:
 	test.check(results.get("status") == "completed", "Graphical run completes: " + str(results.get("reason")))
 	var data: Dictionary = results.duplicate(true)
 	var scale := _case(data, "isolation.scale")
-	test.check(scale.status == "measured" and scale.windows.candidate.display.scale < scale.windows.baseline_before.display.scale
+	test.check(scale.status in ["measured", "unstable"] and scale.windows.candidate.display.scale < scale.windows.baseline_before.display.scale
 		and scale.windows.candidate.frame_ms.valid > 0, "Scale case measures real draws and brackets the readback")
 	test.check(is_equal_approx(root.scaling_3d_scale, original_scale) and Engine.max_fps == original_cap
 		and DisplayServer.window_get_vsync_mode() == original_vsync, "Viewport, cap and VSync are restored")
@@ -128,19 +145,20 @@ func _graphical() -> void:
 		var shafts := _case(data, "isolation.shafts")
 		var surfaces := _case(data, "isolation.footprints")
 		var local := _case(data, "isolation.atmosphere.local_surface")
-		test.check(shafts.status == "measured" and shafts.windows.candidate.workload_start.visible_shafts == 0
+		test.check(shafts.status in ["measured", "unstable"] and shafts.windows.candidate.workload_start.visible_shafts == 0
 			and shafts.windows.baseline_after.workload_start.visible_shafts == visible, "Shaft draw layers immediately restore the held cue")
-		test.check(surfaces.status == "measured" and surfaces.windows.candidate.effective.footprint_layer_gate, "Footprint meshes are removed from camera layers independently")
+		test.check(surfaces.status in ["measured", "unstable"] and surfaces.windows.candidate.effective.footprint_layer_gate, "Footprint meshes are removed from camera layers independently")
 		for result: Dictionary in [shafts, surfaces]:
-			if result.status != "measured": continue
+			if result.status not in ["measured", "unstable"]: continue
 			var baseline: Variant = result.windows.baseline_before.gauges.draw_calls.median
 			var candidate: Variant = result.windows.candidate.gauges.draw_calls.median
 			var restored: Variant = result.windows.baseline_after.gauges.draw_calls.median
 			print("DIAGNOSTICS_DRAWS ", result.id, " ", [baseline, candidate, restored])
 			test.check(candidate != null and baseline != null and restored != null and candidate < baseline and candidate < restored,
 				"Real draw calls fall and recover at the viewport boundary")
-		test.check(local.status == "measured" and local.windows.candidate.effective.local_surface == 0 and local.windows.candidate.effective.local == 1
+		test.check(local.status in ["measured", "unstable"] and local.windows.candidate.effective.local_surface == 0 and local.windows.candidate.effective.local == 1
 			and local.windows.baseline_after.effective.local_surface == 1, "Local surface isolation retains the authored shaft region and restores froxels")
+	await _dynamic_show()
 	await _cancel_during_candidate(config)
 	results = data
 
@@ -176,9 +194,106 @@ func _light_show() -> void:
 	var listening: Dictionary = Workload.snapshot(app)
 	test.check(listening.receiver_running and listening.accepted_packets_total > 0, "Monitor reads native receive counters")
 	var passive: Array[Dictionary] = runner.preflight("custom", ["isolation.scale", "dmx.runtime"], "low_power")
-	test.check(passive[0].skip.is_empty() and not passive[1].skip.is_empty(), "Live Art-Net is observed passively and cannot start controlled mutation")
+	test.check(passive[0].skip.is_empty() and passive[1].skip.is_empty(), "Live Art-Net admits reversible graphics cases")
 	controller.stop_dmx()
 	for index in 8: await process_frame
+
+func _send_changing_cue() -> void:
+	_changing_frame += 1
+	var packet := PackedByteArray([65,114,116,45,78,101,116,0,0,80,0,14,0,0,0,0,2,0])
+	var universe := PackedByteArray()
+	universe.resize(512)
+	universe[0] = 220 if (_changing_frame / 4.0) < 2.0 or _changing_frame % 9 < 5 else 0
+	universe[1] = _changing_frame * 17 % 255
+	universe[2] = _changing_frame * 19 % 255
+	universe[3] = 180
+	universe[4] = 255
+	universe[5] = _changing_frame * 31 % 255
+	universe[6] = 40
+	packet.append_array(universe)
+	_peer.put_packet(packet)
+
+func _dynamic_show(expect_parallel: bool = false) -> void:
+	app._apply_visual_settings({Local.KEY: Local.DEFAULTS, "fake_smoke_enabled": false})
+	var controller: RefCounted = app._dmx_controller
+	test.check(controller.start_dmx(), "Start a live, changing Art-Net show")
+	_peer = PacketPeerUDP.new()
+	test.check(_peer.connect_to_host("127.0.0.1", 6454) == OK, "Connect the generated show's loopback source")
+	var sender := Timer.new()
+	root.add_child(sender)
+	sender.timeout.connect(_send_changing_cue)
+	sender.start(0.06)
+	await create_timer(0.4).timeout
+	var config := {"confirmed": true, "workload": "live", "sample_s": 0.4, "warmup_s": 0.1, "min_intervals": 3}
+	test.check(runner.start("custom", ["baseline.current"], "low_power", config), "Observe the live show")
+	await _wait_finished()
+	test.check(results.get("restoration", {}).get("state") == "not_modified" and results.restoration.same_owner_readback,
+		"Passive restoration succeeds when cue, draw and transport counters change: " + str(results.get("restoration", {})))
+	config.merge({"workload": "dynamic", "allow_input_hold": true, "allow_interrupt": true}, true)
+	test.check(runner.start("custom", ["isolation.scale", "dmx.apply_hold", "dmx.receiver_off"], "low_power", config),
+		"Run graphics, input hold and receiver interruption with the console still sending")
+	await _wait_finished()
+	var hold := _case(results, "dmx.apply_hold")
+	var off := _case(results, "dmx.receiver_off")
+	var scale := _case(results, "isolation.scale")
+	test.check(scale.status in ["exploratory", "unstable"] and scale.windows.candidate.workload_start.receiver_running,
+		"Graphics comparison keeps Art-Net active and remains exploratory")
+	var held: Dictionary = hold.get("windows", {}).get("candidate", {})
+	if expect_parallel:
+		test.check(held.get("workload_start", {}).get("native_async_presentation", false), "The hold drained the asynchronous worker without retiring it")
+	test.check(held.get("hold_verified", false) and held.get("rates", {}).get("accepted_packets_total", {}).get("delta", 0) > 0,
+		"Hold retains incoming packets and suspends the production apply boundary")
+	var stopped: Dictionary = off.get("windows", {}).get("candidate", {})
+	test.check(not stopped.is_empty() and not stopped.workload_start.receiver_running and results.restoration.receiver_running
+		and results.restoration.intervention.receiver_restart_ok, "Receiver-off runs one block and restores reception")
+	test.check(controller.diagnostic_owner.is_empty() and app.diagnostic_temporal_owner.is_empty() and
+		app._performance.snapshot().temporary_owner.is_empty(), "All session ownership is released")
+	sender.queue_free()
+	_peer.close()
+	controller.stop_dmx()
+
+func _temporal_show() -> void:
+	var fixture := _path.path_join("temporal.mvr")
+	var generator := ProjectSettings.globalize_path("res://tests/integration/generate_shutter_fixture.py")
+	test.check(OS.execute("python3", [generator, fixture, "--gobo", "--shared", "--moving"]) == 0,
+		"Generate a physical shutter, rotating gobo and moving axes")
+	await app._load_mvr_scene(fixture, "mvr", false)
+	var controller: RefCounted = app._dmx_controller
+	controller.set_universe_offset(-1, false)
+	test.check(controller.start_dmx(), "Start Art-Net for temporal intervention tests")
+	_peer = PacketPeerUDP.new()
+	test.check(_peer.connect_to_host("127.0.0.1", 6454) == OK, "Connect the test-only temporal sender")
+	await process_frame
+	var packet := PackedByteArray([65,114,116,45,78,101,116,0,0,80,0,14,0,0,0,0,2,0])
+	var universe := PackedByteArray()
+	universe.resize(512)
+	for slot in [0, 1, 2, 3]: universe[slot] = 220
+	universe[6] = 52
+	universe[7] = 128
+	universe[8] = 128
+	packet.append_array(universe)
+	for index in 6:
+		packet[12] = index + 1
+		_peer.put_packet(packet)
+		await create_timer(0.06).timeout
+	var active := Workload.snapshot(app)
+	test.check(active.active_continuous_gobo_layers > 0 and active.active_shutter_authorities > 0,
+		"Art-Net starts both native shutter and gobo motion")
+	var config := {"confirmed": true, "workload": "dynamic", "allow_temporal": true, "warmup_s": 0.1,
+		"sample_s": 0.45, "min_intervals": 3}
+	test.check(runner.start("custom", ["animation.gobo", "animation.shutter"], "low_power", config), "Temporal tests run with Art-Net on")
+	await _wait_finished()
+	var gobo := _case(results, "animation.gobo")
+	var shutter := _case(results, "animation.shutter")
+	var gobo_window: Dictionary = gobo.get("windows", {}).get("candidate", {})
+	var shutter_window: Dictionary = shutter.get("windows", {}).get("candidate", {})
+	test.check(not gobo_window.is_empty() and gobo_window.owners.gobo_held and gobo_window.owners_end.gobo_held,
+		"Gobo pause is active through the entire sampled window")
+	test.check(not shutter_window.is_empty() and shutter_window.rates.shutter_ticks_total.delta == 0
+		and shutter.windows.baseline_after.rates.shutter_ticks_total.delta > 0, "Autonomous shutter work stops and resumes")
+	test.check(results.restoration.state == "restored" and controller.is_dmx_enabled(), "Both temporal owners restore while receiver stays enabled")
+	controller.stop_dmx()
+	_peer.close()
 
 func _cancel_during_candidate(config: Dictionary) -> void:
 	test.check(runner.start("custom", ["isolation.scale"], "low_power", config), "Can start a second run")

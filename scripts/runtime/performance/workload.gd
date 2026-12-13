@@ -38,7 +38,12 @@ static func snapshot(viewer: Node, inventory: bool = false) -> Dictionary:
 		"shutter_evaluations_total": native.get("shutter_waveform_evaluations"),
 		"active_continuous_gobo_layers": gobo._active_continuous_layers.size(),
 		"native_presentation_bytes": native.get("native_buffer_bytes"),
-		"visible_shafts": null, "bound_shafts": null, "visible_realtime_lights": null,
+		"visible_shafts": null, "bound_shafts": null, "bound_custom_footprints": dense._footprints.volumes.size() if dense != null else null, "visible_realtime_lights": null,
+		"receiver_epoch": controller.diagnostic_receiver_epoch, "pump_apply_calls_total": controller.diagnostic_apply_calls,
+		"receiver_restart_downtime_us": controller.diagnostic_downtime_us, "receiver_resume_first_packet_us": controller.diagnostic_first_packet_us if controller.diagnostic_first_packet_us > 0 else null,
+		"receiver_restart_failed": controller.diagnostic_restart_failed,
+		"shutter_ticks_total": native.get("shutter_ticks"),
+		"daylight_moving": _daylight_moving(viewer.day_night_environment_controller),
 		"receiver_running": controller.is_dmx_enabled(), "receiving_signal": controller._last_receiving_signal,
 		"last_packet_ms_ago": stats.get("last_packet_ms_ago"), "accepted_packets_total": stats.get("valid_artdmx_accepted"),
 		"relevant_packets_total": stats.get("relevant_packets"), "relevant_updates_total": stats.get("relevant_state_updates"),
@@ -69,19 +74,41 @@ static func snapshot(viewer: Node, inventory: bool = false) -> Dictionary:
 	# Packet history alone cannot prove a displayed held cue.
 	return result
 
-static func static_reason(viewer: Node, sample: Dictionary) -> String:
-	if not ready(viewer): return "A ready canonical show is required."
-	if sample.receiver_running: return "Art-Net is running. Use passive capture or stop reception yourself before starting a comparison."
-	if sample.active_shutter_authorities == null and viewer._dmx_controller.get_render_diagnostic_mode() != "transforms-only":
-		return "The current presentation has no verified temporal inventory."
-	if sample.active_continuous_gobo_layers > 0 or int(sample.get("active_shutter_authorities", 0) if sample.active_shutter_authorities != null else 0) > 0:
-		return "Held shutter or gobo programs are moving. Use passive capture or set a static lighting cue."
-	var sky: DayNightEnvironmentController = viewer.day_night_environment_controller
-	if sky != null and sky.enabled and sky.use_continuous_cycle and sky.auto_advance and sky._fixed.is_empty():
-		return "The daylight cycle is moving. Pause it for controlled measurements."
-	if bool(viewer.performance_snapshot().smoke.atmosphere_animation_active):
-		return "Atmospheric smoke is animated. Pause its motion in Visual Settings for controlled comparisons."
-	return ""
+static func isolation_readback(viewer: Node) -> Dictionary:
+	var dense := adapter(viewer)
+	var layers: Dictionary = dense.diagnostic_layer_readback() if dense != null else {}
+	var local: RefCounted = viewer._extinction._local
+	var daylight: DayNightEnvironmentController = viewer.day_night_environment_controller
+	var controller: RefCounted = viewer._dmx_controller
+	return {"layers": layers, "local_owner": local.diagnostic_owner, "local_suppressed": local.diagnostic_suppress,
+		"local_surface_suppressed": local.diagnostic_suppress_surface,
+		"temporal_owner": viewer.diagnostic_temporal_owner, "gobo_held": viewer.diagnostic_gobo_hold,
+		"shutter_held": viewer.diagnostic_shutter_hold, "smoke_held": viewer._fake_smoke.diagnostic_motion_hold,
+		"daylight_held": daylight.diagnostic_time_hold if daylight != null else false,
+		"transport_owner": controller.diagnostic_owner, "transport": controller.diagnostic_transport}
+
+static func controlled_boundary(viewer: Node, workload: Dictionary) -> bool:
+	var readback := isolation_readback(viewer)
+	return readback.temporal_owner == "diagnostics" and readback.gobo_held and readback.shutter_held and readback.smoke_held and (
+		viewer.day_night_environment_controller == null or readback.daylight_held) and (
+		not workload.receiver_running or readback.transport == "hold")
+
+static func restoration_signature(context: Dictionary) -> Dictionary:
+	var settings: Dictionary = context.settings
+	var readback: Dictionary = context.owners.duplicate(true)
+	var layers: Dictionary = readback.layers
+	layers.erase("shafts_hidden")
+	layers.erase("footprints_hidden")
+	var parameters := {}
+	for key in settings.parameters:
+		parameters[key] = settings.parameters[key].effective
+	return {"parameters": parameters, "display": owned_display(context.display), "owners": readback, "smoke": settings.smoke,
+		"fog": settings.extinction, "native_fog": context.workload.native_fog, "bloom": context.workload.bloom,
+		"receiver_running": context.workload.receiver_running, "lease_owner": settings.temporary_owner}
+
+static func owned_display(display_state: Dictionary) -> Dictionary:
+	return {"scale": display_state.scale, "aa": display_state.screen_space_aa, "fps_cap": display_state.fps_cap,
+		"vsync": display_state.vsync, "viewport_px": display_state.viewport_px, "projection": display_state.projection}
 
 static func set_local_gate(viewer: Node, gate: String) -> void:
 	var local: RefCounted = viewer._extinction._local
@@ -104,11 +131,20 @@ static func display(viewer: Node) -> Dictionary:
 	var size := viewport.get_visible_rect().size
 	var scale := viewport.scaling_3d_scale
 	return {"viewport_px": [int(size.x), int(size.y)], "internal_estimate_px": [roundi(size.x * scale), roundi(size.y * scale)],
-		"screen_px": _screen_size(), "scale": scale, "screen_space_aa": int(viewport.screen_space_aa),
+		"screen_px": _screen_size(), "scale": scale, "configured_viewport_aa": int(viewport.screen_space_aa),
+		"screen_space_aa": 0 if RenderingServer.get_current_rendering_method() == "gl_compatibility" else int(viewport.screen_space_aa),
 		"fps_cap": Engine.max_fps, "vsync": int(DisplayServer.window_get_vsync_mode()) if DisplayServer.get_name() != "headless" else null,
-		"projection": int(viewer.camera.projection)}
+		"projection": int(viewer.camera.projection), "refresh_hz": _refresh_rate()}
+
+static func _daylight_moving(sky: DayNightEnvironmentController) -> bool:
+	return sky != null and sky.enabled and sky.use_continuous_cycle and sky.auto_advance and sky._fixed.is_empty() and not sky.diagnostic_time_hold
 
 static func _screen_size() -> Variant:
 	if DisplayServer.get_name() == "headless": return null
 	var size := DisplayServer.screen_get_size()
 	return [size.x, size.y]
+
+static func _refresh_rate() -> Variant:
+	if DisplayServer.get_name() == "headless": return null
+	var rate := DisplayServer.screen_get_refresh_rate()
+	return rate if rate > 0 else null

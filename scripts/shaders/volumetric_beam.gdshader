@@ -15,6 +15,7 @@ render_mode unshaded, blend_premul_alpha, cull_disabled, depth_draw_never, shado
 
 // Shared presentation only; the uniform branch skips all smoke work when off.
 global uniform bool peraviz_fake_smoke_enabled;
+global uniform bool peraviz_fake_smoke_hold;
 global uniform vec3 peraviz_fake_smoke_shape; // density, variation, inverse tile metres
 global uniform vec3 peraviz_fake_smoke_velocity; // world metres/second
 global uniform sampler3D peraviz_fake_smoke_noise : filter_linear_mipmap, repeat_enable;
@@ -76,11 +77,11 @@ void vertex() {
 	// All vertices see the same bounded world-space phase. Time and warp work
 	// are independent of view direction and the fixture's optical transform.
 	if (peraviz_fake_smoke_enabled && peraviz_fake_smoke_shape.y > 0.0 && peraviz_fake_smoke_field_mode != 0) {
-		smoke_primary_phase = fract(TIME * peraviz_fake_smoke_primary_rate);
+		smoke_primary_phase = fract((peraviz_fake_smoke_hold ? 0.0 : TIME) * peraviz_fake_smoke_primary_rate);
 		if (peraviz_fake_smoke_field_mode == 2) {
-			smoke_detail_phase = fract(TIME * peraviz_fake_smoke_detail_rate);
+			smoke_detail_phase = fract((peraviz_fake_smoke_hold ? 0.0 : TIME) * peraviz_fake_smoke_detail_rate);
 			if (peraviz_fake_smoke_warp.x > 0.0) {
-				vec2 cycle = fract(TIME * peraviz_fake_smoke_warp.yz) * TAU;
+				vec2 cycle = fract((peraviz_fake_smoke_hold ? 0.0 : TIME) * peraviz_fake_smoke_warp.yz) * TAU;
 				smoke_warp_direction = vec3(sin(cycle.x), cos(cycle.y), sin(cycle.x + cycle.y)) * (0.28 * peraviz_fake_smoke_warp.x);
 			}
 		}
@@ -127,7 +128,7 @@ void vertex() {
 // gradients computed once before any fragment-local interval decision.
 float atmosphere_field(vec3 world_sample, vec3 dx, vec3 dy, bool use_gradients) {
 	if (peraviz_fake_smoke_field_mode == 0) {
-		vec3 field = (world_sample - peraviz_fake_smoke_velocity * TIME) * peraviz_fake_smoke_shape.z;
+		vec3 field = (world_sample - peraviz_fake_smoke_velocity * (peraviz_fake_smoke_hold ? 0.0 : TIME)) * peraviz_fake_smoke_shape.z;
 		return textureLod(peraviz_fake_smoke_noise, field, 0.0).r;
 	}
 	vec3 field = world_sample * peraviz_fake_smoke_shape.z;

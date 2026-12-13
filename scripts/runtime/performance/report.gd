@@ -3,7 +3,7 @@ extends RefCounted
 const CSV_COLUMNS := ["id", "status", "reason", "window", "paired_baseline_before", "paired_baseline_after",
 	"valid_intervals", "duration_ms", "throughput_fps", "median_ms", "p95_ms", "p99_ms",
 	"cpu_valid", "cpu_median_ms", "gpu_valid", "gpu_median_ms", "fps_cap", "vsync",
-	"cold_switch_ms", "first_draw_ms", "delta_ms", "delta_percent", "drift_percent", "confidence"]
+	"cold_switch_ms", "first_draw_ms", "delta_ms", "delta_percent", "drift_percent", "confidence", "workload_policy", "consumer_gate", "held_verified", "window_validity", "render_epoch"]
 
 static func export_zip(path: String, report: Dictionary) -> Error:
 	var temporary := path + "." + Crypto.new().generate_random_bytes(8).hex_encode() + ".partial"
@@ -68,7 +68,8 @@ static func to_csv(report: Dictionary) -> String:
 				frame.get("valid"), frame.get("duration_ms"), frame.get("throughput_fps"), frame.get("median"), frame.get("p95"),
 				frame.get("p99"), cpu.get("valid"), cpu.get("median"), gpu.get("valid"), gpu.get("median"), window.display.fps_cap,
 				window.display.vsync, window.get("cold_switch_ms"), window.get("first_draw_ms"), comparison.get("delta_ms"),
-				comparison.get("delta_percent"), comparison.get("baseline_drift_percent"), comparison.get("confidence")]))
+				comparison.get("delta_percent"), comparison.get("baseline_drift_percent"), comparison.get("confidence"), window.get("workload_policy"),
+				window.get("consumer_gate"), window.get("held_verified"), window.status, window.get("workload_start", {}).get("receiver_epoch")]))
 	return "".join(lines)
 
 static func to_log(report: Dictionary) -> String:
@@ -80,7 +81,7 @@ static func to_log(report: Dictionary) -> String:
 		"Effect isolation can change visible quality. Deltas interact and are not additive. Capped results do not estimate uncapped throughput.",
 		"GPU timings are delayed and may be absent. Software-rendered results do not represent physical GPU performance."])
 	for result: Dictionary in report.get("cases", []):
-		lines.append("%s · %s %s" % [result.id, result.status, result.get("reason", "")])
+		lines.append("%s · %s · %s %s" % [result.id, result.status, result.get("workload_policy", result.get("lighting_policy", "")), result.get("reason", "")])
 		for item: Dictionary in result.get("comparisons", []): lines.append("  " + JSON.stringify(item))
 		for window: Dictionary in result.get("windows", {}).values():
 			lines.append("  %s · frames %s · cold %s ms · first draw %s ms" % [

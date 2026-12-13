@@ -23,6 +23,7 @@ public:
     void set_trace(bool enabled);
     bool active() const;
     bool failed() const;
+    bool drained() const;
     void stop();
     void reclaim(DensePresentationState &state,RenderGroupProjection &projection);
     uint64_t binding_generation() const;

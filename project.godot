@@ -116,6 +116,10 @@ peraviz_region_optics_3={
 "value": Vector4(0, 0, 0, 0)
 }
 
+peraviz_fake_smoke_hold={
+"type": "bool",
+"value": false
+}
 peraviz_fake_smoke_enabled={
 "type": "bool",
 "value": false

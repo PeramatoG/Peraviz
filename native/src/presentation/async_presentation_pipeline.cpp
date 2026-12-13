@@ -37,6 +37,7 @@ struct AsyncPresentationPipeline::Impl {
     std::unordered_map<int,size_t> input_indices;
     std::vector<uint64_t> consumed_sequences;
     std::atomic<int> queued_input{-1},ready_output{-1};
+    std::atomic<uint64_t> published_generation{0};
     std::atomic<bool> stopping{false},failed{false},trace{false};
     std::mutex wake_mutex;
     std::condition_variable wake;
@@ -156,7 +157,9 @@ struct AsyncPresentationPipeline::Impl {
                 for (;;) {
                     if (stopping.load()) break;
                     int none=-1;
-                    if (ready_output.compare_exchange_strong(none,output,std::memory_order_release,std::memory_order_relaxed)) { break; }
+                    if (ready_output.compare_exchange_strong(none,output,std::memory_order_release,std::memory_order_relaxed)) {
+                        published_generation.store(generation,std::memory_order_release); break;
+                    }
                     std::unique_lock<std::mutex> lock(wake_mutex); wake.wait_for(lock,std::chrono::milliseconds(2));
                 }
             }
@@ -212,6 +215,15 @@ void AsyncPresentationPipeline::set_trace(bool enabled) { impl_->trace.store(ena
 bool AsyncPresentationPipeline::active() const { return !impl_->stopping.load(std::memory_order_acquire) && !impl_->failed.load(std::memory_order_acquire); }
 // Exposes failure without allowing a partial result to publish.
 bool AsyncPresentationPipeline::failed() const { return impl_->failed.load(std::memory_order_acquire); }
+// Read the producer generation only on its thread, after pumping new RX input has stopped.
+bool AsyncPresentationPipeline::drained() const {
+    const auto &p=*impl_;
+    return active() && !p.producer_dirty && p.published_generation.load(std::memory_order_acquire)==p.producer_generation &&
+        p.ready_output.load(std::memory_order_acquire)==-1 &&
+        std::all_of(p.outputs.begin(),p.outputs.end(),[](const auto &bank) {
+            return bank.status.load(std::memory_order_acquire)==Impl::Free;
+        });
+}
 // Cancels before joining so old generations cannot become visible during native retirement.
 void AsyncPresentationPipeline::stop() {
     auto &p=*impl_; if (p.retired) return;
