@@ -71,6 +71,9 @@ func _run() -> void:
 	elif graphics: await _graphical()
 	else: _headless()
 	_export()
+	if graphics and Workload.ready(app):
+		app._clear_scene()
+		await process_frame
 	app.queue_free()
 	await process_frame
 	test.finish(self)

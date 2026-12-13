@@ -130,6 +130,7 @@ func start(mode: String, selected: Array, profile: String, config: Dictionary) -
 	if exclusive and not _apply_requests({}):
 		_finish("failed", "Another presentation lease is active.")
 		return true
+	_viewer._dmx_controller.diagnostic_count_apply = true
 	metrics.subscribe(OWNER)
 	metrics.drawn.connect(_on_draw)
 	_viewer._performance.requested_changed.connect(_on_requested)
@@ -200,7 +201,9 @@ func _process(_delta: float) -> void:
 func _stable() -> bool:
 	if _viewer._scene_load_generation != _generation or _viewer._scene_loading or _viewer._dmx_controller.is_rebuilding() or _viewer.app_shell.document.is_busy(): return false
 	if not _camera.is_equal_approx(_viewer.camera.global_transform) or _projection != _camera_properties(): return false
-	if Workload.display(_viewer).viewport_px != _before.display.viewport_px: return false
+	var current_display := Workload.display(_viewer)
+	if current_display.viewport_px != _before.display.viewport_px: return false
+	if not _window.is_empty() and Workload.owned_display(current_display) != Workload.owned_display(_window.display): return false
 	if _viewer.get_window().mode == Window.MODE_MINIMIZED or _viewer._project_visual_settings != _visual_baseline: return false
 	if _viewer._active_beam_renderer != _presentation: return false
 	if _presentation != null and _presentation.get("_resource_revision") != _presentation_revision: return false
@@ -293,6 +296,8 @@ func _publish_window() -> void:
 		"overrides": _requested_overrides, "consumer_gate": gate, "effective": effective, "display": context.display,
 		"workload_start": context.workload, "effective_settings": context.settings, "owners": context.owners,
 		"workload_policy": _row.workload, "held_verified": held_verified,
+		"atmosphere_ownership_changed": context.settings.extinction.local_atmosphere_backend != _before.settings.extinction.local_atmosphere_backend or
+			context.settings.extinction.atmospheric_extinction_backend != _before.settings.extinction.atmospheric_extinction_backend,
 		"capped_or_vsync": context.display.fps_cap > 0 or context.display.vsync != DisplayServer.VSYNC_DISABLED or
 			context.settings.parameters.fps.source == "command_line"}
 	_changed = ready_us
@@ -429,6 +434,7 @@ func _finish(status: String, reason: String = "") -> void:
 	set_process(false)
 	if metrics.drawn.is_connected(_on_draw): metrics.drawn.disconnect(_on_draw)
 	metrics.unsubscribe(OWNER)
+	_viewer._dmx_controller.diagnostic_count_apply = false
 	if _viewer._performance.requested_changed.is_connected(_on_requested): _viewer._performance.requested_changed.disconnect(_on_requested)
 	if _viewer._appearance.changed.is_connected(_on_requested): _viewer._appearance.changed.disconnect(_on_requested)
 	var document: RefCounted = _viewer.app_shell.document

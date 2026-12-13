@@ -102,7 +102,11 @@ static func restoration_signature(context: Dictionary) -> Dictionary:
 	var parameters := {}
 	for key in settings.parameters:
 		parameters[key] = settings.parameters[key].effective
-	return {"parameters": parameters, "display": owned_display(context.display), "owners": readback, "smoke": settings.smoke,
+	var smoke := {}
+	for key in ["atmosphere_enabled", "atmosphere_field_mode", "atmosphere_animation_active", "atmosphere_sampling_quality",
+		"atmosphere_max_density_lookups", "atmosphere_directional_scattering_enabled", "atmosphere_anisotropy"]:
+		smoke[key] = settings.smoke.get(key)
+	return {"parameters": parameters, "display": owned_display(context.display), "owners": readback, "smoke": smoke,
 		"fog": settings.extinction, "native_fog": context.workload.native_fog, "bloom": context.workload.bloom,
 		"receiver_running": context.workload.receiver_running, "lease_owner": settings.temporary_owner}
 
@@ -110,14 +114,16 @@ static func owned_display(display_state: Dictionary) -> Dictionary:
 	return {"scale": display_state.scale, "aa": display_state.screen_space_aa, "fps_cap": display_state.fps_cap,
 		"vsync": display_state.vsync, "viewport_px": display_state.viewport_px, "projection": display_state.projection}
 
-static func set_local_gate(viewer: Node, gate: String) -> void:
+static func set_local_gate(viewer: Node, owner: String, gate: String) -> bool:
 	var local: RefCounted = viewer._extinction._local
+	if owner.is_empty() or local.diagnostic_owner != owner: return false
 	var suppress := gate == "local"
 	var surface := gate == "local_surface"
-	if local.diagnostic_suppress == suppress and local.diagnostic_suppress_surface == surface: return
+	if local.diagnostic_suppress == suppress and local.diagnostic_suppress_surface == surface: return true
 	local.diagnostic_suppress = suppress
 	local.diagnostic_suppress_surface = surface
 	Updates.apply_environment(viewer, {Local.KEY: true}, false)
+	return local.diagnostic_suppress == suppress and local.diagnostic_suppress_surface == surface
 
 static func build_info(viewer: Node) -> Dictionary:
 	var loader: Object = viewer._loader

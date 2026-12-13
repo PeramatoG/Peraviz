@@ -60,13 +60,13 @@ func install(row: Dictionary, candidate: bool) -> bool:
 		var adapter := Workload.adapter(_viewer)
 		if adapter == null or not adapter.acquire_diagnostic_layers(OWNER): return false
 		_adapter = adapter
-		_adapter.set_diagnostic_consumers(gate != "footprints", gate != "shafts")
+		if not _adapter.set_diagnostic_consumers(OWNER, gate != "footprints", gate != "shafts"): return false
 	if gate in ["local", "local_surface", "combined"]:
 		var local: RefCounted = _viewer._extinction._local
 		if not local.diagnostic_owner.is_empty(): return false
 		local.diagnostic_owner = OWNER
 		_owns_local = true
-		Workload.set_local_gate(_viewer, "local" if gate == "combined" else gate)
+		if not Workload.set_local_gate(_viewer, OWNER, "local" if gate == "combined" else gate): return false
 	if needs_temporal(row) and not _owns_temporal and (candidate or _held):
 		if not _viewer.diagnostic_temporal_owner.is_empty(): return false
 		_viewer.diagnostic_temporal_owner = OWNER
@@ -94,7 +94,7 @@ func release(window_only: bool = false) -> bool:
 		if _viewer._extinction._local.diagnostic_owner != OWNER:
 			_layers_restored = false
 		else:
-			Workload.set_local_gate(_viewer, "")
+			_layers_restored = Workload.set_local_gate(_viewer, OWNER, "") and _layers_restored
 			_viewer._extinction._local.diagnostic_owner = ""
 	if _owns_temporal and not (_held and window_only):
 		_owns_temporal = false

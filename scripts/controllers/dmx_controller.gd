@@ -67,6 +67,7 @@ var _diagnostic_stopped_us := 0
 var diagnostic_downtime_us := 0
 var diagnostic_restart_failed := false
 var diagnostic_apply_calls := 0
+var diagnostic_count_apply := false
 var _diagnostic_user_intent: Variant
 var _diagnostic_restart_packet_count := 0
 
@@ -350,6 +351,7 @@ func _set_dmx_enabled(enabled: bool, diagnostic: bool = false) -> bool:
 		_emit_dmx_status(true, false)
 		return true
 
+	if _dmx_receiver.is_running(): diagnostic_receiver_epoch += 1
 	_dmx_receiver.stop()
 	_reset_stopped_dmx_state()
 	return true
@@ -374,7 +376,7 @@ func _on_dmx_monitor_closed() -> void:
 		_dmx_monitor_window.hide()
 
 func begin_diagnostic_transport(owner: String, target: String) -> bool:
-	if owner.is_empty() or not diagnostic_owner.is_empty() or not is_dmx_enabled() or is_rebuilding(): return false
+	if owner.is_empty() or target not in ["hold", "off"] or not diagnostic_owner.is_empty() or not is_dmx_enabled() or is_rebuilding(): return false
 	var adapter: RefCounted = _owner._fixture_light_apply_service._dense_adapter
 	if adapter == null or not adapter.is_installed() or not adapter._native.has_method("diagnostic_input_drained"): return false
 	diagnostic_owner = owner
@@ -502,7 +504,7 @@ func _poll_and_apply_latest_dmx_controls(delta_sec: float) -> void:
 		push_error("PeravizVisualRuntime apply hook is required for live DMX visualization.")
 		_apply_fixture_time_tick(delta_sec)
 		return
-	diagnostic_apply_calls += 1
+	if diagnostic_count_apply: diagnostic_apply_calls += 1
 	apply_stats = _owner._apply_dmx_visual_frame(_dmx_fixture_runtime, _dmx_receiver, delta_sec)
 	var tick_usec: int = max(Time.get_ticks_usec() - decode_phase_start, 0)
 	_apply_collected_dmx_controls(apply_stats, tick_usec, delta_sec)
