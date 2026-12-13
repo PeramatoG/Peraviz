@@ -198,7 +198,7 @@ protection, view-column model and cap-free shell remain in force.
 
 ### Running the comparison
 
-Use Godot 4.7.1 with a graphics display and the Forward+ rendering method.
+Use the pinned Godot editor with a graphics display and the Forward+ rendering method.
 
 ```sh
 godot --path . --rendering-method forward_plus --script res://tests/manual/beam_aperture_audit.gd -- \

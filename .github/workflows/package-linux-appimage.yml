@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/package-linux-appimage.yml'
+      - '.github/scripts/validate_godot_compatibility.py'
       - 'packaging/linux/**'
       - 'export_presets.cfg'
       - 'peraviz.gdextension'
@@ -36,7 +37,6 @@ jobs:
       run:
         shell: bash
     env:
-      GODOT_VERSION: '4.7.1'
       VCPKG_COMMIT: '9d7f79f56ae1a9b4704d6a7fb8237e347a974133'
       VCPKG_ROOT: ${{ github.workspace }}/.tools/vcpkg
       VCPKG_DOWNLOADS: ${{ github.workspace }}/.cache/vcpkg-downloads
@@ -66,6 +66,9 @@ jobs:
         uses: actions/checkout@v4
         with:
           persist-credentials: false
+
+      - name: Read and validate Godot contract
+        run: python3 .github/scripts/validate_godot_compatibility.py --github-env
 
       - name: Prepare version, paths and source summary
         run: |
@@ -120,21 +123,22 @@ jobs:
       - name: Install matching Godot Linux editor and export templates
         run: |
           set -euo pipefail
-          release="https://github.com/godotengine/godot-builds/releases/download/$GODOT_VERSION-stable"
-          prefix="Godot_v$GODOT_VERSION-stable"
-          mkdir -p .tools/godot out/godot-templates
+          release="$GODOT_RELEASE_URL"
+          prefix="$GODOT_PREFIX"
+          mkdir -p "$GODOT_DIR" out/godot-templates
           curl --fail --location --retry 3 "$release/$prefix"_linux.x86_64.zip -o out/godot-editor.zip
-          unzip -q out/godot-editor.zip -d .tools/godot
-          godot_bin="$GITHUB_WORKSPACE/.tools/godot/$prefix"_linux.x86_64
+          unzip -q out/godot-editor.zip -d "$GODOT_DIR"
+          godot_bin="$GITHUB_WORKSPACE/$GODOT_DIR/$prefix"_linux.x86_64
           chmod +x "$godot_bin"
           "$godot_bin" --version | tee "$LOG_DIR/godot-version.log"
-          grep -q "^$GODOT_VERSION.stable" "$LOG_DIR/godot-version.log"
+          python3 .github/scripts/validate_godot_compatibility.py --verify-engine "$(cat "$LOG_DIR/godot-version.log")"
           echo "GODOT_BIN=$godot_bin" >> "$GITHUB_ENV"
 
           curl --fail --location --retry 3 "$release/$prefix"_export_templates.tpz -o out/godot-templates.tpz
           unzip -q out/godot-templates.tpz -d out/godot-templates
+          test "$(cat out/godot-templates/templates/version.txt)" = "$GODOT_TEMPLATE_VERSION"
           test -s out/godot-templates/templates/linux_release.x86_64
-          template_dir="$HOME/.local/share/godot/export_templates/$GODOT_VERSION.stable"
+          template_dir="$HOME/.local/share/godot/export_templates/$GODOT_TEMPLATE_VERSION"
           mkdir -p "$template_dir"
           cp -a out/godot-templates/templates/. "$template_dir/"
           test -s "$template_dir/linux_release.x86_64"
@@ -172,7 +176,7 @@ jobs:
           file dist/Peraviz/Peraviz | tee "$LOG_DIR/exported-file.log"
           file dist/Peraviz/bin/libperaviz_native.so | tee -a "$LOG_DIR/exported-file.log"
           test -s dist/Peraviz/Peraviz.pck
-          python3 packaging/linux/check_shader_pack.py dist/Peraviz/Peraviz.pck \
+          python3 packaging/linux/check_shader_pack.py dist/Peraviz/Peraviz.pck --engine-version "$GODOT_VERSION" \
             | tee "$LOG_DIR/exported-shaders.log"
 
       - name: Build AppDir and bundle dependencies with pinned linuxdeploy

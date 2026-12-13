@@ -262,7 +262,7 @@ bounded support, monotonic radial/axial profiles, mandatory tail, native open
 footprints with shaft gain zero, cached softness/source immutability, topology
 coverage bounds and existing camera/roll/parity/blackout/held-state synchronization.
 
-Run the real Forward+ review fixtures with Godot 4.7.1:
+Run the real Forward+ review fixtures with the pinned Godot editor:
 
 ```
 godot --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy \

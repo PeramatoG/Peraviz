@@ -1,5 +1,7 @@
 # Peraviz v0.x.x
 
+- Updated the reference editor, native bindings and package exports to Godot 4.8 stable.
+
 - Added a Performance Monitor and cancellable diagnostics for the loaded show, with local ZIP bundles containing JSON, CSV and a readable log.
 - Performance Diagnostics can now compare rendering settings while an animated show receives Art-Net. Optional approved holds isolate input or motion, and the report distinguishes changing lighting from a failed restoration.
 

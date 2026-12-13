@@ -248,7 +248,7 @@ visualizer-only override.
 
 ## Windows manual release checklist
 
-Run with Godot 4.7.1 and the matching extension. Repeat at 1366×768, 1920×1080
+Run with the pinned Godot editor and the matching extension. Repeat at 1366×768, 1920×1080
 and 2560×1440, with Windows DPI 100%, 125%, 150% and both monitors if available.
 
 1. Start with a clean preference file; check debug tools/FPS are absent. Open a

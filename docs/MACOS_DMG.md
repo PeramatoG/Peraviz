@@ -8,7 +8,7 @@ The separate [macOS 26 workflow](../.github/workflows/package-macos26.yml):
 
 1. Uses the same pinned vcpkg revision as the Windows and Linux packaging jobs, with the native `arm64-osx` triplet and macOS 13 minimum for the native binary.
 2. Compiles `bin/libperaviz_native.dylib` with CMake in Release mode and validates its ARM64 Mach-O architecture.
-3. Downloads the exact Godot 4.7.1 editor and matching macOS export templates.
+3. Downloads the pinned editor and matching official export templates. The archive provides a dedicated ARM64 executable for the export preset.
 4. Exports the `macOS ARM64` preset and checks the actual app bundle, project PCK, embedded native GDExtension, version and bundle identifier.
 5. Copies project licensing notices, signs the full app ad hoc and tests it **headlessly on a macOS ARM64 runner**, requiring the normal splash-to-Viewer transition.
 6. Builds and mounts a `.dmg`, verifies its bundle signature, and uploads a portable `.app.zip` and DMG to GitHub Actions.

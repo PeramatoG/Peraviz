@@ -14,12 +14,15 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 90
     env:
-      GODOT_VERSION: '4.7.1'
       PERAVIZ_VCPKG_ROOT: ${{ github.workspace }}\.tools\vcpkg
       VCPKG_DOWNLOADS: ${{ github.workspace }}\.cache\downloads
       VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}\.cache\binary,readwrite
     steps:
       - uses: actions/checkout@v4
+      - name: Read and validate Godot contract
+        shell: pwsh
+        run: python .github/scripts/validate_godot_compatibility.py --github-env
+
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
@@ -56,9 +59,8 @@ jobs:
       - name: Download Godot and export templates
         shell: pwsh
         run: |
-          $v = $env:GODOT_VERSION
-          $url = "https://github.com/godotengine/godot-builds/releases/download/$v-stable"
-          $prefix = "Godot_v$v-stable"
+          $url = $env:GODOT_RELEASE_URL
+          $prefix = $env:GODOT_PREFIX
           $directory = Join-Path $env:RUNNER_TEMP 'godot'
           New-Item -ItemType Directory -Force -Path $directory | Out-Null
           $editorZip = Join-Path $env:RUNNER_TEMP 'editor.zip'
@@ -69,14 +71,21 @@ jobs:
           if (-not (Test-Path $godotGui)) { throw 'Godot editor executable missing' }
           if (-not (Test-Path $godot)) { throw 'Godot console executable missing' }
           # Windows CI must invoke Godot's console wrapper for reliable output and exit codes.
+          $editorVersion = (& $godot --version | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0) { throw 'Godot version check failed' }
+          python .github/scripts/validate_godot_compatibility.py --verify-engine $editorVersion
+          if ($LASTEXITCODE -ne 0) { throw 'Godot does not match the repository contract' }
           "GODOT_BIN=$godot" >> $env:GITHUB_ENV
           $templatesZip = Join-Path $env:RUNNER_TEMP 'templates.zip'
           $expanded = Join-Path $env:RUNNER_TEMP 'template-extract'
           Invoke-WebRequest "$url/$($prefix)_export_templates.tpz" -OutFile $templatesZip
           Expand-Archive $templatesZip -DestinationPath $expanded
           $source = Join-Path $expanded 'templates'
-          $dest = Join-Path $env:APPDATA "Godot/export_templates/$v.stable"
+          $dest = Join-Path $env:APPDATA "Godot/export_templates/$env:GODOT_TEMPLATE_VERSION"
           if (-not (Test-Path $source)) { throw 'Templates archive layout mismatch' }
+          if ((Get-Content (Join-Path $source 'version.txt') -Raw).Trim() -ne $env:GODOT_TEMPLATE_VERSION) {
+            throw 'Export templates do not match the repository contract'
+          }
           New-Item -ItemType Directory -Force -Path $dest | Out-Null
           Copy-Item (Join-Path $source '*') $dest -Recurse
           if (-not (Test-Path (Join-Path $dest 'windows_release_x86_64.exe'))) { throw 'Release template missing' }

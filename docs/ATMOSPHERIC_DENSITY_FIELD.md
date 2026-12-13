@@ -55,7 +55,7 @@ contrast and the periodic tile remain visible factors when tuning a scene.
 | Improved maximum | 0.984313725 |
 | Improved variance | 0.019947160 |
 
-To regenerate the precomputed atlas, use the project's pinned Godot 4.7.1
+To regenerate the precomputed atlas, use the project's pinned Godot editor
 build. The generator always reads the committed Legacy asset and only
 writes the improved atlas. Use `-- --out=/tmp/atmospheric-density.res`
 to generate a separate comparison file.

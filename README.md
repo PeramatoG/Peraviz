@@ -92,8 +92,8 @@ The [GDTF support matrix](docs/gdtf-support-matrix.md), [development release not
 
 ## Build and run
 
-- **Godot runtime/editor:** 4.7.1 stable
-- **GDExtension API:** Godot 4.7, using the pinned `godot-cpp` revision in [GodotCompatibility.cmake](native/cmake/GodotCompatibility.cmake).
+- **Godot runtime/editor:** 4.8 stable
+- **GDExtension API:** Godot 4.8, using the pinned `godot-cpp` revision in [GodotCompatibility.cmake](native/cmake/GodotCompatibility.cmake).
 - **Build tools:** CMake, compatible C++ compiler, Ninja for the commands below, and vcpkg for native dependencies.
 
 ### Windows (x64)

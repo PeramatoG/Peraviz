@@ -12,7 +12,7 @@ config_version=5
 
 config/name="Peraviz"
 run/main_scene="res://startup_splash.tscn"
-config/features=PackedStringArray("4.7", "Forward Plus")
+config/features=PackedStringArray("4.8", "Forward Plus")
 boot_splash/bg_color=Color(0.055, 0.055, 0.065, 1)
 boot_splash/show_image=false
 boot_splash/image="res://assets/peraviz_splash.png"
@@ -24,6 +24,7 @@ config/windows_native_icon="res://assets/icons/app/peraviz_app.ico"
 window/size/viewport_width=1366
 window/size/viewport_height=768
 window/size/resizable=false
+window/size/enable_toggle_fullscreen_shortcut=false
 window/size/borderless=true
 window/size/window_width_override=1366
 window/size/window_height_override=768
