@@ -101,7 +101,7 @@ def main() -> int:
         runtime = contract["PERAVIZ_GODOT_RUNTIME_VERSION"]
         if args.runtime:
             print(runtime)
-        elif args.verify_engine:
+        elif args.verify_engine is not None:
             verify_engine(args.verify_engine, runtime)
         else:
             validate(contract)
