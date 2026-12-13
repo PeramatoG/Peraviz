@@ -93,6 +93,8 @@ static func availability(viewer: Node, row: Dictionary, sample: Dictionary, opti
 	if gate == "gobo_motion" and sample.active_continuous_gobo_layers == 0: return "No active continuous gobo program."
 	if gate == "shutter_motion" and not int(sample.active_shutter_authorities if sample.active_shutter_authorities != null else 0):
 		return "No active native shutter authority."
+	if gate == "smoke_motion" and (viewer._active_beam_presentation != 1 or viewer._active_beam_mode != 0):
+		return "The current beam renderer has no Vector Prism density clock."
 	if gate == "smoke_motion" and not viewer.performance_snapshot().smoke.atmosphere_animation_active: return "Atmospheric density is already static."
 	if gate == "daylight_motion" and not sample.daylight_moving: return "The daylight cycle is already static."
 	return _prerequisite(viewer, row, sample)

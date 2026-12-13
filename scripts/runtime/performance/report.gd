@@ -3,7 +3,7 @@ extends RefCounted
 const CSV_COLUMNS := ["id", "status", "reason", "window", "paired_baseline_before", "paired_baseline_after",
 	"valid_intervals", "duration_ms", "throughput_fps", "median_ms", "p95_ms", "p99_ms",
 	"cpu_valid", "cpu_median_ms", "gpu_valid", "gpu_median_ms", "fps_cap", "vsync",
-	"cold_switch_ms", "first_draw_ms", "delta_ms", "delta_percent", "drift_percent", "confidence", "workload_policy", "consumer_gate", "held_verified", "window_validity", "render_epoch"]
+	"cold_switch_ms", "first_draw_ms", "delta_ms", "delta_percent", "drift_percent", "confidence", "workload_policy", "consumer_gate", "held_verified", "window_validity", "receiver_epoch"]
 
 static func export_zip(path: String, report: Dictionary) -> Error:
 	var temporary := path + "." + Crypto.new().generate_random_bytes(8).hex_encode() + ".partial"

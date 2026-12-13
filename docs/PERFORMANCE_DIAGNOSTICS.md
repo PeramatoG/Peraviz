@@ -52,7 +52,7 @@ The sampling sequence is A/B/A for each change. Full extends this to A/B/A/B/A e
 
 **Export diagnostic bundle** writes a temporary ZIP beside the chosen filename and publishes it only after all three entries close successfully. Cancelled and failed runs can be exported, including a partial window. Export errors can be retried from the same run.
 
-- `peraviz_diagnostics.json` contains schema version 1, UTC, run status, original device/build/settings and render workload, requested configuration, per-window owner policy, bounded draw-interval samples and timestamped gauges, counter deltas/rates and epochs, paired deltas, events and restoration readback. The schema-1 keys remain and these fields are additive. Lifetime RX/apply latency remains lifetime data. Use `-- --peraviz-perf-trace` in a separate run for detailed native timing. Tracing itself has overhead.
+- `peraviz_diagnostics.json` contains schema version 1, UTC, run status, original device/build/settings and render workload, requested configuration, per-window owner policy, bounded draw-interval samples and timestamped gauges, bounded one-second workload counters, counter deltas/rates and epochs, paired deltas, events and restoration readback. The schema-1 keys remain and these fields are additive. Lifetime RX/apply latency remains lifetime data. Use `-- --peraviz-perf-trace` in a separate run for detailed native timing. Tracing itself has overhead.
 - `peraviz_benchmark.csv` has stable columns and a row per window or skipped case. Unavailable measurements have empty cells.
 - `peraviz_diagnostics.log` summarizes the device, workload, ordering, results, limitations and restoration. It does not emit a line per fixture or frame.
 

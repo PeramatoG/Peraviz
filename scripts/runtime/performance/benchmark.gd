@@ -52,6 +52,8 @@ var _requested_overrides := {}
 var _setup_us := 0
 var _setup_change_us := 0
 var _gauge_series: Array[Dictionary] = []
+var _workload_series: Array[Dictionary] = []
+var _workload_sample_due := 0
 var _process_start := {}
 var _ever_mutated := false
 var _exclusive_requested := false
@@ -192,8 +194,12 @@ func _process(_delta: float) -> void:
 				_last_gauge = 0
 				_process_start = metrics.cadence_counters()
 				_window["workload_start"] = Workload.snapshot(_viewer, true)
+				_workload_sample_due = now
 		"sampling":
 			var age := float(now - _elapsed) / 1e6
+			if now >= _workload_sample_due and _workload_series.size() < 66:
+				_workload_sample_due = now + 1_000_000
+				_workload_series.append({"offset_us": now - _elapsed, "counters": Rates.sample(Workload.snapshot(_viewer))})
 			if _intervals.size() >= MAX_INTERVALS or age >= _report.configuration.timeout_s or (
 				age >= _report.configuration.sample_s and _intervals.size() >= _report.configuration.min_intervals):
 				_complete_window()
@@ -305,6 +311,7 @@ func _publish_window() -> void:
 	_intervals = PackedFloat64Array()
 	_gauges = {}
 	_gauge_series = []
+	_workload_series = []
 	_phase = "warm-up"
 	_event(kind, _row.id)
 
@@ -359,6 +366,7 @@ func _complete_window() -> void:
 	_window["gauges"] = gauge_summary
 	_window["workload_end"] = Workload.snapshot(_viewer, true)
 	_window["gauge_samples"] = _gauge_series
+	_window["workload_samples"] = _workload_series
 	_window["cadence"] = Rates.deltas(_process_start, metrics.cadence_counters(), _window.frame_ms.duration_ms)
 	_window["rates"] = Rates.deltas(_window.workload_start, _window.workload_end, _window.frame_ms.duration_ms)
 	_window["owners_end"] = Workload.isolation_readback(_viewer)
@@ -368,7 +376,8 @@ func _complete_window() -> void:
 	if _window.owners.transport == "hold":
 		var rates: Dictionary = _window.rates
 		_window["hold_verified"] = (_window.owners_end.transport == "hold" and rates.pump_apply_calls_total.delta == 0 and
-			rates.get("native_packets_submitted_total", {}).get("delta", 0) in [null, 0])
+			rates.get("native_packets_submitted_total", {}).get("delta") == 0)
+		if not _window.hold_verified: _window.status = "invalid_hold"
 	_results[_window.kind] = _window
 	_window = {}
 	_step += 1
@@ -390,7 +399,10 @@ func _complete_window() -> void:
 	else:
 		result["lighting_policy"] = "uncontrolled_live" if _before.workload.receiver_running else "observed_current_presentation"
 		if _row.id == "idle.blackout": result["lighting_policy"] = "dark_endpoints_only"
-	if _results.values().any(func(window: Dictionary) -> bool: return window.status != "measured"):
+	if _results.values().any(func(window: Dictionary) -> bool: return window.status == "invalid_hold"):
+		result.status = "failed"
+		result["reason"] = "Input submission or publication changed during the hold window."
+	elif _results.values().any(func(window: Dictionary) -> bool: return window.status != "measured"):
 		result.status = "insufficient"
 		if _results.values().any(func(window: Dictionary) -> bool: return window.status == "workload_changed"):
 			result.status = "unstable"
@@ -442,6 +454,8 @@ func _finish(status: String, reason: String = "") -> void:
 	if document.project_operation_committed.is_connected(_on_document): document.project_operation_committed.disconnect(_on_document)
 	if not _window.is_empty():
 		_window["status"] = "interrupted"
+		_window["gauge_samples"] = _gauge_series
+		_window["workload_samples"] = _workload_series
 		_window["interval_ms_samples"] = _intervals
 		_window["frame_ms"] = Stats.frame_summary(_intervals)
 		_results[_window.kind] = _window

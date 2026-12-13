@@ -16,6 +16,7 @@ var _path := ""
 var _source := ""
 var _changing_frame := 0
 var _peer: PacketPeerUDP
+var _forced_level := -1
 
 func _initialize() -> void:
 	_run.call_deferred()
@@ -207,6 +208,7 @@ func _send_changing_cue() -> void:
 	var universe := PackedByteArray()
 	universe.resize(512)
 	universe[0] = 220 if (_changing_frame / 4.0) < 2.0 or _changing_frame % 9 < 5 else 0
+	if _forced_level >= 0: universe[0] = _forced_level
 	universe[1] = _changing_frame * 17 % 255
 	universe[2] = _changing_frame * 19 % 255
 	universe[3] = 180
@@ -251,9 +253,60 @@ func _dynamic_show(expect_parallel: bool = false) -> void:
 		and results.restoration.intervention.receiver_restart_ok, "Receiver-off runs one block and restores reception")
 	test.check(controller.diagnostic_owner.is_empty() and app.diagnostic_temporal_owner.is_empty() and
 		app._performance.snapshot().temporary_owner.is_empty(), "All session ownership is released")
+	sender.stop()
+	await _verify_latest_cached_cue(controller)
+	if expect_parallel:
+		var report: Dictionary = results.duplicate(true)
+		await _verify_restart_failure(controller, config)
+		results = report
 	sender.queue_free()
 	_peer.close()
 	controller.stop_dmx()
+
+func _verify_latest_cached_cue(controller: RefCounted) -> void:
+	var adapter := Workload.adapter(app)
+	var deadline := Time.get_ticks_msec() + 4000
+	_forced_level = 0
+	_send_changing_cue()
+	while not adapter.active_ids().is_empty() and Time.get_ticks_msec() < deadline: await process_frame
+	test.check(adapter.active_ids().is_empty(), "A known dark cue is committed before the nonzero cue")
+	_forced_level = 255
+	_send_changing_cue()
+	deadline = Time.get_ticks_msec() + 4000
+	while adapter.active_ids().is_empty() and Time.get_ticks_msec() < deadline: await process_frame
+	test.check(not adapter.active_ids().is_empty(), "A known nonzero cue is committed")
+	test.check(controller.begin_diagnostic_transport("replay-test", "hold"), "Acquire native hold directly")
+	test.check(not controller.begin_diagnostic_transport("conflicting-test", "hold"), "Overlapping owners cannot replace a hold")
+	deadline = Time.get_ticks_msec() + 4000
+	while not controller.diagnostic_ready("replay-test") and Time.get_ticks_msec() < deadline: await process_frame
+	test.check(controller.diagnostic_transport == "hold" and not adapter.active_ids().is_empty(),
+		"The drain completes with the latest nonzero frame still displayed")
+	var accepted: int = Workload.snapshot(app).accepted_packets_total
+	_forced_level = 0
+	_send_changing_cue()
+	deadline = Time.get_ticks_msec() + 4000
+	while Workload.snapshot(app).accepted_packets_total <= accepted and Time.get_ticks_msec() < deadline: await process_frame
+	test.check(not adapter.active_ids().is_empty(), "Newly received dimmer zero cannot cross the hold")
+	test.check(controller.release_diagnostic_transport("replay-test"), "Release hold into the unchanged running receiver")
+	deadline = Time.get_ticks_msec() + 4000
+	while not adapter.active_ids().is_empty() and Time.get_ticks_msec() < deadline: await process_frame
+	test.check(adapter.active_ids().is_empty(), "The latest cached cue applies without any subsequent packet")
+	_forced_level = -1
+
+func _verify_restart_failure(controller: RefCounted, config: Dictionary) -> void:
+	test.check(runner.start("custom", ["dmx.receiver_off"], "low_power", config), "Start the restart-failure probe")
+	var deadline := Time.get_ticks_msec() + 15000
+	while runner.is_active() and controller.diagnostic_transport != "off" and Time.get_ticks_msec() < deadline:
+		await process_frame
+	var other_socket := PacketPeerUDP.new()
+	test.check(controller.diagnostic_transport == "off" and other_socket.bind(6454, "0.0.0.0") == OK,
+		"The local test socket claims the temporarily released Art-Net binding")
+	await _wait_finished()
+	test.check(results.get("status") == "failed" and results.restoration.state == "failed"
+		and not results.restoration.intervention.receiver_restart_ok and not controller.is_dmx_enabled(),
+		"An actual restart failure is exported and never reported as restoration")
+	other_socket.close()
+	test.check(controller.start_dmx(), "Normal explicit recovery works when the socket is available again")
 
 func _temporal_show() -> void:
 	var fixture := _path.path_join("temporal.mvr")

@@ -5,6 +5,14 @@ const COUNTERS := ["accepted_packets_total", "relevant_updates_total", "consumed
 	"shutter_evaluations_total", "native_color_evaluation_us_total", "native_color_composition_us_total",
 	"shutter_presentation_us_total", "process_iterations_total", "engine_draws_total", "draw_signals_total"]
 
+static func sample(workload: Dictionary) -> Dictionary:
+	var result := {}
+	for key in COUNTERS:
+		if workload.has(key): result[key] = workload[key]
+	for key in ["receiver_epoch", "receiver_running", "active_continuous_gobo_layers", "active_shutter_authorities", "active_custom_footprints"]:
+		result[key] = workload.get(key)
+	return result
+
 static func deltas(before: Dictionary, after: Dictionary, duration_ms: Variant) -> Dictionary:
 	var result := {}
 	for key in COUNTERS:
