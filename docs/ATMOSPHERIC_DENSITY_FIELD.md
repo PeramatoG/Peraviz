@@ -64,7 +64,7 @@ to generate a separate comparison file.
 godot --headless --path . --script res://tests/integration/generate_fake_smoke_texture.gd
 ```
 
-The decoded atlas SHA-256 is
+In Godot 4.8, requesting an edited-resource preview of the 64 × 4682 image reproduced a zero-width resize at `core/io/image.cpp:1289`. The 32 × 1024 Legacy control succeeded. The new 512 × 586 storage adds only trailing padding. The SHA-256 of the original 299,648 decoded bytes, including the original padding, is
 `15e9ed4c148246ddfbe89d627af3623156514632d2fb96ab11e6a67853cead83`.
 Godot's wrapper can differ when saving to another path. The atlas stacks
 z-major L8 slices from 64³ through 1³ with end padding to rectangular
@@ -109,7 +109,7 @@ when there are no active shafts. `--peraviz-perf-trace` reports the
 effective mode, texture state, animation and configured sampling budget
 after relevant settings changes.
 
-New projects and Reset use Performance with smoke disabled. An older
+New projects and Reset use Enhanced with Single Sample and smoke enabled. An older
 PVZ missing the field mode or containing an unknown mode restores Legacy.
 Explicit values such as zero turbulence, wind or variation survive
 restoration. A new MVR begins with the atmosphere defaults. PVZ stores

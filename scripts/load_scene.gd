@@ -479,7 +479,9 @@ func _capture_visual_environment_baseline() -> void:
 
 func _initialize_beam_renderers() -> void:
 	_beam_renderers[BEAM_RENDER_MODE_LEGACY] = LegacyConeBeamRendererScript.new()
-	_beam_renderers[BEAM_RENDER_MODE_VOLUMETRIC] = VolumetricBeamRendererScript.new()
+	var renderer := VolumetricBeamRendererScript.new()
+	renderer.first_shaft = func() -> void: _fake_smoke.bind_shafts(_visual_settings)
+	_beam_renderers[BEAM_RENDER_MODE_VOLUMETRIC] = renderer
 	_update_beam_renderer_mode(true)
 
 var _live_settings_trace: Dictionary = {}

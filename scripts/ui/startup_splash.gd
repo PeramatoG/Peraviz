@@ -49,10 +49,6 @@ func _ready() -> void:
 	if screen.size.x >= SPLASH_SIZE.x and screen.size.y >= SPLASH_SIZE.y:
 		window.position = screen.position + Vector2i(Vector2(screen.size - SPLASH_SIZE) * 0.5)
 	set_process(true)
-	if not OS.has_feature("template"):
-		var request_error: Error = ResourceLoader.load_threaded_request(VIEWER_SCENE, "PackedScene")
-		if request_error != OK:
-			_show_error("Unable to prepare Peraviz.", "Scene loading request failed: %d" % request_error)
 
 
 # Waits until Godot has displayed the splash, then transfers to the Viewer.
@@ -64,21 +60,9 @@ func _process(_delta: float) -> void:
 		return
 	if _draw_count == 0 and Time.get_ticks_msec() - _startup_started < DRAW_WAIT_MS:
 		return
-	# Godot 4.7.1 can fail shader preloads when resolving exported GDScript
-	# during a threaded scene load. Let the splash draw, then use the same
-	# main-thread Viewer acquisition as the headless export.
-	if OS.has_feature("template"):
-		_open_viewer()
-		return
-	match ResourceLoader.load_threaded_get_status(VIEWER_SCENE):
-		ResourceLoader.THREAD_LOAD_LOADED:
-			var packed_scene: PackedScene = ResourceLoader.load_threaded_get(VIEWER_SCENE) as PackedScene
-			if packed_scene == null:
-				_show_error("Unable to start Peraviz.", "Viewer resource is not a PackedScene.")
-				return
-			_open_viewer(packed_scene)
-		ResourceLoader.THREAD_LOAD_FAILED, ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
-			_show_error("Unable to start Peraviz.", "Unable to load %s" % VIEWER_SCENE)
+	# Godot 4.8 can also fail nested shader and icon preloads on a worker
+	# in source builds. Share the exported viewer's main-thread acquisition.
+	_open_viewer()
 
 
 func _on_frame_drawn() -> void:
@@ -96,13 +80,12 @@ func _set_stage(message: String) -> void:
 	_status_label.text = message
 
 # Keep the compact card visible while the Viewer initializes.
-func _open_viewer(packed_scene: PackedScene = null) -> void:
+func _open_viewer() -> void:
 	if _launching:
 		return
 	_launching = true
 	set_process(false)
-	if packed_scene == null:
-		packed_scene = load(VIEWER_SCENE) as PackedScene
+	var packed_scene := load(VIEWER_SCENE) as PackedScene
 	if packed_scene == null:
 		_show_error("Unable to start Peraviz.", "Viewer scene is unavailable.")
 		return

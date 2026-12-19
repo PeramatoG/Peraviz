@@ -61,7 +61,7 @@ func _build_ui() -> void:
 	add_child(manage)
 	_controls[EXTINCTION.ENABLED].item_selected.connect(func(_index: int) -> void: _sync_extinction())
 	_controls[EXTINCTION.COEFFICIENT].value_changed.connect(func(_value: float) -> void: _sync_extinction())
-	_sync_mode(SMOKE.FieldMode.PERFORMANCE)
+	_sync_mode(SMOKE.DEFAULTS[MODE_KEY])
 	_sync_scattering(0)
 	set_advanced_mode(false)
 
@@ -71,7 +71,7 @@ func apply_settings(settings: Dictionary) -> void:
 		var control: Control = _controls[key]
 		if control is HSlider:
 			control.set_value_no_signal(SMOKE.bounded_value(settings.get(key), SMOKE.DEFAULTS.get(key, EXTINCTION.DEFAULTS.get(key)), control.min_value, control.max_value))
-	var enabled: Variant = settings.get("fake_smoke_enabled", false)
+	var enabled: Variant = settings.get("fake_smoke_enabled", SMOKE.DEFAULTS.fake_smoke_enabled)
 	(_controls["fake_smoke_enabled"] as OptionButton).select(int(enabled is bool and enabled))
 	var mode := SMOKE.mode_value(settings.get(MODE_KEY, SMOKE.DEFAULTS[MODE_KEY]))
 	(_controls[MODE_KEY] as OptionButton).select(mode)

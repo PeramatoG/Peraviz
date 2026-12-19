@@ -1,14 +1,16 @@
 extends RefCounted
 
 # One application-wide field. Only a sampled mode acquires a texture.
+const Local = preload("res://scripts/runtime/local_atmosphere_settings.gd")
+
 enum FieldMode { LEGACY, PERFORMANCE, ENHANCED }
 enum SamplingQuality { SINGLE, BALANCED, HIGH }
 
 const DEFAULTS := {
-	"fake_smoke_enabled": false, "fake_smoke_density": 1.0, "fake_smoke_variation": 0.35,
-	"fake_smoke_scale_m": 12.0, "fake_smoke_animation_speed": 0.03,
-	"fake_smoke_wind_direction_deg": 35.0, "fake_smoke_wind_speed": 0.12,
-	"fake_smoke_field_mode": FieldMode.PERFORMANCE, "fake_smoke_turbulence": 0.30,
+	"fake_smoke_enabled": true, "fake_smoke_density": 1.25, "fake_smoke_variation": 1.0,
+	"fake_smoke_scale_m": 18.0, "fake_smoke_animation_speed": 0.30,
+	"fake_smoke_wind_direction_deg": 35.0, "fake_smoke_wind_speed": 0.70,
+	"fake_smoke_field_mode": FieldMode.ENHANCED, "fake_smoke_turbulence": 0.70,
 	"fake_smoke_sampling_quality": SamplingQuality.SINGLE,
 	"fake_smoke_directional_scattering_enabled": false, "fake_smoke_anisotropy": 0.35,
 }
@@ -19,14 +21,15 @@ const KEYS := ["fake_smoke_enabled", "fake_smoke_density", "fake_smoke_variation
 const VOLUME: Image = preload("res://resources/fake_smoke_density.res")
 const IMPROVED_PATH := "res://resources/atmospheric_density.res"
 const IMPROVED_SIZE := 64
-const IMPROVED_ATLAS_HEIGHT := 4682
+const IMPROVED_ATLAS := Vector2i(512, 586)
 
+var _waiting_for_shaft := true
 var _legacy: ImageTexture3D
 var _improved: ImageTexture3D
 var _bound_texture: ImageTexture3D
 var _legacy_failed := false
 var _improved_failed := false
-var _mode := FieldMode.PERFORMANCE
+var _mode: FieldMode = DEFAULTS.fake_smoke_field_mode
 var _quality := SamplingQuality.SINGLE
 var _positions := 0
 var _anisotropy := 0.0
@@ -71,12 +74,18 @@ func apply_changed(settings: Dictionary, changes: Dictionary, initialize: bool =
 	var relevant := initialize
 	if not relevant:
 		for key in changes:
-			if key in KEYS:
+			if key in KEYS or key == Local.KEY or key in ["beam_render_mode", "beam_presentation"]:
 				relevant = true
 				break
-	if not relevant: return
+	if not relevant or _waiting_for_shaft: return
 	apply(settings)
 	if trace: print("[PeravizAtmosphere] ", JSON.stringify(diagnostics()))
+
+# The first Vector Prism binding acquires the shared field. No timer or
+# per-emitter signal is needed on empty scenes or during blackout.
+func bind_shafts(settings: Dictionary) -> void:
+	_waiting_for_shaft = false
+	apply(settings)
 
 func apply(settings: Dictionary) -> void:
 	var enabled_value: Variant = settings.get("fake_smoke_enabled", DEFAULTS.fake_smoke_enabled)
@@ -85,7 +94,14 @@ func apply(settings: Dictionary) -> void:
 	var density := bounded_value(settings.get("fake_smoke_density"), DEFAULTS.fake_smoke_density, 0.0, 2.0)
 	var variation := bounded_value(settings.get("fake_smoke_variation"), DEFAULTS.fake_smoke_variation, 0.0, 1.0) if density > 0.0 else 0.0
 	var inverse_scale := 1.0 / bounded_value(settings.get("fake_smoke_scale_m"), DEFAULTS.fake_smoke_scale_m, 2.0, 40.0)
-	if _enabled and variation > 0.0: _select_texture()
+	var local: Dictionary = settings.get(Local.KEY, {})
+	var local_field := false
+	if local.get("enabled", false) and RenderingServer.get_current_rendering_method() == "forward_plus" \
+			and settings.get("beam_render_mode", 0) == 0 and settings.get("beam_presentation", 1) == 1:
+		var regions := Local.effective_regions(local)
+		local_field = regions.size() <= Local.MAX_ACTIVE and regions.any(func(row: Dictionary) -> bool:
+			return row.shaft_density > 0.0 and row.variation > 0.0)
+	if (_enabled and variation > 0.0) or local_field: _select_texture()
 	_quality = quality_value(settings.get("fake_smoke_sampling_quality"))
 	_positions = int(_quality) + 1 if _enabled and variation > 0.0 else 0
 	_budget = _positions * (2 if _mode == FieldMode.ENHANCED else 1)
@@ -140,14 +156,14 @@ func _select_texture() -> void:
 	if _bound_texture != selected:
 		_bound_texture = selected
 		RenderingServer.global_shader_parameter_set("peraviz_fake_smoke_noise", selected)
-	_enabled = selected != null
+	_enabled = _enabled and selected != null
 
 func _load_improved_field() -> Image:
 	return load(IMPROVED_PATH) as Image if ResourceLoader.exists(IMPROVED_PATH) else null
 
 static func _build_texture(atlas: Image, size: int, mipmaps: bool) -> ImageTexture3D:
-	var height := IMPROVED_ATLAS_HEIGHT if mipmaps else size * size
-	if atlas == null or atlas.get_size() != Vector2i(size, height) or atlas.get_format() != Image.FORMAT_L8:
+	var expected := IMPROVED_ATLAS if mipmaps else Vector2i(size, size * size)
+	if atlas == null or atlas.get_size() != expected or atlas.get_format() != Image.FORMAT_L8:
 		return null
 	var data := atlas.get_data()
 	var slices: Array[Image] = []

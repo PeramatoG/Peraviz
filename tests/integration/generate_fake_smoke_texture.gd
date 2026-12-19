@@ -2,7 +2,8 @@ extends SceneTree
 
 # Offline generator. The legacy atlas is read-only and supplies the reference mean.
 const SIZE := 64
-const ATLAS_HEIGHT := 4682 # ceil((64³ + 32³ + ... + 1³) / 64)
+const ATLAS_WIDTH := 512
+const ATLAS_HEIGHT := 586 # ceil(299593 linear voxels / 512)
 const LEGACY := preload("res://resources/fake_smoke_density.res")
 const OUTPUT := "res://resources/atmospheric_density.res"
 
@@ -41,8 +42,8 @@ func _initialize() -> void:
 		mip = _downsample(mip, width)
 		data.append_array(mip)
 		width >>= 1
-	data.resize(SIZE * ATLAS_HEIGHT)
-	var atlas := Image.create_from_data(SIZE, ATLAS_HEIGHT, false, Image.FORMAT_L8, data)
+	data.resize(ATLAS_WIDTH * ATLAS_HEIGHT)
+	var atlas := Image.create_from_data(ATLAS_WIDTH, ATLAS_HEIGHT, false, Image.FORMAT_L8, data)
 	var path := OUTPUT
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--out="): path = argument.trim_prefix("--out=")

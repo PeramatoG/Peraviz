@@ -98,12 +98,17 @@ func configure(view_camera: Camera3D, settings: Dictionary) -> void:
 	_beam_settings_hash = _compute_beam_settings_hash()
 	_active_shape_provider = _select_shape_provider()
 
+var first_shaft: Callable
+
 func ensure_beam(light: SpotLight3D) -> void:
 	if is_member_deferred(light): return
 	if _presentation_mode != PRESENTATION_VECTOR_PRISM:
 		return
 	if light.has_meta(BEAM_META_KEY):
 		return
+	if first_shaft.is_valid():
+		first_shaft.call()
+		first_shaft = Callable()
 	if light.get_meta("peraviz_aggregate_shaft", false): _aggregate_created += 1
 	else:
 		_member_created += 1

@@ -100,8 +100,8 @@ preserved as the existing scalar density response changes. [Phase functions](htt
 Visual Settings → Atmospheric Smoke shows Sampling Quality independently of
 Field Mode. Advanced settings expose Directional Scattering and Anisotropy.
 Older projects restore missing quality to Single Sample and missing scattering
-to disabled. New projects and Reset keep those defaults, with Performance as
-the selected field and smoke disabled. Explicit anisotropy zero survives
+to disabled. New projects and Reset keep those defaults, with Enhanced as
+the selected field and smoke enabled. Explicit anisotropy zero survives
 save and restore. The controls update global shader parameters using the
 existing value-only path. They share the original one or two authored texture
 resources and require no new per-fixture objects, material instances, geometry

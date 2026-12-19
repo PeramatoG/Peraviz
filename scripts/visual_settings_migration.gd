@@ -31,6 +31,10 @@ static func migrate(settings: Dictionary) -> Dictionary:
 static func migrate_saved(settings: Dictionary) -> Dictionary:
 	var result := EXTINCTION.DEFAULTS.merged(migrate(settings), true)
 	if not result.has(LOCAL.KEY): result[LOCAL.KEY] = LOCAL.DEFAULTS.duplicate(true)
+	# Missing pre-refinement settings retain the original project behaviour.
+	result.merge({"fake_smoke_enabled": false, "fake_smoke_density": 1.0, "fake_smoke_variation": 0.35,
+		"fake_smoke_scale_m": 12.0, "fake_smoke_animation_speed": 0.03,
+		"fake_smoke_wind_speed": 0.12, "fake_smoke_turbulence": 0.30})
 	if not result.has("fake_smoke_field_mode"): result["fake_smoke_field_mode"] = SMOKE.FieldMode.LEGACY
 	if not result.has("fake_smoke_sampling_quality"): result["fake_smoke_sampling_quality"] = SMOKE.SamplingQuality.SINGLE
 	if not result.has("fake_smoke_directional_scattering_enabled"): result["fake_smoke_directional_scattering_enabled"] = false
