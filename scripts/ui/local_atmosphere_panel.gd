@@ -18,6 +18,10 @@ var _status: Label
 var _form: VBoxContainer
 var _fields := {}
 var _region_buttons: Array[Button] = []
+var _tool := OptionButton.new()
+var _error := Label.new()
+var _handles: Control
+var _numbers: Array[Control] = []
 var _bounds: MeshInstance3D
 
 func configure(app: Node3D, document: RefCounted) -> void:
@@ -39,6 +43,9 @@ func configure(app: Node3D, document: RefCounted) -> void:
 	_status = Label.new()
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(_status)
+	_error.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_error.hide()
+	add_child(_error)
 	var actions := HBoxContainer.new()
 	add_child(actions)
 	_presets = OptionButton.new()
@@ -59,6 +66,11 @@ func configure(app: Node3D, document: RefCounted) -> void:
 	_show_bounds.text = "Show editing bounds"
 	_show_bounds.toggled.connect(func(_value: bool) -> void: _draw_bounds())
 	add_child(_show_bounds)
+	for label in ["Move", "Resize", "Rotate"]: _tool.add_item(label)
+	region_actions.add_child(_tool)
+	_handles = preload("res://scripts/ui/atmosphere_handles.gd").new()
+	app.app_shell._area.add_child(_handles)
+	_handles.configure(self)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -89,7 +101,7 @@ func _build_form() -> void:
 	shape.item_selected.connect(func(_index: int) -> void: _sync_shape())
 	for property in [["position_m", "Position", -10000.0, 10000.0, 0.05],
 			["rotation_deg", "Rotation", -360.0, 360.0, 1.0], ["size_m", "Size", 0.05, 200.0, 0.05]]:
-		var components: Array[SpinBox] = []
+		var components: Array[Control] = []
 		for axis in 3:
 			var title: String = "%s %s (%s)" % [str(property[1]), "XYZ"[axis], "°" if property[0] == "rotation_deg" else "m"]
 			components.append(_number(_form, title, property[2], property[3], property[4]))
@@ -98,18 +110,27 @@ func _build_form() -> void:
 	_fields["extinction_coefficient"] = _number(_form, "Extinction (m⁻¹)", 0.0, 0.08, 0.001)
 	_fields["edge_feather_m"] = _number(_form, "Feather (m)", 0.0, 10.0, 0.05)
 	_fields["vertical_falloff"] = _number(_form, "Vertical falloff", 0.25, 8.0, 0.05)
+	for key in Settings.FIELD:
+		var spec: Array = Settings.FIELD[key]
+		_fields[key] = _number(_form, spec[0], spec[1], spec[2], spec[3])
 	var actions := HBoxContainer.new()
 	_form.add_child(actions)
 	_button(actions, "Revert", _load_selected)
 	_button(actions, "Apply", _apply_region)
 
-func _number(parent: Control, title: String, lower: float, upper: float, step: float) -> SpinBox:
+func _number(parent: Control, title: String, lower: float, upper: float, step: float) -> Control:
 	var row := HBoxContainer.new()
 	parent.add_child(row)
 	var label := Label.new()
 	label.text = title
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(label)
+	if parent == _form:
+		var number := preload("res://scripts/ui/atmosphere_number.gd").new()
+		number.configure(lower, upper, step)
+		row.add_child(number)
+		_numbers.append(number)
+		return number
 	var input := SpinBox.new()
 	input.min_value = lower
 	input.max_value = upper
@@ -144,11 +165,15 @@ func refresh() -> void:
 	_presets.disabled = not can_edit
 	_presets.get_parent().get_child(1).disabled = not can_edit or current.regions.size() >= Settings.MAX_STORED
 	if _snapshot == current and _available == can_edit: return
+	_handles.cancel()
+	# Changes to the workspace switches must not overwrite unfinished region text.
+	var keep_form: bool = _available and can_edit and _snapshot.get("regions") == current.regions
 	_available = can_edit
 	_snapshot = current
 	_enabled.set_pressed_no_signal(current.enabled)
 	_surface_extinction.set_pressed_no_signal(current.surface_extinction)
 	_background.set_value_no_signal(current.background_shaft)
+	if keep_form: return
 	_region_list.clear()
 	for region in current.regions:
 		var index := _region_list.add_item(region.name if region.enabled else region.name + " (disabled)")
@@ -163,6 +188,7 @@ func _selected_index() -> int:
 	return -1
 
 func _select(id: String) -> void:
+	_handles.cancel()
 	_selected = id
 	for index in _region_list.item_count:
 		if _region_list.get_item_metadata(index) == id: _region_list.select(index)
@@ -170,6 +196,7 @@ func _select(id: String) -> void:
 	_draw_bounds()
 
 func _load_selected() -> void:
+	_error.hide()
 	var index := _selected_index()
 	_form.visible = index >= 0 and _available
 	for button in _region_buttons:
@@ -179,15 +206,19 @@ func _load_selected() -> void:
 	_fields.name.text = row.name
 	_fields.enabled.set_pressed_no_signal(row.enabled)
 	_fields.shape.select(Settings.SHAPES.find(row.shape))
-	for key in ["position_m", "rotation_deg", "size_m"]:
-		for axis in 3: _fields[key][axis].set_value_no_signal(row[key][axis])
-	for key in ["shaft_density", "extinction_coefficient", "edge_feather_m", "vertical_falloff"]:
-		_fields[key].set_value_no_signal(row[key])
+	_display_transform(row)
+	for key in ["shaft_density", "extinction_coefficient", "edge_feather_m", "vertical_falloff"] + Settings.FIELD.keys():
+		_fields[key].value = row[key]
 	_sync_shape()
+
+func _display_transform(row: Dictionary) -> void:
+	for key in ["position_m", "rotation_deg", "size_m"]:
+		for axis in 3: _fields[key][axis].value = row[key][axis]
 
 func _sync_shape() -> void:
 	var ground: bool = _fields.shape.selected == 1
 	_fields.vertical_falloff.get_parent().visible = ground
+	_fields.upper_m.get_parent().visible = ground
 	_fields.position_m[2].get_parent().get_child(0).text = "Base Z (m)" if ground else "Center Z (m)"
 
 func _set_setting(key: String, value: Variant) -> void:
@@ -225,18 +256,38 @@ func _delete_region() -> void:
 	draft.regions.remove_at(index)
 	_publish_and_select(draft, "")
 
-func _apply_region() -> void:
-	var index := _selected_index()
-	if index < 0: return
-	var draft := _snapshot.duplicate(true)
-	var row: Dictionary = draft.regions[index]
+func _draft_region() -> Dictionary:
+	for number in _numbers:
+		if not number.valid():
+			_error.text = "%s must be between %s and %s." % [number.get_parent().get_child(0).text, number.lower, number.upper]
+			_error.show()
+			number.input.grab_focus()
+			return {}
+	var row: Dictionary = _snapshot.regions[_selected_index()].duplicate(true)
 	row.name = _fields.name.text
 	row.enabled = _fields.enabled.button_pressed
 	row.shape = Settings.SHAPES[_fields.shape.selected]
 	for key in ["position_m", "rotation_deg", "size_m"]:
 		row[key] = [_fields[key][0].value, _fields[key][1].value, _fields[key][2].value]
-	for key in ["shaft_density", "extinction_coefficient", "edge_feather_m", "vertical_falloff"]:
+	for key in ["shaft_density", "extinction_coefficient", "edge_feather_m", "vertical_falloff"] + Settings.FIELD.keys():
 		row[key] = _fields[key].value
+	return row
+
+func can_drag() -> bool:
+	var row := _draft_region()
+	if row.is_empty(): return false
+	if row == _snapshot.regions[_selected_index()]: return true
+	_error.text = "Apply or revert the pending changes before dragging."
+	_error.show()
+	return false
+
+func _apply_region() -> void:
+	var index := _selected_index()
+	if index < 0: return
+	var row := _draft_region()
+	if row.is_empty(): return
+	var draft := _snapshot.duplicate(true)
+	draft.regions[index] = row
 	if _document.set_local_atmosphere(draft): _load_selected()
 
 func _publish_and_select(value: Dictionary, id: String) -> void:
@@ -267,10 +318,10 @@ func pick(screen: Vector2) -> bool:
 				nearest = distance
 				id = row.id
 	if id.is_empty(): return false
-	_select(id)
+	if id != _selected: _select(id)
 	return true
 
-func _draw_bounds() -> void:
+func _draw_bounds(preview: Dictionary = {}) -> void:
 	var show_overlay: bool = is_visible_in_tree() and _show_bounds.button_pressed and _available and not _snapshot.regions.is_empty()
 	if not show_overlay:
 		if is_instance_valid(_bounds): _bounds.hide()
@@ -292,12 +343,13 @@ func _draw_bounds() -> void:
 	var lines := _bounds.mesh as ImmediateMesh
 	lines.clear_surfaces()
 	lines.surface_begin(Mesh.PRIMITIVE_LINES)
-	for row in _snapshot.regions:
+	for stored in _snapshot.regions:
+		var row: Dictionary = preview if stored.id == _selected and not preview.is_empty() else stored
 		var transform := Settings.transform(row)
 		var size := Settings.world_size(row)
 		var bounds := AABB(-size * 0.5, size)
 		for index in BOX_EDGES:
-			lines.surface_set_color(Color(0.35, 0.85, 1.0, 0.9 if row.id == _selected else 0.35))
+			lines.surface_set_color(Color.GOLD if row.id == _selected else Color(0.35, 0.85, 1.0, 0.45))
 			lines.surface_add_vertex(transform * bounds.get_endpoint(index))
 	lines.surface_end()
 	_bounds.show()

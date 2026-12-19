@@ -101,3 +101,7 @@ godot --rendering-method forward_plus --script res://tests/gdscript/test_custom_
 [Enabled and disabled capture pairs](images/atmospheric-extinction-comparison.png)
 
 [Local Atmosphere Volumes](LOCAL_ATMOSPHERE_VOLUMES.md) add optional bounded media through explicit optical depths for additive contributions and a Forward+ froxel grid for materials. Deactivation restores the PR3 homogeneous path.
+
+## Local shape and shaft contrast
+
+Version 2 local regions use the same clipped three-point shape integral for shaft coverage and analytical optical depth. Forward+ fog boxes use the same lateral and upper weights at froxel sites. The bottom of a Ground Fog layer retains its authored density. The observer ray accumulates extinction coefficients independently of the shaft noise, flow and contrast controls. Enabling factory smoke leaves both extinction paths opt-in. See [local volumes](LOCAL_ATMOSPHERE_VOLUMES.md).

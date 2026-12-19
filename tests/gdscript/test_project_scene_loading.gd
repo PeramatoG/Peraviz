@@ -154,8 +154,8 @@ func _run() -> void:
 	await app._load_mvr_scene(path, "mvr", false)
 	test.check(app._visual_settings.footprint_backend == "custom" and app._visual_settings.beam_presentation == 1 and not app._visual_settings.enable_realtime_spotlights, "New MVR document does not inherit the prior project's native backend")
 	test.check(app._visual_settings.wash_intersection_width_m == 0.5 and app._visual_settings.lens_emission_multiplier == 1.0, "New MVR resets intersection and lens gain to production values")
-	test.check(not app._visual_settings.fake_smoke_enabled and app._visual_settings.fake_smoke_field_mode == 1,
-		"New MVR resets smoke to disabled Performance after reopening an older PVZ")
+	test.check(app._visual_settings.fake_smoke_enabled and app._visual_settings.fake_smoke_field_mode == 2,
+		"New MVR resets smoke to Enhanced after reopening an older PVZ")
 	test.check(not app._visual_settings[Extinction.ENABLED] and app._visual_settings[Extinction.COEFFICIENT] == 0.012,
 		"New MVR resets extinction to project defaults")
 	var canonical_path := ProjectSettings.globalize_path("user://local_project_source.mvr")
@@ -179,9 +179,19 @@ func _check_atmosphere(app: Node, source: String) -> void:
 	panel._add_region()
 	var ground: String = panel._selected
 	panel._fields.name.text = "Deck haze"
-	panel._fields.position_m[2].value = 1.25
+	panel._fields.position_m[2].input.text = "1,25"
+	panel._fields.size_m[2].input.text = "bad"
+	panel._apply_region()
+	test.check(doc.local_atmosphere().regions[1].name != "Deck haze" and panel._fields.name.text == "Deck haze",
+		"Invalid size rejects the transaction and preserves other pending fields")
+	panel._fields.size_m[2].input.text = "3.271"
+	panel._fields.variation.input.text = "0,738"
 	panel._fields.extinction_coefficient.value = 0.0
 	panel._apply_region()
+	var edited: Dictionary = doc.local_atmosphere().regions[1]
+	test.check(edited.id == ground and edited.size_m[2] == 3.271 and edited.position_m[2] == 1.25
+		and edited.variation == 0.738, "Apply reads pending decimal text without arrow step rounding")
+	await _drag_atmosphere(app, panel, doc)
 	panel._duplicate_region()
 	var duplicate: String = panel._selected
 	test.check(duplicate != ground and not doc.local_atmosphere().regions[2].enabled, "Duplication creates a disabled region with a new UUID")
@@ -203,3 +213,38 @@ func _check_atmosphere(app: Node, source: String) -> void:
 		"Reopen restores local settings, transforms, names, zeros and identities")
 	await app._load_mvr_scene(source, "mvr", false)
 	test.check(doc.local_atmosphere().regions.is_empty() and not doc.local_atmosphere().enabled, "New MVR starts clear of saved local regions")
+
+func _drag_atmosphere(app: Node, panel: VBoxContainer, doc: RefCounted) -> void:
+	root.size = Vector2i(1600, 900)
+	app.app_shell._show_atmosphere()
+	panel._show_bounds.button_pressed = true
+	app.camera.set_view_direction(Vector3(1, 1, 2))
+	await process_frame
+	panel._frame()
+	await process_frame
+	await process_frame
+	var gizmo: Control = panel._handles
+	var shaft: PackedVector2Array = gizmo._handles.get(0, PackedVector2Array())
+	test.check(shaft.size() == 2, "Atmosphere Move projects the selected local X axis")
+	if shaft.size() != 2: return
+	var initial: Dictionary = doc.local_atmosphere().duplicate(true)
+	var start := shaft[0].lerp(shaft[1], 0.75)
+	var motion := InputEventMouseMotion.new()
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	motion.position = start + (shaft[1] - shaft[0]) * 0.3
+	test.check(gizmo.try_begin(start), "Begin atmosphere drag on the projected axis")
+	gizmo._input(motion)
+	test.check(doc.local_atmosphere() == initial and panel._fields.position_m[0].value != initial.regions[1].position_m[0],
+		"Drag updates the draft while leaving the authored region unchanged")
+	gizmo.cancel()
+	test.check(panel._fields.position_m[0].value == initial.regions[1].position_m[0], "Cancel restores the authored transform")
+	test.check(gizmo.try_begin(start), "Start another drag after cancellation")
+	var release := InputEventMouseButton.new()
+	release.position = motion.position
+	release.button_index = MOUSE_BUTTON_LEFT
+	gizmo._input(release)
+	var moved: Dictionary = doc.local_atmosphere().duplicate(true)
+	test.check(moved != initial and moved.regions[1].id == panel._selected, "Release commits the same UUID")
+	test.check(await doc.history(false) and doc.local_atmosphere() == initial, "One Undo restores the whole drag")
+	test.check(await doc.history(true) and doc.local_atmosphere() == moved, "Redo restores the translated region")
+	panel._show_bounds.button_pressed = false

@@ -6,6 +6,7 @@ render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabl
 render_mode unshaded, blend_premul_alpha, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
 #include "res://scripts/shaders/atmospheric_extinction.gdshaderinc"
 #ifdef PERAVIZ_LOCAL_ATMOSPHERE
+#define PERAVIZ_SHAFT_FIELD
 #include "res://scripts/shaders/local_atmosphere.gdshaderinc"
 #endif
 #else
@@ -293,13 +294,15 @@ void fragment() {
 	vec3 last_view = point_only ? local_sample_view : VERTEX + local_view_forward * local_chord.y;
 	vec3 first = (INV_VIEW_MATRIX * vec4(first_view, 1.0)).xyz;
 	vec3 last = (INV_VIEW_MATRIX * vec4(last_view, 1.0)).xyz;
-	vec2 medium = local_shaft_medium(first, last, point_only);
+	vec2 medium = local_shaft_medium(first, last, point_only, peraviz_fake_smoke_noise, peraviz_fake_smoke_hold ? 0.0 : TIME);
 	float local_density = peraviz_local_atmosphere.x + medium.x;
 	if (local_density <= 0.0) { discard; }
 	if (peraviz_local_atmosphere.x <= 0.0 && !point_only) {
 		local_sample_view = mix(first_view, last_view, medium.y);
 	}
-	density *= local_density;
+	float local_energy = density * medium.x;
+	density *= peraviz_local_atmosphere.x;
+	if (!peraviz_fake_smoke_enabled) { density += local_energy; }
 	#endif
 	if (peraviz_fake_smoke_enabled) {
 		float modulation = 1.0;
@@ -310,7 +313,7 @@ void fragment() {
 		if ((integrate_density || scatter) && !orthographic) {
 			outgoing_view = -normalize(VERTEX);
 		}
-		if (peraviz_fake_smoke_shape.y > 0.0) {
+		if (density > 0.0 && peraviz_fake_smoke_shape.y > 0.0) {
 			vec3 shell_world = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 			vec3 world_sample = mix(CAMERA_POSITION_WORLD, shell_world, t);
 			#ifdef PERAVIZ_LOCAL_ATMOSPHERE
@@ -334,6 +337,9 @@ void fragment() {
 			modulation = mix(1.0, 0.25 + 1.5 * atmosphere, peraviz_fake_smoke_shape.y);
 		}
 		density *= peraviz_fake_smoke_shape.x * modulation;
+		#ifdef PERAVIZ_LOCAL_ATMOSPHERE
+		density += local_energy;
+		#endif
 		if (scatter) {
 			// A homothetic ray through the finite aperture follows the local
 			// optical axis plus the representative point's radial fan slope.
