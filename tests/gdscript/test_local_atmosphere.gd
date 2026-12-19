@@ -19,6 +19,13 @@ func _run() -> void:
 
 func _check_data() -> void:
 	var box := Settings.create(0, AABB())
+	var old := _settings([box.duplicate(true)])
+	old.version = 1
+	for key in Settings.FIELD: old.regions[0].erase(key)
+	var upgraded := Settings.read(JSON.parse_string(JSON.stringify(old)))
+	test.check(upgraded.version == 2 and upgraded.regions[0].id == box.id and upgraded.regions[0].variation == 0.0,
+		"Version one preserves identity and has no additional field")
+	_check_handles()
 	var ground := Settings.create(2, AABB(Vector3(-10, 4, -5), Vector3(20, 6, 10)))
 	box.shaft_density = 0.0
 	box.extinction_coefficient = 0.0
@@ -41,6 +48,24 @@ func _check_data() -> void:
 	test.check(converted.origin.is_equal_approx(Vector3(1.0, 3.0, -2.0)), "MVR Z elevation maps to Godot world Y")
 	test.check(Settings.effective_regions(clean).size() == 1, "Only nonzero enabled media consume slots")
 	test.check(not Migration.migrate_saved({})[Settings.KEY].enabled and not Updates.structural({Settings.KEY: clean}), "Older projects preserve PR3 and local edits stay value-only")
+
+func _check_handles() -> void:
+	var handles := preload("res://scripts/ui/atmosphere_handles.gd")
+	var session := preload("res://scripts/ui/transform_tools/drag.gd").new()
+	var row := Settings.create(2, AABB())
+	session.axes = Settings.MVR_TO_WORLD
+	session.handle = 2
+	session.delta = Vector3.UP * 0.25
+	var top := handles.candidate(row, session, 1)
+	var bottom := handles.candidate(row, session, -1)
+	test.check(top.position_m == row.position_m and top.size_m[2] == 1.25, "Upper face leaves base fixed")
+	test.check(bottom.position_m[2] == 0.25 and bottom.size_m[2] == 0.75, "Base face leaves top fixed")
+	session.delta = Vector3(2, 0, -3)
+	test.check(handles.candidate(row, session, 0).position_m == [2.0, 3.0, 0.0], "Plane movement maps to MVR")
+	session.rotating = true
+	session.normal = Vector3.UP
+	session.angle = PI / 2.0
+	test.check_close(handles.candidate(row, session, 0).rotation_deg[2], 90.0, 0.001, "World Y rotates MVR Z")
 
 func _test_round_trip(settings: Dictionary) -> void:
 	test.check(Settings.read(JSON.parse_string(JSON.stringify(settings, "", true, true))) == settings,
@@ -181,7 +206,33 @@ func _shaft_cases(stage: Node3D, viewport: SubViewport, camera: Camera3D, enviro
 		baseline.save_png(folder.path_join("global.png"))
 		inside.save_png(folder.path_join("local.png"))
 		outside.save_png(folder.path_join("outside.png"))
+	await _preset_images(light, viewport, controller, environment, stage, active)
 	light.free()
+
+func _preset_images(light: SpotLight3D, viewport: SubViewport, controller: RefCounted, environment: Environment,
+		stage: Node3D, active: Dictionary) -> void:
+	var smoke := preload("res://scripts/runtime/shared_fake_smoke.gd").new()
+	smoke.set_diagnostic_motion_hold(true)
+	var folder := ""
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--local-atmosphere-output="): folder = argument.trim_prefix("--local-atmosphere-output=")
+	for direction in [0, 45, 90]:
+		light.position = Vector3(-3.0, 0.0, -9.0) if direction < 90 else Vector3(0, -3, -9)
+		if direction == 45: light.position.y = -2.0
+		light.basis = Basis(Vector3.BACK, deg_to_rad(direction)) * Basis(Vector3.UP, -PI / 2.0)
+		var previous := PackedByteArray()
+		for preset in 3:
+			var row := Settings.create(preset, AABB())
+			row.position_m = [0.0, 9.0, -0.5 if preset == 2 else 0.0]
+			var settings := active.merged({Settings.KEY: _settings([row]), "fake_smoke_enabled": false}, true)
+			smoke.apply(settings)
+			controller.apply(environment, settings, stage)
+			var image := await _frame(viewport)
+			test.check(image.get_data() != previous and image.get_used_rect().has_area(), "Distinct preset " + row.name)
+			previous = image.get_data()
+			if not folder.is_empty(): image.save_png(folder.path_join("%d-%d.png" % [preset, direction]))
+	smoke.set_diagnostic_motion_hold(false)
+	smoke.release()
 
 func _shader_math(viewport: SubViewport, controller: RefCounted, stage: Node3D, environment: Environment, active: Dictionary) -> void:
 	controller.apply(environment, active, stage)
@@ -195,14 +246,17 @@ shader_type canvas_item;
 uniform int reference_case;
 void fragment() {
 	float path = local_optical_depth(vec3(0), vec3(0,0,-20));
-	bool ok = abs(path - 0.10) < 0.00002
+	vec2 moments = local_moments(vec3(0,-0.025,0), vec3(0,0.05,0), vec2(0,1), vec4(1,0.025,1,0), vec2(2,0));
+	bool ok = abs(moments.x - 1.0/3.0) < 0.00002 && abs(moments.y - 0.25) < 0.00002
+		&& local_atmosphere_weight(vec3(0,-1,0),vec3(1),0.2,2.0,0.4) == 1.0
+		&& abs(path - 0.10) < 0.00002
 		&& abs(local_optical_depth(vec3(0,0,-8), vec3(0,0,-9)) - 0.02) < 0.00002
 		&& local_optical_depth(vec3(0), vec3(0)) == 0.0
 		&& local_optical_depth(vec3(9,0,0), vec3(9,0,-20)) == 0.0
 		&& abs(local_optical_depth(vec3(0,0,-9), vec3(0)) - 0.05) < 0.00002
 		&& local_box_segment(vec3(-2,3,0), vec3(4,0,0), vec3(1)).y == 0.0
-		&& local_atmosphere_weight(vec3(0,-0.75,0),vec3(1),0.2,2.0)
-			> local_atmosphere_weight(vec3(0,0.75,0),vec3(1),0.2,2.0);
+		&& local_atmosphere_weight(vec3(0,-0.75,0),vec3(1),0.2,2.0,0.4)
+			> local_atmosphere_weight(vec3(0,0.75,0),vec3(1),0.2,2.0,0.4);
 	if (reference_case == 1) { ok = abs(path - 0.24) < 0.00002; }
 	if (reference_case == 2) { ok = abs(path - 0.20) < 0.00002; }
 	COLOR = vec4(ok ? vec3(0,1,0) : vec3(1,0,0), 1.0);

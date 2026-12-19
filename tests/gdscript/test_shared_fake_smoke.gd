@@ -17,8 +17,11 @@ func _initialize() -> void: call_deferred("run")
 func run() -> void:
 	var smoke := Smoke.new()
 	var settings: Dictionary = VisualSettingsWindow.DEFAULT_SETTINGS.duplicate()
-	test.check(not settings.fake_smoke_enabled and settings.fake_smoke_field_mode == Smoke.FieldMode.PERFORMANCE,
-		"New projects default to disabled Performance smoke")
+	test.check(settings.fake_smoke_enabled and settings.fake_smoke_field_mode == Smoke.FieldMode.ENHANCED
+		and settings.fake_smoke_density == 1.25 and settings.fake_smoke_variation == 1.0
+		and settings.fake_smoke_scale_m == 18.0 and settings.fake_smoke_animation_speed == 0.3
+		and settings.fake_smoke_wind_speed == 0.7 and settings.fake_smoke_turbulence == 0.7,
+		"New projects default to Enhanced smoke")
 	test.check(Smoke.VOLUME.get_size() == Vector2i(32, 1024) and Smoke.VOLUME.get_data().size() == 32768,
 		"Legacy preserves the original 32 cubed density data")
 	for key in Smoke.KEYS:
@@ -26,6 +29,10 @@ func run() -> void:
 		test.check(not Updates.structural({key:settings[key]}) and not Updates.refresh_shaft_optics({key:settings[key]}),
 			"Smoke settings preserve existing optical resources: " + key)
 	_check_resource(smoke)
+	smoke.apply_changed(settings, {}, true)
+	test.check(smoke.diagnostics().atmosphere_texture_count == 0, "Empty scene defers the field until a shaft binds")
+	settings.fake_smoke_enabled = false
+	settings.fake_smoke_field_mode = Smoke.FieldMode.PERFORMANCE
 	smoke.apply(settings)
 	test.check(smoke.diagnostics().atmosphere_texture_count == 0 and not smoke.diagnostics().atmosphere_animation_active,
 		"Disabled startup allocates no atmospheric texture and has no motion")
@@ -91,10 +98,10 @@ func run() -> void:
 	test.check(panel._controls.fake_smoke_scale_m.value == Smoke.DEFAULTS.fake_smoke_scale_m
 		and panel._controls.fake_smoke_enabled.selected == 0, "Invalid legacy values restore safe panel controls")
 	window._on_reset_pressed()
-	test.check(not window._settings.fake_smoke_enabled and window._settings.fake_smoke_field_mode == Smoke.FieldMode.PERFORMANCE
+	test.check(window._settings.fake_smoke_enabled and window._settings.fake_smoke_field_mode == Smoke.FieldMode.ENHANCED
 		and window._settings.fake_smoke_sampling_quality == Smoke.SamplingQuality.SINGLE
 		and not window._settings.fake_smoke_directional_scattering_enabled
-		and not panel._controls.fake_smoke_turbulence.get_parent().visible, "Reset restores disabled Performance and hides Turbulence")
+		and panel._controls.fake_smoke_turbulence.get_parent().visible, "Reset restores Enhanced and shows Turbulence")
 	window.free()
 	smoke.release()
 	smoke.release()
@@ -111,11 +118,11 @@ func _check_resource(smoke: RefCounted) -> void:
 	if atlas == null:
 		test.check(false, "Committed atmospheric density atlas loads")
 		return
-	test.check(atlas.get_size() == Vector2i(64, 4682) and atlas.get_format() == Image.FORMAT_L8, "Multiscale base and mip levels use linear L8 data")
+	test.check(atlas.get_size() == Vector2i(512, 586) and atlas.get_format() == Image.FORMAT_L8, "Multiscale base and mip levels use linear L8 data")
 	var data := atlas.get_data()
 	var hash_context := HashingContext.new()
 	hash_context.start(HashingContext.HASH_SHA256)
-	hash_context.update(data)
+	hash_context.update(data.slice(0, 64 * 4682)) # Original bytes including the old padding.
 	test.check(hash_context.finish().hex_encode() == "15e9ed4c148246ddfbe89d627af3623156514632d2fb96ab11e6a67853cead83",
 		"Pinned generator's deterministic density bytes are preserved")
 	var total := 0.0
@@ -139,7 +146,10 @@ func _check_motion_and_settings() -> void:
 	test.check(end.distance_to(end.round()) < 0.0001, "Each translated component wraps after a whole number of tiles")
 	test.check(rate.distance_to(Vector3(0.0071, -0.0243, 0.1435)) < 0.0003, "Velocity quantization is bounded")
 	test.check(Smoke.periodic_rate(Vector3.ZERO, period) == Vector3.ZERO, "Zero wind remains exact")
-	test.check(Migration.migrate_saved({}).fake_smoke_field_mode == Smoke.FieldMode.LEGACY, "Old projects restore the original field")
+	var old := Migration.migrate_saved({})
+	test.check(not old.fake_smoke_enabled and old.fake_smoke_density == 1.0 and old.fake_smoke_scale_m == 12.0
+		and old.fake_smoke_turbulence == 0.3 and old.fake_smoke_variation == 0.35, "Missing settings retain historical defaults")
+	test.check(old.fake_smoke_field_mode == Smoke.FieldMode.LEGACY, "Old projects restore the original field")
 	var saved := Migration.migrate_saved({"fake_smoke_field_mode": 2.0, "fake_smoke_turbulence": 0.0, "fake_smoke_wind_speed": 0.0})
 	test.check(saved.fake_smoke_field_mode == Smoke.FieldMode.ENHANCED and saved.fake_smoke_turbulence == 0.0 and saved.fake_smoke_wind_speed == 0.0,
 		"Serialized integer identifiers and explicit zero values survive restoration")

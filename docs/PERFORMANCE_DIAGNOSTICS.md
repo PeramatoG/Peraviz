@@ -83,3 +83,31 @@ Run `godot --headless --rendering-method gl_compatibility --script res://tests/g
 On Windows with the RTX 3070, open the animated PVZ, leave the console running, enable Advanced Controls, and choose Full → Dynamic isolation. Approve input application hold, receiver interruption and animation holds if the show can tolerate them. Keep the camera and window still, run, then export a diagnostic ZIP. Repeat with Controlled held-state comparison and the application hold and animation permissions. Compare renderer version, build revision, viewport, cap, requested and effective policy, availability, and drift. Test the same way on the laptop. For an uncapped run explicitly opt in and confirm actual cap and VSync values in the export. Cancel during a new run to verify cleanup and current live feed. Physical GPU performance remains unmeasured by these software-renderer checks.
 
 Future PR3 consumers can call the per-viewer sampler's `subscribe(owner)`, `unsubscribe(owner)` and `snapshot()` without depending on the monitor window. The benchmark exposes `is_active()` and `active_changed`. The viewport timing helper shares ownership with the existing CLI trace. Neither the monitor nor the benchmark consumes the CLI trace's resetting counters. PR3 still owns policy, hysteresis, power and adaptive scheduling.
+
+## Controlled atmospheric comparisons
+
+Use the existing synthetic show test with Godot 4.8 and the native extension. Run in an isolated session with the Art-Net port free. This opt-in test generates one canonical fixture with 51 outputs, sends the same public loopback cue, stops its own receiver, then acquires the diagnostic motion holds. It never uses an operator's loaded show. Ordinary live tests still need explicit permission to hold input, motion or reception.
+
+```sh
+godot --path . --rendering-method forward_plus --script tests/gdscript/test_performance_diagnostics.gd -- --performance-diagnostics-graphics --atmosphere-matrix > atmosphere.log
+```
+
+Add `--matrix-case=local1` to repeat one configuration under both pacing policies. The test prints one `ATMOSPHERE_MATRIX` record per configuration and pacing policy. Each contains the label, requested uncap flag and full diagnostic JSON. Compare effective display, camera, receiver, held-state and workload readbacks first. The five windows alternate reference, candidate, reference, candidate, reference. They have one second of warm-up and at least three seconds and 20 intervals of measurement per window. The short `--matrix-smoke-test` option only checks software-rendered integration at a smaller viewport. It uses 100 ms warm-up, 200 ms sampling and at least three intervals. Its frame and gauge distributions are too sparse for optimization decisions.
+
+- Off measures the footprint layer gate with smoke off. Legacy, Performance, Enhanced, Balanced and High compare the configured field against smoke off. Balanced and High use Enhanced.
+- Extinction isolates homogeneous extinction. Local 1/2/4 isolate Dense Smoke shafts with global Enhanced retained. Surface removes only local scene extinction. Ground removes a Ground Fog layer including extinction.
+- The first pass preserves current pacing. The second requests zero cap and disabled VSync. Inspect effective settings, especially with a command-line cap or compositor. Both use the same camera and cue. The runner compares owner and display readbacks on restoration, including cancellation and failure.
+
+### Interpretation of capture a806a497
+
+The supplied Windows Debug capture on RTX 3070 used 1908 × 1007, VSync and a 60 FPS cap, with live Art-Net, 82 fixtures, 1,095 outputs, about 1,042 active Custom Footprints and initially 62 visible shafts. All atmospheric paths under investigation were inactive. The 34 cases yielded two observations, seven exploratory comparisons and 25 skips. Restoration had no discrepancies.
+
+The initial 39.78 FPS corresponded to a 25.14 ms mean interval, 30.48 ms median, 8.46 ms p20 and 31.19 ms p80. The 3.79 ms CPU and 7.43 ms GPU viewport medians measure different scopes and can overlap. Reducing render scale cut GPU time with little throughput change. At about 75 Hz, one refresh takes 13.3 ms while the cap targets 16.7 ms. Compositor pacing, waits, debug overhead and changing cues could all contribute. A post-draw interval measures engine cadence. Determining actual presentation and queue waits requires a display trace such as PresentMon and engine thread profiling on matched Debug and Release builds.
+
+Hiding footprints gave about 49.6 FPS and 20.78% / 18.57% lower bracketed mean intervals. That gate removes both submission and fragment work. The changing lighting prevents attributing a speedup to a specific implementation. Projectors already share a circumscribed mesh, cache profile state, skip unchanged uniforms and reject background and out-of-range pixels before normal sampling. The profile texture cache is a separate surface composition path. A newly tested range-sphere rejection eliminates an entire outside receiver case that passed the raster AABB. Its frequency in real shows is unknown. Use GPU pipeline counters and captures to separate overdraw, texture bandwidth, shader cost and submission before considering instancing or tile lists. Preserve independent emitter optics.
+
+### Software validation
+
+The [Godot 4.8 short matrix](measurements/atmosphere-matrix-llvmpipe.csv) records the mean, median, p95 and throughput per window, median viewport gauges, and actual display and workload readbacks. Linux Vulkan Forward+ ran on llvmpipe at 320 × 220 under Xvfb with other tests sharing the CPU. The 60 FPS / VSync pass and zero-cap / disabled VSync pass both held 50 visible shafts and 50 active footprints at the reference boundary. The footprint gate reduced the draw count from 141 to 91 and restoration returned it to 141. This measures the diagnostic gate, not the new receiver rejection.
+
+All 24 runs restored their owners. The initial capped one-region run recorded only two intervals in one window before its deadline. Both pacing variants of that case were repeated separately and passed the minimum sample check. The CSV retains the insufficient window. Most brackets drifted. These data check the instrumentation and cannot establish a hardware performance ranking.

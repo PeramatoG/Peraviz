@@ -245,5 +245,11 @@ func _update_bounds() -> void:
 		var tangent: float = tan(deg_to_rad(projection.half_angle_deg))
 		scale = Vector3(tangent * limited, tangent * limited, limited)
 	culled = _bounds_known and not (global_transform * mesh.get_aabb()).intersects(_bounds.grow(0.01))
+	# The fragment fade is zero outside the world-space range sphere.
+	# A broad cone's bounding box can still contain those distant corners.
+	if _bounds_known and _known_world and not culled:
+		var nearest := _world.origin.clamp(_bounds.position, _bounds.end)
+		var radius := max_range + maxf(0.01, max_range * 0.00001)
+		culled = _world.origin.distance_squared_to(nearest) > radius * radius
 	visible = not culled
 	if profile_enabled: _cpu[CPU.BOUNDS] += Time.get_ticks_usec() - started

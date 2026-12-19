@@ -1,7 +1,17 @@
 extends RefCounted
 
 const KEY := "local_atmosphere"
-const VERSION := 1
+const VERSION := 2
+# Label, minimum, maximum, arrow increment, historical fallback.
+const FIELD := {
+	"variation": ["Variation", 0.0, 1.0, 0.01, 0.0],
+	"scale_m": ["Scale (m)", 2.0, 40.0, 0.1, 12.0],
+	"turbulence": ["Turbulence", 0.0, 1.0, 0.01, 0.0],
+	"wind_deg": ["Wind (°)", 0.0, 360.0, 1.0, 35.0],
+	"wind_speed": ["Wind (m/s)", 0.0, 2.0, 0.01, 0.12],
+	"rise_speed": ["Rise (m/s)", -0.5, 0.5, 0.01, 0.0],
+	"upper_m": ["Top fade (m)", 0.0, 10.0, 0.05, 0.0],
+}
 const MAX_ACTIVE := 4
 const MAX_STORED := 64
 const DEFAULTS := {"version": VERSION, "enabled": false, "surface_extinction": false, "background_shaft": 1.0, "regions": []}
@@ -9,7 +19,7 @@ const SHAPES := ["box", "ground_fog"]
 const MVR_TO_WORLD := Basis(Vector3(1, 0, 0), Vector3(0, 0, -1), Vector3(0, 1, 0))
 
 static func read(value: Variant) -> Dictionary:
-	if not value is Dictionary or value.get("version") != VERSION:
+	if not value is Dictionary or (value.get("version") != 1 and value.get("version") != VERSION):
 		return DEFAULTS.duplicate(true)
 	var rows: Array[Dictionary] = []
 	var seen := {}
@@ -36,13 +46,17 @@ static func _read_region(value: Variant) -> Dictionary:
 	if position.is_empty() or angles.is_empty() or size.is_empty(): return {}
 	var authored_name: Variant = value.get("name")
 	var label: String = authored_name.strip_edges().left(64) if authored_name is String else ""
-	return {"id": id.to_lower(), "name": label if not label.is_empty() else "Atmosphere",
+	var row := {"id": id.to_lower(), "name": label if not label.is_empty() else "Atmosphere",
 		"enabled": value.get("enabled") is bool and value.enabled, "shape": shape,
 		"position_m": position, "rotation_deg": angles, "size_m": size,
 		"shaft_density": _number(value.get("shaft_density"), 1.0, 0.0, 4.0),
 		"extinction_coefficient": _number(value.get("extinction_coefficient"), 0.012, 0.0, 0.08),
 		"edge_feather_m": _number(value.get("edge_feather_m"), 0.6, 0.0, 10.0),
 		"vertical_falloff": _number(value.get("vertical_falloff"), 2.0, 0.25, 8.0)}
+	for key in FIELD:
+		var spec: Array = FIELD[key]
+		row[key] = _number(value.get(key), spec[4], spec[1], spec[2])
+	return row
 
 static func _is_uuid(value: String) -> bool:
 	if value.length() != 36: return false
@@ -92,8 +106,12 @@ static func create(preset: int, bounds: AABB) -> Dictionary:
 	return {"id": new_id(), "name": ["Stage Haze", "Dense Smoke", "Ground Fog"][preset],
 		"enabled": true, "shape": "ground_fog" if ground else "box", "position_m": coordinates(origin),
 		"rotation_deg": [0.0, 0.0, 0.0], "size_m": coordinates(size),
-		"shaft_density": 2.0 if preset == 1 else 1.0, "extinction_coefficient": 0.035 if preset == 1 else 0.012,
-		"edge_feather_m": 0.6, "vertical_falloff": 2.0}
+		"shaft_density": [1.0, 2.0, 2.6][preset], "extinction_coefficient": [0.012, 0.035, 0.045][preset],
+		"edge_feather_m": [1.2, 0.7, 0.9][preset], "vertical_falloff": 2.0,
+		"variation": [0.12, 1.0, 0.8][preset], "scale_m": [20.0, 8.0, 10.0][preset],
+		"turbulence": [0.1, 0.8, 0.35][preset], "wind_deg": 35.0,
+		"wind_speed": [0.12, 0.45, 0.28][preset], "rise_speed": [0.02, 0.18, 0.0][preset],
+		"upper_m": 0.4 if ground else 0.0}
 
 static func transform(row: Dictionary) -> Transform3D:
 	var angles := vector(row.rotation_deg) * (PI / 180.0)

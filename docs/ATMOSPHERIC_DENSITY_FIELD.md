@@ -64,7 +64,7 @@ to generate a separate comparison file.
 godot --headless --path . --script res://tests/integration/generate_fake_smoke_texture.gd
 ```
 
-The decoded atlas SHA-256 is
+In Godot 4.8, requesting an edited-resource preview of the 64 × 4682 image reproduced a zero-width resize at `core/io/image.cpp:1289`. The 32 × 1024 Legacy control succeeded. The new 512 × 586 storage adds only trailing padding. The SHA-256 of the original 299,648 decoded bytes, including the original padding, is
 `15e9ed4c148246ddfbe89d627af3623156514632d2fb96ab11e6a67853cead83`.
 Godot's wrapper can differ when saving to another path. The atlas stacks
 z-major L8 slices from 64³ through 1³ with end padding to rectangular
@@ -109,7 +109,7 @@ when there are no active shafts. `--peraviz-perf-trace` reports the
 effective mode, texture state, animation and configured sampling budget
 after relevant settings changes.
 
-New projects and Reset use Performance with smoke disabled. An older
+New projects and Reset use Enhanced with Single Sample and smoke enabled. An older
 PVZ missing the field mode or containing an unknown mode restores Legacy.
 Explicit values such as zero turbulence, wind or variation survive
 restoration. A new MVR begins with the atmosphere defaults. PVZ stores
@@ -219,3 +219,7 @@ checks, and whitespace checks passed.
 [Atmospheric Extinction](ATMOSPHERIC_EXTINCTION.md) adds an independent homogeneous camera-path transmission term. Atmospheric Smoke keeps its shared heterogeneous density field and sampling budget. Extinction alone does not acquire a density texture.
 
 [Local Atmosphere Volumes](LOCAL_ATMOSPHERE_VOLUMES.md) weight shaft visibility in world-space boxes while retaining the shared density field and motion controls.
+
+### Startup regression
+
+Run `tests/integration/check_atmosphere_startup.sh /absolute/path/to/godot` with a built Linux extension and a graphical Vulkan display. The harness imports a clean project copy, starts the editor and checks two application launches using isolated caches. Source builds now acquire the Viewer on the main thread once the splash draws, matching the packaged build. This avoids failed worker-thread preloads of nested SVG and shader resources. Resource acquisition may pause splash updates during this step.

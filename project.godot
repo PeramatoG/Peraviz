@@ -67,6 +67,46 @@ peraviz_extinction_coefficient={
 "value": 0.0
 }
 
+peraviz_region_field_0={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+
+peraviz_region_field_1={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+
+peraviz_region_field_2={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+
+peraviz_region_field_3={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+
+peraviz_region_flow_0={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+
+peraviz_region_flow_1={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+
+peraviz_region_flow_2={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+
+peraviz_region_flow_3={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+
 peraviz_region_count={
 "type": "int",
 "value": 0
@@ -127,11 +167,11 @@ peraviz_fake_smoke_enabled={
 }
 peraviz_fake_smoke_shape={
 "type": "vec3",
-"value": Vector3(1, 0.35, 0.0833333)
+"value": Vector3(1, 0, 1)
 }
 peraviz_fake_smoke_velocity={
 "type": "vec3",
-"value": Vector3(0.098298, 0.03, 0.068829)
+"value": Vector3(0, 0, 0)
 }
 peraviz_fake_smoke_noise={
 "type": "sampler3D",

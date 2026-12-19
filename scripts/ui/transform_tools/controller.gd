@@ -188,7 +188,7 @@ func _refresh_frame() -> void:
 	_axes = reference.axes if _local else WORLD_AXES
 
 func _permitted() -> bool:
-	return (_tool != Tool.SELECT and not _ids.is_empty() and _shell._toolbar.is_visible_in_tree()
+	return (not _shell._atmosphere_panel._handles.editing() and _tool != Tool.SELECT and not _ids.is_empty() and _shell._toolbar.is_visible_in_tree()
 		and not _owner._scene_loading and not _owner._scene_load_failed and not _owner._dmx_controller.is_rebuilding()
 		and not _owner.picker.visible and not _owner.visual_settings_window.visible
 		and not _document._discard_dialog.visible and not _document._export_dialog.visible)
@@ -224,9 +224,12 @@ func _process(_dt: float) -> void:
 
 # Called from the camera's unhandled-input path, after menus and controls had priority.
 func try_begin(event: InputEventMouseButton) -> bool:
-	if event.button_index != MOUSE_BUTTON_LEFT or not event.pressed or event.shift_pressed or not _permitted() or _document.is_busy():
+	if event.button_index != MOUSE_BUTTON_LEFT or not event.pressed or event.shift_pressed or _document.is_busy():
 		return false
 	if _shell._cube.get_global_rect().has_point(event.position): return false
+	if _shell._atmosphere_panel._handles.editing():
+		return _shell._atmosphere_panel._handles.try_begin(event.position)
+	if not _permitted(): return false
 	_project()
 	var handle: int = _overlay.pick(event.position)
 	if handle < 0: return false

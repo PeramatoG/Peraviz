@@ -4,11 +4,29 @@ In the left workspace, open **Atmosphere**. Choose **Stage Haze**, **Dense Smoke
 
 **Background shafts** controls the visibility the Vector Prism shaft already had in PR3. Set it to zero for a clear auditorium and confine the shafts to the stage regions. The global **Atmospheric Extinction** controls the separate homogeneous transmission and ambient airlight. Stage-only haze normally uses zero background shafts and disabled global extinction. Add **Scene and surface extinction** to attenuate scenery, lenses and projections through the bounded media.
 
+## Preset starting values
+
+| Preset | Shaft | Extinction (m⁻¹) | Variation | Tile (m) | Turbulence | Wind / rise (m/s) | Feather / upper (m) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Stage Haze | 1 | .012 | .12 | 20 | .10 | .12 / .02 | 1.2 / — |
+| Dense Smoke | 2 | .035 | 1 | 8 | .80 | .45 / .18 | .7 / — |
+| Ground Fog | 2.6 | .045 | .80 | 10 | .35 | .28 / 0 | .9 / .4 |
+
+All three start with a 35° wind from local +X toward +Y. Large slow structures and a wide transition keep Stage Haze even. Dense Smoke uses smaller, faster, deforming structures. Ground Fog trades vertical motion for horizontal flow and a quadratic falloff. The presets only initialize the controls. Vertical falloff and top fade apply to Ground Fog.
+
+![Stage Haze, Dense Smoke and Ground Fog, each with horizontal, oblique and vertical beams](images/atmosphere-presets.png)
+
+Each row uses the same camera and light in a separate Forward+ render with background shafts at zero, global smoke off and local motion held at phase zero. The rows follow the table order.
+
 ## Editing and persistence
 
 A Box is an oriented rectangular region with a center, rotation, width, depth and height in metres. A Ground Fog region uses the same box, with a base elevation and a fading vertical density profile. Orientation is stored as degrees around MVR X, Y and Z, applied X then Y then Z. MVR scene coordinates map to the Godot world as `(X, Z, −Y)`. Dimensions follow the local axes. Ground Fog's base is its local bottom center, with the height extending along its rotated local Z axis. Creation fits the loaded scene bounds within editor limits. The fallback is a 20 × 7 × 5 m box and a 1 m high Ground Fog region.
 
 Select a region by its row or by picking its editing bounds when visible. **Frame** moves the camera to the selected region. **Show bounds** displays an editing-only outline in the tab, and switching tabs or hiding the workspace also hides it. Position, rotation and size are editable numerically. **Apply** publishes the edited region and **Revert** reloads its authored values. Duplicates get a new UUID and start disabled. The box helper has no collision, shadow or opaque-depth output.
+
+With **Show editing bounds** on, the selected outline is gold. Use Move for local axes, planes or view-plane dragging, Resize for six face handles and Rotate for local rings. Ground Fog rotates around its base. The upper handle leaves that base fixed and the lower handle keeps the top fixed. Fields and bounds preview the drag. Release publishes one command. Escape, right click or focus loss cancels it. Decimal text accepts a dot or comma. Apply validates the entire draft, including the field still being typed. Step buttons only affect their own field.
+
+Version 2 adds `variation`, `scale_m`, `turbulence`, `wind_deg`, `wind_speed`, `rise_speed` and `upper_m`. Version 1 defaults to zero additional texture variation and top fade. The corrected bottom boundary also applies to older Ground Fog.
 
 The PVZ `visual_settings.json` stores a versioned `local_atmosphere` record with `enabled`, `surface_extinction`, `background_shaft` and `regions`. Up to 64 definitions can be saved. Validation admits unique UUIDs, bounded finite transforms, positive dimensions, and non-negative coefficients. Malformed rows are skipped and earlier PVZ projects open with local rendering disabled. A new MVR or Reset restores the default. Appearance profiles and global user preferences keep their existing ownership. The MVR included in the PVZ and standalone MVR export retain the source bytes for presentation-only changes.
 
@@ -34,15 +52,15 @@ Unsupported renderers keep their saved volumes and their previous fog behavior. 
 
 ## Density and transmission
 
-World-space coordinates are transformed into each volume's local frame by the inverse rigid transform. A point outside the box has zero density. The interior weight falls smoothly over the selected feather distance in metres. Ground Fog feathers the horizontal edges, has a short softened base, and multiplies the weight by `(1 − height_fraction)^falloff`. A zero feather is useful for calibration.
+World-space coordinates are transformed into each volume's local frame by the inverse rigid transform. A point outside the box has zero density. The interior weight falls smoothly over the selected feather distance in metres. Ground Fog feathers the horizontal edges, retains full density at the base, fades over the independent upper distance, and multiplies the weight by `(1 − height_fraction)^falloff`. A zero feather is useful for calibration.
 
-Shaft medium is the background multiplier plus the sum of non-negative region shaft multipliers. Open shafts test the existing finite optical interval against each region with a slab clip. The portion inside a volume, weighted once at its midpoint, contributes to the shaft medium. It can contribute even when the representative position and fixture are outside the volume. In local-only mode the weighted center of the intersected chord estimates the visible sample. Complex gobos keep the conservative point sample so coverage and artwork remain tied to the existing optical contract. PR1 texture data and PR2 sampling tiers keep their established budgets. A clear shaft region returns before sampling texture density. Thin regions and widely separated contributions on the same pixel still share an optical envelope and a representative transmission sample.
+Shaft medium is the background multiplier plus the sum of non-negative region shaft multipliers. Open shafts test the existing finite optical interval against each region with a slab clip. Hard boxes use the exact clipped length. For smooth profiles the same three Gauss–Legendre sites as optical depth provide the mean and first moment. A perpendicular ray through a 5 cm quadratic layer has mean 1/3 and centroid 1/4 of its height. A single midpoint would give 1/4 and 1/2 respectively. It can contribute even when the representative position and fixture are outside the volume. In local-only mode the weighted center of the intersected chord estimates the visible sample. Complex gobos keep the conservative point sample so coverage and artwork remain tied to the existing optical contract. Global smoke modulates the background term. Each intersected variable region adds one base-level read of the shared active 3D field at its own centroid. Local velocity and periodic lateral deformation operate in the region frame. Zero local variation skips the read. The global Single/Balanced/High budget is separate. The static shape determines extinction, so moving shaft contrast never multiplies transmission. A clear shaft region returns before sampling texture density. Thin regions and widely separated contributions on the same pixel still share an optical envelope and a representative transmission sample.
 
 For additive transmission, parallel-axis tests safely clip a finite world-space camera-to-receiver segment against the rotated box. A hard box with coefficient `k` contributes `k × length_inside`. Feathered boxes and Ground Fog integrate the local weight at three fixed Gauss–Legendre sites. The contributions add as optical depths in linear light. The final transmission is `exp(−sum(depths))`, multiplied once with PR3's homogeneous transmission. The clear part of the ray adds no local optical depth. Perspective rays originate at the camera and orthographic rays are parallel from each pixel. This preserves PR3's separate radial metric for the homogeneous term.
 
 Native scene materials integrate the same density with Godot's view-Z froxel grid. As a result, native extinction is approximate near thin boundaries and for oblique rays, whereas additive local paths use physical world-space metres. The shared range is the existing volumetric fog length setting, evaluated in view Z on both paths. Long ranges reduce native near-scene resolution. Transparent shaders that disable or replace native fog remain responsible for their own composition. This includes some custom imported materials. Godot integrates ordinary transparent fragments at their own depth. No atmospheric airlight is added inside the additive shaders, even for overlapping shafts. Emitter-to-receiver extinction remains outside this implementation.
 
-Four packed slots reserve 320 bytes of region parameters, plus shared count and fog-range globals. The active renderer uses up to one native box per positive extinction region and the existing shared noise texture. Static regions upload only after project changes and need no per-frame callbacks. Ordinary parameter edits keep the shader variants and fixture resources. Crossing the enable boundary changes the shared sharp/Wash shader programs and, for local extinction, the shared footprint program. Active native extinction uses the engine's froxel passes and no added screen-space compositor. Empty and disabled projects dispatch zero additional passes.
+Four packed slots reserve 448 bytes of region parameters, plus shared count and fog-range globals. The active renderer uses up to one native box per positive extinction region and the existing shared noise texture. Static regions upload only after project changes and need no per-frame callbacks. Ordinary parameter edits keep the shader variants and fixture resources. Crossing the enable boundary changes the shared sharp/Wash shader programs and, for local extinction, the shared footprint program. Active native extinction uses the engine's froxel passes and no added screen-space compositor. Empty and disabled projects dispatch zero additional passes.
 
 ## GDTF device audit
 
@@ -63,7 +81,7 @@ The test scene compares an unshaded panel 20 m away, foreground glass at 4 m, an
 
 For a real scene, compare one found stage region, two disjoint regions, and a low Ground Fog layer at the stage's base. Use the same camera and exposure when comparing. Test foreground glass and lenses, rotate gobos and pan/tilt through the boundary, then repeat those cues in blackout and through a strobe. Check perspective and orthographic views. Repeat the runtime benchmark on the target RTX 3070 and a lower-power laptop before choosing live-show settings. Record GPU, driver, renderer, resolution, fog range and active volume count.
 
-## Performance measurements
+## Historical performance measurements before version 2
 
 The software Vulkan fixture harness uses Mesa llvmpipe, Forward+, PR2 Performance / Single Sample, fixed camera, mixed Spot/Wash/gobos, Custom Footprints and PR3 homogeneous extinction. The reference shaft shader is read from the exact PR3 merge. Active cases use two trials in reversing order with 18 measured frames per trial after warm-up. Blackout is sampled once. The 0-, 20- and 100-emitter 640×426 results below are isolated follow-up runs. Early trials and the 1080p run sometimes overlapped other validation on the software-rendering host. Compare close results cautiously.
 

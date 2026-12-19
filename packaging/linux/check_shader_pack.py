@@ -46,6 +46,10 @@ def inspect(pack_path, source, engine_version):
             offset, size = entries[name]
             pack.seek(payload + offset)
             archived = pack.read(size)
+            if name == "resources/atmospheric_density.res" and hashlib.sha256(archived).hexdigest() != (
+                "70aba607c24fef21e3fce06b4034955d538cea665aa17295a026839b9a350574"
+            ):
+                raise ValueError("Expected the preview-safe 512 x 586 density atlas")
             if archived != (source / name).read_bytes():
                 raise ValueError(f"Packaged bytes differ for {name}")
             print(f"{hashlib.sha256(archived).hexdigest()}  {name}")

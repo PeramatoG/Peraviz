@@ -3,7 +3,7 @@ extends RefCounted
 const SETTINGS = preload("res://scripts/runtime/local_atmosphere_settings.gd")
 const FOG_SHADER_PATH := "res://scripts/shaders/local_atmosphere_fog.gdshader"
 const FOOTPRINT_SHADER_PATH := "res://scripts/shaders/custom_footprint.gdshader"
-const SLOT_BYTES := 80
+const SLOT_BYTES := 112
 const FOG_PROPERTIES := [&"volumetric_fog_density", &"volumetric_fog_length", &"volumetric_fog_detail_spread",
 	&"volumetric_fog_ambient_inject", &"volumetric_fog_gi_inject", &"volumetric_fog_sky_affect",
 	&"volumetric_fog_temporal_reprojection_enabled"]
@@ -91,7 +91,14 @@ func _send_region(index: int, row: Dictionary) -> void:
 		Vector4(half.x, half.y, half.z, row.edge_feather_m))
 	RenderingServer.global_shader_parameter_set("peraviz_region_%d" % index, geometry)
 	RenderingServer.global_shader_parameter_set("peraviz_region_optics_%d" % index,
-		Vector4(row.shaft_density, row.extinction_coefficient, row.vertical_falloff if row.shape == "ground_fog" else 0.0, 0.0))
+		Vector4(row.shaft_density, row.extinction_coefficient, row.vertical_falloff if row.shape == "ground_fog" else 0.0, row.upper_m))
+	var angle := deg_to_rad(row.wind_deg)
+	var velocity := Vector3(cos(angle) * row.wind_speed, row.rise_speed, -sin(angle) * row.wind_speed)
+	var period := maxf(float(ProjectSettings.get_setting("rendering/limits/time/time_rollover_secs", 3600.0)), 1.0)
+	var rate := preload("res://scripts/runtime/shared_fake_smoke.gd").periodic_rate(velocity / float(row.scale_m), period)
+	RenderingServer.global_shader_parameter_set("peraviz_region_field_%d" % index,
+		Vector4(row.variation, 1.0 / row.scale_m, row.turbulence, roundf(period / 23.0) / period))
+	RenderingServer.global_shader_parameter_set("peraviz_region_flow_%d" % index, Vector4(rate.x, rate.y, rate.z, 0.0))
 
 func _update_volume(owner: Node3D, volume: FogVolume, row: Dictionary) -> void:
 	if not is_instance_valid(volume):
@@ -108,6 +115,7 @@ func _update_volume(owner: Node3D, volume: FogVolume, row: Dictionary) -> void:
 	var shader_material := volume.material as ShaderMaterial
 	shader_material.set_shader_parameter(&"extinction_coefficient", row.extinction_coefficient)
 	shader_material.set_shader_parameter(&"edge_feather_m", row.edge_feather_m)
+	shader_material.set_shader_parameter(&"upper_m", row.upper_m)
 	shader_material.set_shader_parameter(&"ground_falloff", row.vertical_falloff if row.shape == "ground_fog" else 0.0)
 	volume.set_meta(&"region", row)
 
