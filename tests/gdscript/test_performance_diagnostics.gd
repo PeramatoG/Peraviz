@@ -65,7 +65,9 @@ func _run() -> void:
 	var lower_cases: Array[Dictionary] = runner.preflight("custom", ["isolation.scale"], "low_power")
 	test.check(lower_cases[0].skip.contains("Already at or below"), "Reduce scale never raises a lower starting scale")
 	app._performance.release_temporary("test-low-scale")
-	if graphics and "--performance-diagnostics-temporal" in OS.get_cmdline_user_args():
+	if graphics and "--atmosphere-matrix" in OS.get_cmdline_user_args():
+		await _atmosphere_matrix()
+	elif graphics and "--performance-diagnostics-temporal" in OS.get_cmdline_user_args():
 		await _temporal_show()
 	elif graphics and force_parallel:
 		await _dynamic_show(true)
@@ -383,3 +385,57 @@ func _export() -> void:
 	test.check(zip.read_file("peraviz_benchmark.csv").get_string_from_utf8().contains("throughput_fps")
 		and zip.read_file("peraviz_diagnostics.log").get_string_from_utf8().contains("Restoration"), "Bundle includes CSV and human-readable LOG")
 	zip.close()
+
+# Opt-in only on the synthetic show. Each configuration uses the same held
+# cue and camera. Each isolation removes exactly the named consumer.
+func _atmosphere_matrix() -> void:
+	if "--matrix-smoke-test" in OS.get_cmdline_user_args():
+		root.size = Vector2i(320, 220)
+		await process_frame
+	await _light_show()
+	var original: Dictionary = app._project_visual_settings.duplicate(true)
+	var base := preload("res://scripts/runtime/shared_fake_smoke.gd").DEFAULTS.duplicate()
+	base[Local.KEY] = Local.DEFAULTS
+	base.atmospheric_extinction_enabled = false
+	var matrix := {"off": {"fake_smoke_enabled": false}, "legacy": {"fake_smoke_field_mode": 0},
+		"performance": {"fake_smoke_field_mode": 1}, "enhanced": {}, "balanced": {"fake_smoke_sampling_quality": 1},
+		"high": {"fake_smoke_sampling_quality": 2}, "extinction": {"atmospheric_extinction_enabled": true}}
+	var regions := []
+	for i in 4:
+		var row := Local.create(1, AABB())
+		row.position_m[0] = i - 1.5
+		regions.append(row)
+		if i == 2: continue
+		var local := Local.DEFAULTS.merged({"enabled": true, "regions": regions.duplicate(true)}, true)
+		matrix["local%d" % (i + 1)] = {Local.KEY: local}
+	matrix.surface = {Local.KEY: matrix.local1[Local.KEY].merged({"surface_extinction": true}, true)}
+	matrix.ground = {Local.KEY: matrix.surface[Local.KEY].merged({"regions": [Local.create(2, AABB())]}, true)}
+	var short := "--matrix-smoke-test" in OS.get_cmdline_user_args()
+	var selected_case := ""
+	for option in OS.get_cmdline_user_args():
+		if option.begins_with("--matrix-case="): selected_case = option.trim_prefix("--matrix-case=")
+	if not selected_case.is_empty():
+		test.check(matrix.has(selected_case), "Unknown atmosphere matrix case " + selected_case)
+		if not matrix.has(selected_case): return
+		matrix = {selected_case: matrix[selected_case]}
+	for uncap in [false, true]:
+		for label: String in matrix:
+			app._apply_visual_settings(base.merged(matrix[label], true))
+			var id := "isolation.smoke"
+			if label == "off": id = "isolation.footprints"
+			if label == "extinction": id = "isolation.extinction.global"
+			if label.begins_with("local") or label == "ground": id = "isolation.atmosphere.local"
+			if label == "surface": id = "isolation.atmosphere.local_surface"
+			var config := {"confirmed": true, "workload": "held", "allow_temporal": true, "uncap": uncap,
+				"repeat_bracket": true, "warmup_s": 0.1 if short else 1.0, "sample_s": 0.2 if short else 3.0,
+				"min_intervals": 3 if short else 20}
+			var settings: Dictionary = app._project_visual_settings.duplicate(true)
+			test.check(runner.start("custom", [id], "low_power", config), "Start held atmosphere " + label)
+			await _wait_finished()
+			var result := _case(results, id)
+			print("ATMOSPHERE_MATRIX ", label, " ", int(uncap), " ", Export.to_json(results).replace("\n", ""))
+			test.check(results.status == "completed" and result.get("windows", {}).size() == 5
+				and result.windows.values().all(func(window: Dictionary) -> bool: return window.held_verified)
+				and results.restoration.same_owner_readback and results.restoration.same_display
+				and app._project_visual_settings == settings, "Repeated held brackets and restoration " + label)
+	app._apply_visual_settings(original)

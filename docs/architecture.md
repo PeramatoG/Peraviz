@@ -449,3 +449,9 @@ transient selection never become canonical MVR/PVZ fixture data.
 [Performance settings](PERFORMANCE_SETTINGS.md) apply local presentation constraints after Appearance composition and before the existing visual settings consumers. Device preferences and temporary leases stay outside the project.
 
 The [Performance Monitor and Diagnostics](PERFORMANCE_DIAGNOSTICS.md) share viewport timing with the CLI trace. Benchmark-owned renderer leases are scoped to a single scene generation and stay outside project and fixture state.
+
+### Atmospheric presentation ownership
+
+The project settings migration fills historical smoke omissions before performance composition. SharedFakeSmoke owns the application textures. The first Vector Prism binding requests the composed field once. LocalAtmosphereRendering publishes a maximum of four inverse boxes and optical and flow parameters on changes. LocalAtmospherePanel owns drafts and renders only the editing bounds during manipulation. Its handles use the placement gizmo projection and drag constraints. On release the document service commits a single versioned project snapshot, then the existing settings path updates shader slots and reuses FogVolumes by UUID. The standard scene archive and native lighting plans are unchanged. See [local atmosphere](LOCAL_ATMOSPHERE_VOLUMES.md).
+
+Custom Footprints retain the shared circumscribed mesh, one material per optical output, native energy and visibility admission and the existing receiver broad phase. When known receiver bounds intersect the raster AABB, the closest point on those bounds must also reach the projector's world-space fade sphere. This additional check runs on bounds changes, with a conservative margin. Unknown bounds retain full range.

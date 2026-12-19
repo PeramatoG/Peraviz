@@ -219,3 +219,7 @@ checks, and whitespace checks passed.
 [Atmospheric Extinction](ATMOSPHERIC_EXTINCTION.md) adds an independent homogeneous camera-path transmission term. Atmospheric Smoke keeps its shared heterogeneous density field and sampling budget. Extinction alone does not acquire a density texture.
 
 [Local Atmosphere Volumes](LOCAL_ATMOSPHERE_VOLUMES.md) weight shaft visibility in world-space boxes while retaining the shared density field and motion controls.
+
+### Startup regression
+
+Run `tests/integration/check_atmosphere_startup.sh /absolute/path/to/godot` with a built Linux extension and a graphical Vulkan display. The harness imports a clean project copy, starts the editor and checks two application launches using isolated caches. Source builds now acquire the Viewer on the main thread once the splash draws, matching the packaged build. This avoids failed worker-thread preloads of nested SVG and shader resources. Resource acquisition may pause splash updates during this step.

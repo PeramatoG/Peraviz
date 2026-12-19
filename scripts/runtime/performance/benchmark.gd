@@ -232,7 +232,7 @@ func _begin_case() -> void:
 		_order.assign(["observation"])
 	else:
 		_order.assign(["baseline_before", "candidate", "baseline_after"])
-		if _report.configuration.mode == "full" and _row.get("gate", "") != "receiver_off":
+		if (_report.configuration.mode == "full" or _config.get("repeat_bracket", false)) and _row.get("gate", "") != "receiver_off":
 			_order.append_array(["candidate_repeat", "baseline_repeat_after"])
 	_step = 0
 	_phase = "setup"
