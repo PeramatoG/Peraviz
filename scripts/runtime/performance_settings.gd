@@ -134,8 +134,11 @@ func _resolve(visual: Dictionary, overrides: Dictionary, owner: String) -> Dicti
 			reason = "temporary" if use_temporary else "preset"
 			match descriptor.owner:
 				"permission":
-					if not merged: effective = false if authored is bool else 0.0
-				"ceiling": effective = mini(int(authored), int(merged))
+					if not merged:
+						if authored is bool: effective = false
+						else: effective = 0.0
+				"ceiling":
+					if authored != null: effective = mini(int(authored), int(merged))
 				_: effective = merged
 		elif not capability.is_empty():
 			reason = capability

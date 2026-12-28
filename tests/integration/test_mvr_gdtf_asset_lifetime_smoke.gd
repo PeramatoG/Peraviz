@@ -22,12 +22,12 @@ func _init() -> void:
 					push_error("path_missing_before_godot_load: %s" % path)
 					quit(1)
 					return
-	var root := Node3D.new()
-	get_root().add_child(root)
+	var scene_root := Node3D.new()
+	get_root().add_child(scene_root)
 	var node_index: Dictionary = {}
 	var factory: RefCounted = NodeFactoryScript.new()
 	var asset_cache: RefCounted = AssetCacheScript.new()
-	await factory.build_node_tree(nodes, root, node_index, func() -> void: pass, loader, asset_cache)
+	await factory.build_node_tree(nodes, scene_root, node_index, func() -> void: pass, loader, asset_cache)
 	if fixture_asset_paths.size() < 4 or int(asset_cache.debug_summary().get("scene_unique", 0)) < 1:
 		push_error("Production NodeFactory did not instantiate every repeated fixture model.")
 		quit(1)
@@ -113,7 +113,7 @@ func _init() -> void:
 		return
 	gobo_registry = null
 	asset_cache.clear()
-	root.free()
+	scene_root.free()
 	quit(0)
 
 func _collect_visual_meshes(node: Node, meshes: Array[MeshInstance3D]) -> void:

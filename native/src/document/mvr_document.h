@@ -103,7 +103,7 @@ class MvrDocument {
         const Axis3 &delta_metres, const Placement &rotation, const Axis3 &pivot_metres, bool individual);
     bool prepare_transforms(const std::vector<TransformRequest> &requests, uint64_t expected_revision, bool preview = false);
     bool pending_transform() const { return !pending_.empty() && pending_[0].kind == Change::Kind::Transform; }
-    bool prepare_local_atmosphere(const std::string &before, const std::string &after);
+    bool prepare_local_atmosphere(const std::string &before, const std::string &after, int64_t group = 0);
     bool pending_local_atmosphere() const { return !pending_.empty() && pending_[0].kind == Change::Kind::LocalAtmosphere; }
     bool prepare_activation(const std::vector<Change> &changes);
     std::vector<std::pair<std::string, std::string>> activation_hierarchy() const;
@@ -158,6 +158,8 @@ class MvrDocument {
     std::vector<std::vector<Change>> history_;
     std::vector<Change> pending_;
     size_t cursor_ = 0;
+    int64_t last_group_ = 0, pending_group_ = 0;
+    bool merging_atmosphere_ = false;
     int pending_kind_ = 0;
     bool dirty_ = false;
     bool archive_snapshot_valid_ = false;

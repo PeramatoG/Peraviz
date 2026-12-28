@@ -16,10 +16,12 @@ render_mode unshaded, blend_premul_alpha, cull_disabled, depth_draw_never, shado
 
 // Shared presentation only; the uniform branch skips all smoke work when off.
 global uniform bool peraviz_fake_smoke_enabled;
+#ifndef PERAVIZ_SHAFT_FIELD
 global uniform bool peraviz_fake_smoke_hold;
+global uniform sampler3D peraviz_fake_smoke_noise : filter_linear_mipmap, repeat_enable;
+#endif
 global uniform vec3 peraviz_fake_smoke_shape; // density, variation, inverse tile metres
 global uniform vec3 peraviz_fake_smoke_velocity; // world metres/second
-global uniform sampler3D peraviz_fake_smoke_noise : filter_linear_mipmap, repeat_enable;
 global uniform int peraviz_fake_smoke_field_mode;
 global uniform vec3 peraviz_fake_smoke_primary_rate; // tiles/second
 global uniform vec3 peraviz_fake_smoke_detail_rate;

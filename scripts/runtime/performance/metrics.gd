@@ -73,9 +73,11 @@ func _on_process_frame() -> void:
 	_last_process_us = now
 
 func cadence_counters() -> Dictionary:
-	return {"process_iterations_total": _process_iterations if _graphical else null,
-		"engine_draws_total": Engine.get_frames_drawn() if _graphical else null,
-		"draw_signals_total": _draw_signals if _graphical else null}
+	if not _graphical:
+		return {"process_iterations_total": null, "engine_draws_total": null, "draw_signals_total": null}
+	return {"process_iterations_total": _process_iterations,
+		"engine_draws_total": Engine.get_frames_drawn(),
+		"draw_signals_total": _draw_signals}
 
 func _draw() -> void:
 	_draw_signals += 1
@@ -104,17 +106,17 @@ func gauges() -> Dictionary:
 func snapshot() -> Dictionary:
 	var frames := history()
 	return {"schema_version": 1, "boundary": "frame_post_draw" if _graphical else "unavailable_headless",
-		"frame_ms": Statistics.frame_summary(frames), "current_frame_ms": frames[-1] if not frames.is_empty() else null,
+		"frame_ms": Statistics.frame_summary(frames), "current_frame_ms": _latest(frames),
 		"clock": "monotonic_usec", "cadence_counters": cadence_counters(),
-		"last_draw_age_ms": (Time.get_ticks_usec() - _last_draw) / 1000.0 if _last_draw > 0 else null,
-		"gauge_age_ms": (Time.get_ticks_usec() - last_gauge_us) / 1000.0 if last_gauge_us > 0 else null,
+		"last_draw_age_ms": _age(_last_draw),
+		"gauge_age_ms": _age(last_gauge_us),
 		"gauges": gauges() if not _gauges.is_empty() else _read_gauges(false), "device": _device.duplicate()}
 
 func _read_gauges(timed: bool = true) -> Dictionary:
 	var viewport := _viewport.get_ref() as Viewport if _viewport != null else null
 	var live := timed and _graphical and viewport != null
 	var result := {
-		"process_cadence_ms": _process_clock_ms if live else null,
+		"process_cadence_ms": _cadence(live),
 		"process_ms": _positive(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0) if live else null,
 		"physics_ms": _positive(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0) if live else null,
 		"render_setup_cpu_ms": _positive(RenderingServer.get_frame_setup_time_cpu()) if live else null,
@@ -150,7 +152,8 @@ static func _timing_status(value: float, previous: float) -> String:
 	return "changed_cached_readback"
 
 static func _positive(value: float) -> Variant:
-	return value if is_finite(value) and value > 0.0 else null
+	if is_finite(value) and value > 0.0: return value
+	return null
 
 static func device() -> Dictionary:
 	var adapter := RenderingServer.get_video_adapter_name()
@@ -162,3 +165,15 @@ static func device() -> Dictionary:
 		"driver": RenderingServer.get_current_rendering_driver_name(), "adapter": adapter,
 		"api_version": RenderingServer.get_video_adapter_api_version(), "driver_version": null, "software": software,
 		"headless": DisplayServer.get_name() == "headless"}
+
+func _cadence(live: bool) -> Variant:
+	if live: return _process_clock_ms
+	return null
+
+static func _age(timestamp: int) -> Variant:
+	if timestamp > 0: return (Time.get_ticks_usec() - timestamp) / 1000.0
+	return null
+
+static func _latest(frames: PackedFloat64Array) -> Variant:
+	if not frames.is_empty(): return frames[-1]
+	return null

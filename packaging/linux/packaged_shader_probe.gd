@@ -136,12 +136,15 @@ static func _extinction_frames(viewport: SubViewport, environment: Environment, 
 static func _local_frames(viewport: SubViewport, environment: Environment, owner: Node3D,
 		shaft: MeshInstance3D, footprint: Node3D, wash: PackedByteArray, projected: PackedByteArray) -> bool:
 	var extinction := Extinction.new()
-	var row := Local.create(0, AABB())
-	row.position_m = [0.0, 3.0, 0.0]
+	var row := Local.create(2, AABB())
+	row.position_m = [0.0, 3.0, -1.5]
 	row.size_m = [3.0, 4.0, 3.0]
 	row.rotation_deg = [0.0, 0.0, 15.0]
 	var local := Local.DEFAULTS.merged({"enabled": true, "surface_extinction": true, "background_shaft": 0.0, "regions": [row]}, true)
-	var settings := {Local.KEY: local, "volumetric_fog_length": 22.0}
+	var settings := {Local.KEY: local, "volumetric_fog_length": 22.0, "fake_smoke_enabled": false}
+	var field := Smoke.new()
+	field.apply_changed(settings, {Local.KEY: true})
+	if field._bound_texture == null: return _failure("local density texture")
 	if not extinction.apply(environment, settings, owner) or not extinction.is_local():
 		return _failure("local atmosphere setup")
 	var local_shaft := await _frame(viewport)
@@ -154,6 +157,7 @@ static func _local_frames(viewport: SubViewport, environment: Environment, owner
 	footprint.hide()
 	shaft.show()
 	var restored_shaft := await _frame(viewport)
+	field.release()
 	extinction.release()
 	if local_shaft == wash or local_projection == projected or restored_shaft != wash or restored_projection != projected:
 		return _failure("local shaft, footprint and exact homogeneous restoration")

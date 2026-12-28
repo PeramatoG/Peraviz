@@ -13,6 +13,7 @@ const SCATTERING_KEY := "fake_smoke_directional_scattering_enabled"
 const ANISOTROPY_KEY := "fake_smoke_anisotropy"
 
 var _visibility_reference: Label
+var _local_surface := false
 var _local_status: Label
 var _extinction_settings: Dictionary = {}
 
@@ -48,7 +49,7 @@ func _build_ui() -> void:
 	_add_slider_row(tr("Extinction (m⁻¹)"), EXTINCTION.COEFFICIENT, 0.0, EXTINCTION.MAX_COEFFICIENT, 0.001)
 	_add_slider_row(tr("Ambient atmosphere"), EXTINCTION.AMBIENT, 0.0, 1.0, 0.01)
 	_controls[EXTINCTION.ENABLED].tooltip_text = tr("Forward+ and Vector Prism. While active, replaces Ambient fog density and native volumetric fog. Independent of Atmospheric Smoke.")
-	_controls[EXTINCTION.AMBIENT].tooltip_text = tr("Scales atmospheric light by the current environment ambient light. At zero ambient light the atmosphere adds no light.")
+	_controls[EXTINCTION.AMBIENT].tooltip_text = tr("Scales atmospheric light by the current environment ambient light. Zero ambient stops airlight. Native lights can still scatter in local fog.")
 	_visibility_reference = Label.new()
 	add_child(_visibility_reference)
 	add_child(HSeparator.new())
@@ -80,8 +81,7 @@ func apply_settings(settings: Dictionary) -> void:
 	var scattering := int(SMOKE.scattering_enabled(settings.get(SCATTERING_KEY)))
 	(_controls[SCATTERING_KEY] as OptionButton).select(scattering)
 	_sync_scattering(scattering)
-	var local: Dictionary = settings.get(LOCAL.KEY, LOCAL.DEFAULTS)
-	_local_status.text = tr("Local atmosphere · %d saved regions · up to %d active") % [local.regions.size(), LOCAL.MAX_ACTIVE]
+	sync_local_atmosphere(settings.get(LOCAL.KEY, LOCAL.DEFAULTS))
 	_extinction_settings = settings
 	(_controls[EXTINCTION.ENABLED] as OptionButton).select(int(settings.get(EXTINCTION.ENABLED, false) == true))
 	_sync_extinction()
@@ -91,9 +91,11 @@ func _sync_extinction() -> void:
 	var enabled := (_controls[EXTINCTION.ENABLED] as OptionButton).selected == 1
 	var coefficient := (_controls[EXTINCTION.COEFFICIENT] as HSlider).value
 	var fallback := EXTINCTION.fallback_reason(_extinction_settings, RenderingServer.get_current_rendering_method())
-	for key in [EXTINCTION.COEFFICIENT, EXTINCTION.AMBIENT]:
-		(_controls[key] as HSlider).editable = enabled
-	if not enabled:
+	(_controls[EXTINCTION.COEFFICIENT] as HSlider).editable = enabled
+	(_controls[EXTINCTION.AMBIENT] as HSlider).editable = enabled or _local_surface
+	if _local_surface and not enabled:
+		_visibility_reference.text = tr("Local surface extinction requested. Ambient atmosphere affects local fog.")
+	elif not enabled:
 		_visibility_reference.text = tr("Legacy fog settings apply.")
 	elif coefficient == 0.0:
 		_visibility_reference.text = tr("100% transmission. Legacy fog settings apply.")
@@ -110,3 +112,8 @@ func _sync_scattering(selected: int) -> void:
 
 func _is_advanced(key: String) -> bool:
 	return key in [SCATTERING_KEY, ANISOTROPY_KEY]
+
+func sync_local_atmosphere(local: Dictionary) -> void:
+	_local_surface = local.enabled and local.surface_extinction
+	_sync_extinction()
+	_local_status.text = tr("Local atmosphere · %d saved regions · up to %d active") % [local.regions.size(), LOCAL.MAX_ACTIVE]

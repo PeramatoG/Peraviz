@@ -93,6 +93,10 @@ func _math() -> void:
 	test.check(metrics_script._timing_status(6.5, 6.5) == "equal_freshness_unknown" and metrics_script._timing_status(NAN, 1.0) == "unavailable",
 		"Equal timing and unavailable timing are different states")
 	var rates := preload("res://scripts/runtime/performance/window_evidence.gd")
+	var idle := {"accepted_packets_total": 0}
+	var stopped := rates.deltas(idle, idle, 0)
+	test.check(stopped.accepted_packets_total.delta == 0 and stopped.accepted_packets_total.per_second == null
+		and rates.deltas(idle, idle, 500).accepted_packets_total.per_second == 0.0, "Zero counters survive missing and valid durations")
 	var reset := rates.deltas({"receiver_epoch": 1, "accepted_packets_total": 10}, {"receiver_epoch": 2, "accepted_packets_total": 11}, 1000)
 	test.check(reset.accepted_packets_total.state == "counter_epoch_changed", "Restart epochs invalidate even increasing counters")
 	var drift := Stats.compare({"mean": 10.0}, {"mean": 8.0}, {"mean": 14.0})

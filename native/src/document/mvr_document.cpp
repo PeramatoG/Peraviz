@@ -116,6 +116,7 @@ bool MvrDocument::open(const std::filesystem::path &source) {
     dirty_count_ = 0;
     spans_.clear();
     history_.clear();
+    last_group_ = 0;
     pending_.clear();
     cursor_ = 0;
     pending_kind_ = 0;
@@ -783,7 +784,8 @@ bool MvrDocument::prepare(const std::vector<std::string> &ids, int axis, bool va
 bool MvrDocument::validate_pending() {
     size_t retained = pending_.size();
     size_t atmosphere_bytes = 0;
-    for (size_t i = 0; i < cursor_; ++i) {
+    const size_t retained_commands = cursor_ - (merging_atmosphere_ ? 1 : 0);
+    for (size_t i = 0; i < retained_commands; ++i) {
         retained += history_[i].size();
         for (const auto &change : history_[i]) {
             retained += change.patch_before.size() + change.patch_after.size();
@@ -792,7 +794,7 @@ bool MvrDocument::validate_pending() {
     }
     for (const auto &change : pending_) {
         retained += change.patch_before.size() + change.patch_after.size();
-        atmosphere_bytes += change.atmosphere_before.size() + change.atmosphere_after.size();
+        atmosphere_bytes += (merging_atmosphere_ ? history_.back().front() : change).atmosphere_before.size() + change.atmosphere_after.size();
     }
     if (atmosphere_bytes > 32 * 1024 * 1024) {
         cancel();
@@ -802,7 +804,7 @@ bool MvrDocument::validate_pending() {
         cancel();
         return fail("Undo change bound reached; save/reopen before more edits");
     }
-    if (cursor_ >= 4096) {
+    if (retained_commands >= 4096) {
         cancel();
         return fail("Undo command bound reached; save/reopen before more edits");
     }
@@ -861,7 +863,7 @@ bool MvrDocument::prepare_activation(const std::vector<Change> &changes) {
 }
 
 // Keep project atmosphere edits in the common history without updating MVR XML.
-bool MvrDocument::prepare_local_atmosphere(const std::string &before, const std::string &after) {
+bool MvrDocument::prepare_local_atmosphere(const std::string &before, const std::string &after, int64_t group) {
     cancel();
     error_.clear();
     if (!ready() || before.size() > 65536 || after.size() > 65536)
@@ -869,6 +871,9 @@ bool MvrDocument::prepare_local_atmosphere(const std::string &before, const std:
     if (before != after) {
         Change change;
         change.kind = Change::Kind::LocalAtmosphere;
+        pending_group_ = group;
+        merging_atmosphere_ = group && group == last_group_ && cursor_ && cursor_ == history_.size() &&
+            history_.back().front().atmosphere_after == before;
         change.atmosphere_before = before;
         change.atmosphere_after = after;
         pending_.push_back(std::move(change));
@@ -905,7 +910,17 @@ bool MvrDocument::commit() {
         cancel();
         return true;
     }
-    if (pending_kind_ == 1) {
+    // Retain the gesture origin for Undo. Validation still sees each actual predecessor.
+    last_group_ = pending_group_;
+    if (merging_atmosphere_) {
+        auto &entry = history_.back().front();
+        entry.atmosphere_after = pending_.front().atmosphere_after;
+        if (entry.atmosphere_after == entry.atmosphere_before) {
+            history_.pop_back();
+            --cursor_;
+            last_group_ = 0;
+        }
+    } else if (pending_kind_ == 1) {
         history_.resize(cursor_);
         history_.push_back(pending_);
         ++cursor_;
@@ -942,12 +957,15 @@ bool MvrDocument::commit() {
 }
 // Abandon a staged command without modifying history, XML or canonical values.
 void MvrDocument::cancel() {
+    pending_group_ = 0;
+    merging_atmosphere_ = false;
     ++command_token_;
     pending_.clear();
     pending_kind_ = 0;
 }
 // Record a successful PVZ save point; the original snapshot remains available for exact Undo.
 void MvrDocument::mark_saved() {
+    last_group_ = 0;
     for (auto &[id, f] : fixtures_) {
         f.saved = f.current;
         f.saved_patch = f.current_patch;

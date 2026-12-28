@@ -49,10 +49,10 @@ func run() -> void:
 	test.check(satin != matte and is_equal_approx(float(satin.get_shader_parameter("ground_roughness")), 0.14)
 		and environment.reflected_light_source == Environment.REFLECTION_SOURCE_SKY and is_equal_approx(state.ambient(), 0.18),
 		"Studio installs an opaque satin receiver and sky reflections")
-	var paused := clock.time_of_day
+	var paused_time := clock.time_of_day
 	await process_frame
 	await process_frame
-	test.check(paused == clock.time_of_day and clock.auto_advance, "Fixed profiles suspend the existing clock")
+	test.check(paused_time == clock.time_of_day and clock.auto_advance, "Fixed profiles suspend the existing clock")
 	preload("res://scripts/rendering/ambient_ground.gd").fit(ground, AABB(Vector3(-20,-2,10), Vector3(80,10,90)), true)
 	var stage_bounds: Vector2 = satin.get_shader_parameter("stage_max")
 	state.set_ambient(0.55)
@@ -119,7 +119,7 @@ func run() -> void:
 	optical._on_panel_setting_changed(Profiles.SHAFT_HAZE, 0.10)
 	test.check_close(state.haze_value(Profiles.SHAFT_HAZE), 0.10, 0.0001, "Editing inherited haze in Advanced changes its temporary override")
 	optical._apply_quick_preset(optical.BeamPresentationOptionsScript.PRESET_NAMES[0])
-	test.check(state.profile == "programming" and state.haze_override != null and clock.time_of_day == paused,
+	test.check(state.profile == "programming" and state.haze_override != null and clock.time_of_day == paused_time,
 		"Optical presets preserve profile, clock and temporary adjustments")
 	state.select_profile("technical_neutral")
 	state.select_profile("programming")
@@ -127,7 +127,7 @@ func run() -> void:
 		"Programming restores its dark background without Technical edges")
 	state.select_profile("standard")
 	test.check(environment.sky.sky_material == sky and environment.background_mode == Environment.BG_SKY and environment.reflected_light_source == reflection
-		and is_equal_approx(environment.adjustment_contrast, 1.05) and clock.time_of_day == paused
+		and is_equal_approx(environment.adjustment_contrast, 1.05) and clock.time_of_day == paused_time
 		and not environment.ssao_enabled and not environment.ssr_enabled and state._beam_style == Vector2.ONE,
 		"Returning restores Standard contrast, reflection, sky and clock")
 	test.check(Profiles.FACTORY == factory, "Factory settings stay immutable")

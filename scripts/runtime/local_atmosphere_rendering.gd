@@ -34,6 +34,8 @@ func sync(settings: Dictionary, environment: Environment, owner: Node3D, reason:
 		fallback = reason
 		if environment == null or owner == null: fallback = "missing_scene"
 		if selected.size() > SETTINGS.MAX_ACTIVE: fallback = "active_limit"
+	if diagnostic_suppress_surface:
+		selected = selected.filter(func(row: Dictionary) -> bool: return row.shaft_density > 0.0)
 	var next_count := selected.size() if fallback.is_empty() and not diagnostic_suppress else 0
 	var froxel_extinction: bool = next_count > 0 and not diagnostic_suppress_surface and local.surface_extinction and selected.any(
 		func(row: Dictionary) -> bool: return row.extinction_coefficient > 0.0)
@@ -56,7 +58,7 @@ func sync(settings: Dictionary, environment: Environment, owner: Node3D, reason:
 	_set_parameters(parameters)
 	var desired_volumes := {}
 	for index in active_count:
-		var row := selected[index].duplicate()
+		var row := selected[index].duplicate(true)
 		row.erase("name")
 		if not froxel_extinction: row.extinction_coefficient = 0.0
 		if _published_rows.get(index) != row:
@@ -65,8 +67,8 @@ func sync(settings: Dictionary, environment: Environment, owner: Node3D, reason:
 		if row.extinction_coefficient <= 0.0: continue
 		desired_volumes[row.id] = true
 		var existing: FogVolume = _volumes.get(row.id)
-		if not is_instance_valid(existing) or existing.get_meta(&"region", {}) != row:
-			_update_volume(owner, existing, row)
+		if not is_instance_valid(existing) or existing.get_meta(&"region", {}) != row or existing.get_meta(&"slot", -1) != index:
+			_update_volume(owner, existing, row, index)
 	for id in _volumes.keys():
 		if not desired_volumes.has(id): _retire_volume(id)
 	if _volumes.is_empty():
@@ -100,7 +102,7 @@ func _send_region(index: int, row: Dictionary) -> void:
 		Vector4(row.variation, 1.0 / row.scale_m, row.turbulence, roundf(period / 23.0) / period))
 	RenderingServer.global_shader_parameter_set("peraviz_region_flow_%d" % index, Vector4(rate.x, rate.y, rate.z, 0.0))
 
-func _update_volume(owner: Node3D, volume: FogVolume, row: Dictionary) -> void:
+func _update_volume(owner: Node3D, volume: FogVolume, row: Dictionary, index: int) -> void:
 	if not is_instance_valid(volume):
 		volume = FogVolume.new()
 		volume.shape = RenderingServer.FOG_VOLUME_SHAPE_BOX
@@ -113,6 +115,8 @@ func _update_volume(owner: Node3D, volume: FogVolume, row: Dictionary) -> void:
 	volume.global_transform = SETTINGS.transform(row)
 	volume.size = SETTINGS.world_size(row)
 	var shader_material := volume.material as ShaderMaterial
+	volume.set_meta(&"slot", index)
+	shader_material.set_shader_parameter(&"region_slot", index)
 	shader_material.set_shader_parameter(&"extinction_coefficient", row.extinction_coefficient)
 	shader_material.set_shader_parameter(&"edge_feather_m", row.edge_feather_m)
 	shader_material.set_shader_parameter(&"upper_m", row.upper_m)
@@ -125,20 +129,16 @@ func _configure_environment(reach: float) -> void:
 			_baseline[property] = _environment.get(property)
 		_environment.volumetric_fog_density = 0.0
 		_environment.volumetric_fog_detail_spread = 2.0
-		_environment.volumetric_fog_ambient_inject = 0.0
 		_environment.volumetric_fog_gi_inject = 0.0
 		_environment.volumetric_fog_sky_affect = 0.0
 		_environment.volumetric_fog_temporal_reprojection_enabled = false
 	if _environment.volumetric_fog_length != reach: _environment.volumetric_fog_length = reach
 
+func has_volume(id: String) -> bool:
+	return _volumes.has(id)
+
 func has_fog() -> bool:
 	return not _volumes.is_empty()
-
-func apply_ambient(value: float) -> void:
-	for volume: FogVolume in _volumes.values():
-		var material := volume.material as ShaderMaterial
-		if material.get_shader_parameter(&"ambient_radiance") != value:
-			material.set_shader_parameter(&"ambient_radiance", value)
 
 func _restore_environment() -> void:
 	if is_instance_valid(_environment):

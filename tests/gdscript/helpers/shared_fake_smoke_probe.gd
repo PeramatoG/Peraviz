@@ -88,8 +88,8 @@ static func run(probe: RefCounted, tree: SceneTree, test: RefCounted, viewport: 
 				reference_shaders[current] = source
 			shafts[index].material_override.shader = reference_shaders[current]
 		await probe._capture(tree, viewport, directory.path_join("previous_shader.png"))
-		var reference := Image.load_from_file(directory.path_join("legacy_static.png" if legacy_reference else "enhanced_static.png"))
-		test.check(probe._difference(reference, viewport.get_texture().get_image()).max_pixel_error == 0,
+		var baseline_image := Image.load_from_file(directory.path_join("legacy_static.png" if legacy_reference else "enhanced_static.png"))
+		test.check(probe._difference(baseline_image, viewport.get_texture().get_image()).max_pixel_error == 0,
 			"Single Sample preserves the previous production shader's frozen pixels")
 		for index in range(shafts.size()): shafts[index].material_override.shader = shaders[index]
 	frozen_settings["fake_smoke_field_mode"] = Smoke.FieldMode.ENHANCED
@@ -211,9 +211,9 @@ static func _benchmark(viewport: SubViewport, smoke: RefCounted, loader: Node, e
 				if shaft == null: continue
 				var shader: Shader = shaft.material_override.shader
 				if not references.has(shader):
-					var reference := Shader.new()
-					reference.code = prior if "#ifdef PERAVIZ_WASH_DEPTH" in shader.code else prior.replace("#ifdef PERAVIZ_WASH_DEPTH", "").replace("#endif // PERAVIZ_WASH_DEPTH", "")
-					references[shader] = reference
+					var baseline_shader := Shader.new()
+					baseline_shader.code = prior if "#ifdef PERAVIZ_WASH_DEPTH" in shader.code else prior.replace("#ifdef PERAVIZ_WASH_DEPTH", "").replace("#endif // PERAVIZ_WASH_DEPTH", "")
+					references[shader] = baseline_shader
 				shader_pairs[shaft.material_override] = [shader, references[shader]]
 	var extinction_benchmark := "--extinction-benchmark" in OS.get_cmdline_user_args()
 	var local_benchmark := "--local-atmosphere-benchmark" in OS.get_cmdline_user_args()
@@ -262,9 +262,9 @@ static func _benchmark(viewport: SubViewport, smoke: RefCounted, loader: Node, e
 				# The external baseline uses PR3's own explicit homogeneous program.
 				if configuration.label == "pr3":
 					for material: ShaderMaterial in shader_pairs:
-						var reference: Shader = shader_pairs[material][1]
-						if not reference.code.begins_with("#define PERAVIZ_EXPLICIT_EXTINCTION"):
-							reference.code = "#define PERAVIZ_EXPLICIT_EXTINCTION\n" + reference.code
+						var baseline_shader: Shader = shader_pairs[material][1]
+						if not baseline_shader.code.begins_with("#define PERAVIZ_EXPLICIT_EXTINCTION"):
+							baseline_shader.code = "#define PERAVIZ_EXPLICIT_EXTINCTION\n" + baseline_shader.code
 			var switch_ms := (Time.get_ticks_usec() - switch_started) / 1000.0
 			var row := await _timed_mode(viewport, smoke, configuration, emitters, adaptive)
 			row["trial"] = trial

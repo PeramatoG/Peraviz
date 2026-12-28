@@ -59,12 +59,12 @@ func _test_units_and_selection() -> void:
 	test.check_close(float(BeamGeometryCalculatorScript.far_radius_for_full_angle(0.05, 25.0, 100.0).get("far_radius_m", 0.0)), 22.2194663, 0.0001, "25 degree 100 m beam should not change near aperture")
 
 func _create_aperture_fixture() -> Node3D:
-	var root := Node3D.new()
+	var scene_root := Node3D.new()
 	var body := MeshInstance3D.new()
 	body.name = "FixtureBody"
 	body.mesh = BoxMesh.new()
 	(body.mesh as BoxMesh).size = Vector3(5.0, 5.0, 5.0)
-	root.add_child(body)
+	scene_root.add_child(body)
 	var lens := MeshInstance3D.new()
 	lens.name = "LensAperture"
 	var lens_mesh := CylinderMesh.new()
@@ -73,26 +73,26 @@ func _create_aperture_fixture() -> Node3D:
 	lens_mesh.height = 2.0
 	lens_mesh.radial_segments = 48
 	lens.mesh = lens_mesh
-	root.add_child(lens)
-	return root
+	scene_root.add_child(lens)
+	return scene_root
 
-func _test_aperture_measurement_axis(root: Node3D) -> void:
-	var before: Transform3D = root.transform
-	var measurement: Dictionary = BeamApertureMeasurementServiceScript.new().measure_circular_aperture(root, true)
-	var after: Transform3D = root.transform
+func _test_aperture_measurement_axis(scene_root: Node3D) -> void:
+	var before: Transform3D = scene_root.transform
+	var measurement: Dictionary = BeamApertureMeasurementServiceScript.new().measure_circular_aperture(scene_root, true)
+	var after: Transform3D = scene_root.transform
 	test.check_close(float(measurement.get("measured_model_aperture_radius_m", 0.0)), 0.05, 0.01, "Aperture measurement must use XZ radius and ignore axial Y depth")
 	test.check(before.is_equal_approx(after), "Aperture measurement must not mutate fixture/model transforms")
-	var lens: MeshInstance3D = root.get_node("LensAperture")
+	var lens: MeshInstance3D = scene_root.get_node("LensAperture")
 	var cylinder: CylinderMesh = lens.mesh
 	cylinder.bottom_radius = 0.08
 	cylinder.height = 0.02
-	root.rotation = Vector3(0.7, 0.4, -0.3)
+	scene_root.rotation = Vector3(0.7, 0.4, -0.3)
 	var neighbor := MeshInstance3D.new()
 	neighbor.name = "NeighborLens"
 	neighbor.mesh = BoxMesh.new()
 	neighbor.set_meta("peraviz_is_beam", true)
-	root.add_child(neighbor)
-	measurement = BeamApertureMeasurementServiceScript.new().measure_circular_aperture(root)
+	scene_root.add_child(neighbor)
+	measurement = BeamApertureMeasurementServiceScript.new().measure_circular_aperture(scene_root)
 	test.check_close(float(measurement.get("measured_model_aperture_radius_m", 0.0)), 0.08, 0.001,
 		"Rotated aperture uses the output-facing -Y slice and excludes other Beam owners")
 	test.check(measurement.measurement_confidence >= 0.8, "Named centered slice is reliable")

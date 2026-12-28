@@ -1,5 +1,7 @@
 extends RefCounted
 
+signal local_effective_changed
+
 const ENABLED := "atmospheric_extinction_enabled"
 const COEFFICIENT := "atmospheric_extinction_coefficient"
 const AMBIENT := "atmospheric_ambient_contribution"
@@ -60,6 +62,7 @@ func apply(environment: Environment, settings: Dictionary, owner: Node3D = null)
 		_restore_fog()
 		_environment = environment
 	_local.sync(settings, environment, owner, capability)
+	local_effective_changed.emit()
 	_sync_shaders(coefficient > 0.0 or is_local(), is_local())
 	if coefficient != _effective_coefficient:
 		RenderingServer.global_shader_parameter_set(&"peraviz_extinction_coefficient", coefficient)
@@ -78,6 +81,10 @@ func apply(environment: Environment, settings: Dictionary, owner: Node3D = null)
 		environment.fog_height_density = 0.0
 	if environment.fog_enabled != (coefficient > 0.0): environment.fog_enabled = coefficient > 0.0
 	if environment.volumetric_fog_enabled != _local.has_fog(): environment.volumetric_fog_enabled = _local.has_fog()
+	# Forward+ multiplies ambient injection by live ambient energy. Avoid quantized
+	# per-cell emission and material updates as the daylight clock changes.
+	if _local.has_fog() and not is_equal_approx(environment.volumetric_fog_ambient_inject, _ambient):
+		environment.volumetric_fog_ambient_inject = _ambient
 	if coefficient > 0.0 and environment.fog_density != coefficient: environment.fog_density = coefficient
 	refresh_ambient()
 	return true
@@ -87,7 +94,6 @@ func refresh_ambient() -> void:
 	var energy := _ambient * _environment.ambient_light_energy
 	if not is_equal_approx(_environment.fog_light_energy, energy):
 		_environment.fog_light_energy = energy
-	_local.apply_ambient(energy)
 
 func _restore_fog() -> void:
 	if is_instance_valid(_environment):

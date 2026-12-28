@@ -11,3 +11,28 @@ float local_atmosphere_weight(vec3 point, vec3 half_size, float feather, float g
 	}
 	return weight;
 }
+
+global uniform sampler3D peraviz_fake_smoke_noise : filter_linear_mipmap, repeat_enable;
+global uniform bool peraviz_fake_smoke_hold;
+global uniform vec4 peraviz_region_field_0;
+global uniform vec4 peraviz_region_field_1;
+global uniform vec4 peraviz_region_field_2;
+global uniform vec4 peraviz_region_field_3;
+global uniform vec4 peraviz_region_flow_0;
+global uniform vec4 peraviz_region_flow_1;
+global uniform vec4 peraviz_region_flow_2;
+global uniform vec4 peraviz_region_flow_3;
+
+float local_modulation(int index, vec3 position, sampler3D field_texture, float seconds) {
+	vec4 field = index == 0 ? peraviz_region_field_0 : (index == 1 ? peraviz_region_field_1 :
+		(index == 2 ? peraviz_region_field_2 : peraviz_region_field_3));
+	if (field.x <= 0.0) { return 1.0; }
+	vec4 flow = index == 0 ? peraviz_region_flow_0 : (index == 1 ? peraviz_region_flow_1 :
+		(index == 2 ? peraviz_region_flow_2 : peraviz_region_flow_3));
+	vec3 uv = position * field.y - fract(flow.xyz * seconds);
+	if (field.z > 0.0) {
+		uv.xz += 0.06 * field.z * sin(TAU * (uv.zx + fract(seconds * field.w)));
+	}
+	float noise = textureLod(field_texture, uv, 0.0).r;
+	return max(0.0, 1.0 + 2.6 * field.x * (noise - 0.5134344));
+}

@@ -1,5 +1,8 @@
 # Peraviz v0.x.x
 
+- Ground Fog and Dense Smoke can enable visible scene fog when added. Local fog now moves with the shared density field and scatters native light. Existing projects keep their switches and authored values.
+- Edit regions live with grouped Undo/Redo, rendered drag previews and feedback on inactive or unsupported regions.
+- Fixed Godot 4.8 warnings in atmosphere editing, Visual Settings and performance diagnostics.
 - Move, resize and rotate local atmosphere regions directly in the viewport. Numeric editing accepts decimal commas and preserves typed precision.
 - Stage Haze, Dense Smoke and Ground Fog now have editable motion and contrast. Ground Fog stays dense at its base and fades smoothly toward the top.
 - Fixed a Godot 4.8 thumbnail resize error and avoided drawing Custom Footprints beyond the receiver range.

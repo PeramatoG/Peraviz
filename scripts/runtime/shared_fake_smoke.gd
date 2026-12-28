@@ -23,13 +23,13 @@ const IMPROVED_PATH := "res://resources/atmospheric_density.res"
 const IMPROVED_SIZE := 64
 const IMPROVED_ATLAS := Vector2i(512, 586)
 
-var _waiting_for_shaft := true
+var _waiting_for_consumer := true
 var _legacy: ImageTexture3D
 var _improved: ImageTexture3D
 var _bound_texture: ImageTexture3D
 var _legacy_failed := false
 var _improved_failed := false
-var _mode: FieldMode = DEFAULTS.fake_smoke_field_mode
+var _mode: FieldMode = FieldMode.ENHANCED
 var _quality := SamplingQuality.SINGLE
 var _positions := 0
 var _anisotropy := 0.0
@@ -77,14 +77,22 @@ func apply_changed(settings: Dictionary, changes: Dictionary, initialize: bool =
 			if key in KEYS or key == Local.KEY or key in ["beam_render_mode", "beam_presentation"]:
 				relevant = true
 				break
-	if not relevant or _waiting_for_shaft: return
+	if not relevant: return
+	if _waiting_for_consumer:
+		var local: Dictionary = settings.get(Local.KEY, Local.DEFAULTS)
+		if not local.enabled or not local.surface_extinction: return
+		if RenderingServer.get_current_rendering_method() != "forward_plus" or settings.get("beam_render_mode", 0) != 0 or settings.get("beam_presentation", 1) != 1: return
+		var rows := Local.effective_regions(local)
+		if rows.size() > Local.MAX_ACTIVE or not rows.any(func(row: Dictionary) -> bool:
+			return row.extinction_coefficient > 0.0 and row.variation > 0.0): return
+		_waiting_for_consumer = false
 	apply(settings)
 	if trace: print("[PeravizAtmosphere] ", JSON.stringify(diagnostics()))
 
-# The first Vector Prism binding acquires the shared field. No timer or
+# Vector Prism and visible local fog share the application field. No timer or
 # per-emitter signal is needed on empty scenes or during blackout.
 func bind_shafts(settings: Dictionary) -> void:
-	_waiting_for_shaft = false
+	_waiting_for_consumer = false
 	apply(settings)
 
 func apply(settings: Dictionary) -> void:
@@ -96,11 +104,15 @@ func apply(settings: Dictionary) -> void:
 	var inverse_scale := 1.0 / bounded_value(settings.get("fake_smoke_scale_m"), DEFAULTS.fake_smoke_scale_m, 2.0, 40.0)
 	var local: Dictionary = settings.get(Local.KEY, {})
 	var local_field := false
+	var local_motion := false
 	if local.get("enabled", false) and RenderingServer.get_current_rendering_method() == "forward_plus" \
 			and settings.get("beam_render_mode", 0) == 0 and settings.get("beam_presentation", 1) == 1:
 		var regions := Local.effective_regions(local)
-		local_field = regions.size() <= Local.MAX_ACTIVE and regions.any(func(row: Dictionary) -> bool:
-			return row.shaft_density > 0.0 and row.variation > 0.0)
+		if regions.size() <= Local.MAX_ACTIVE:
+			for row in regions:
+				if row.variation <= 0.0: continue
+				local_field = true
+				if row.wind_speed > 0.0 or row.rise_speed != 0.0 or row.turbulence > 0.0: local_motion = true
 	if (_enabled and variation > 0.0) or local_field: _select_texture()
 	_quality = quality_value(settings.get("fake_smoke_sampling_quality"))
 	_positions = int(_quality) + 1 if _enabled and variation > 0.0 else 0
@@ -122,6 +134,7 @@ func apply(settings: Dictionary) -> void:
 	_animated = _budget > 0 and (velocity != Vector3.ZERO if _mode == FieldMode.LEGACY else
 		(primary != Vector3.ZERO or (_mode == FieldMode.ENHANCED and (detail != Vector3.ZERO or _turbulence > 0.0))))
 
+	if local_motion and _bound_texture != null: _animated = true
 	RenderingServer.global_shader_parameter_set("peraviz_fake_smoke_shape", Vector3(density, variation, inverse_scale))
 	RenderingServer.global_shader_parameter_set("peraviz_fake_smoke_velocity", velocity)
 	RenderingServer.global_shader_parameter_set("peraviz_fake_smoke_field_mode", _mode)

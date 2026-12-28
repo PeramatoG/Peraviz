@@ -194,6 +194,17 @@ int main() {
                    doc.commit() && doc.prepare_history(false) && doc.commit(),
                "Project atmosphere participates in the common history without touching XML"))
         return 1;
+    if (!check(doc.prepare_local_atmosphere("{}", "A", 1) && doc.commit() &&
+                   doc.prepare_local_atmosphere("A", "B", 1) && doc.commit() &&
+                   doc.prepare_history(false) && doc.pending()[0].atmosphere_after == "{}" && doc.commit() &&
+                   doc.prepare_history(true) && doc.pending()[0].atmosphere_after == "B" && doc.commit(),
+               "Continuous atmosphere edits retain both gesture endpoints"))
+        return 1;
+    doc.mark_saved();
+    if (!check(doc.prepare_local_atmosphere("B", "C", 1) && doc.commit() &&
+                   doc.prepare_history(false) && doc.pending()[0].atmosphere_after == "B" && doc.commit() &&
+                   doc.prepare_history(false) && doc.commit(), "Save splits atmosphere history"))
+        return 1;
     if (!check(!doc.fixture(a)->current[0].present && !doc.fixture(a)->current[0].value,
                "Absent inversion remains distinct from explicit false"))
         return 1;

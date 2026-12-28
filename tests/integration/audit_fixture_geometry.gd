@@ -16,7 +16,7 @@ func _run() -> void:
 	var app: Node = null
 	var loader: PeravizLoader
 	var records: Array
-	var root: Node3D
+	var scene_root: Node3D
 	var factory: RefCounted
 	var cache: RefCounted
 	var index: Dictionary = {}
@@ -31,18 +31,18 @@ func _run() -> void:
 			return
 		loader = app._loader
 		records = app._fixture_row_provider._loaded_nodes
-		root = app.proxies_root
+		scene_root = app.proxies_root
 		factory = app._node_factory
 		cache = app._asset_cache
 		index = app._node_index
 	else:
 		loader = PeravizLoader.new()
 		records = loader.load_mvr(_arg("--mvr"), false, false)
-		root = Node3D.new()
-		get_root().add_child(root)
+		scene_root = Node3D.new()
+		get_root().add_child(scene_root)
 		factory = Factory.new()
 		cache = Cache.new()
-		await factory.build_node_tree(records, root, index, func() -> void: pass, loader, cache)
+		await factory.build_node_tree(records, scene_root, index, func() -> void: pass, loader, cache)
 	await process_frame
 	var patches: Array = loader.get_fixtures_patch()
 	var families: Dictionary = {}
@@ -104,7 +104,7 @@ func _run() -> void:
 		await process_frame
 		await process_frame
 	else:
-		root.free()
+		scene_root.free()
 		loader.free()
 	quit(0 if verified or OS.get_cmdline_user_args().has("--allow-missing") else 1)
 

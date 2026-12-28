@@ -74,7 +74,10 @@ float local_optical_depth(vec3 start, vec3 end) {
 		vec2 interval = local_box_segment(origin, delta, region[3].xyz);
 		float span = interval.y - interval.x;
 		if (span <= 0.0) { continue; }
-		float mean = local_moments(origin, delta, interval, region[3], optics.zw).x;
+		vec2 moments = local_moments(origin, delta, interval, region[3], optics.zw);
+		// One field sample at the density centroid, matching shaft integration.
+		float mean = moments.x * local_modulation(index, origin + delta * moments.y,
+			peraviz_fake_smoke_noise, peraviz_fake_smoke_hold ? 0.0 : TIME);
 		tau += optics.y * metres * span * mean;
 	}
 	return tau;
@@ -90,29 +93,6 @@ float local_transmission(vec3 sample_view, mat4 view_to_world, bool orthographic
 }
 
 #ifdef PERAVIZ_SHAFT_FIELD
-global uniform vec4 peraviz_region_field_0;
-global uniform vec4 peraviz_region_field_1;
-global uniform vec4 peraviz_region_field_2;
-global uniform vec4 peraviz_region_field_3;
-global uniform vec4 peraviz_region_flow_0;
-global uniform vec4 peraviz_region_flow_1;
-global uniform vec4 peraviz_region_flow_2;
-global uniform vec4 peraviz_region_flow_3;
-
-float local_modulation(int index, vec3 position, sampler3D field_texture, float seconds) {
-	vec4 field = index == 0 ? peraviz_region_field_0 : (index == 1 ? peraviz_region_field_1 :
-		(index == 2 ? peraviz_region_field_2 : peraviz_region_field_3));
-	if (field.x <= 0.0) { return 1.0; }
-	vec4 flow = index == 0 ? peraviz_region_flow_0 : (index == 1 ? peraviz_region_flow_1 :
-		(index == 2 ? peraviz_region_flow_2 : peraviz_region_flow_3));
-	vec3 uv = position * field.y - fract(flow.xyz * seconds);
-	if (field.z > 0.0) {
-		uv.xz += 0.06 * field.z * sin(TAU * (uv.zx + fract(seconds * field.w)));
-	}
-	float noise = textureLod(field_texture, uv, 0.0).r;
-	return max(0.0, 1.0 + 2.6 * field.x * (noise - 0.5134344));
-}
-
 vec2 local_shaft_medium(vec3 first, vec3 last, bool point_only, sampler3D field_texture, float seconds) {
 	float density = 0.0;
 	float weighted_position = 0.0;

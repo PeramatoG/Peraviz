@@ -12,16 +12,20 @@ var _region_list: ItemList
 var _presets: OptionButton
 var _enabled: CheckButton
 var _surface_extinction: CheckButton
-var _background: SpinBox
+var _background: Control
 var _show_bounds: CheckButton
 var _status: Label
 var _form: VBoxContainer
 var _fields := {}
+var _add_buttons: Array[Button] = []
 var _region_buttons: Array[Button] = []
 var _tool := OptionButton.new()
 var _error := Label.new()
 var _handles: Control
-var _numbers: Array[Control] = []
+var _publishing := false
+var _gesture := 0
+var _last_control: Control
+var _last_edit := 0
 var _bounds: MeshInstance3D
 
 func configure(app: Node3D, document: RefCounted) -> void:
@@ -39,20 +43,26 @@ func configure(app: Node3D, document: RefCounted) -> void:
 	_surface_extinction.toggled.connect(func(value: bool) -> void: _set_setting("surface_extinction", value))
 	_background = _number(self, "Background shafts", 0.0, 1.0, 0.05)
 	_background.tooltip_text = "0 confines shaft visibility to regions. Background extinction uses the Atmospheric Extinction settings."
-	_background.value_changed.connect(func(value: float) -> void: _set_setting("background_shaft", value))
+	_connect_number(_background, "background_shaft", -1)
 	_status = Label.new()
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(_status)
 	_error.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_error.hide()
 	add_child(_error)
-	var actions := HBoxContainer.new()
+	var actions := HFlowContainer.new()
 	add_child(actions)
 	_presets = OptionButton.new()
 	_presets.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for label in ["Stage Haze", "Dense Smoke", "Ground Fog"]: _presets.add_item(label)
 	actions.add_child(_presets)
-	_button(actions, "Add", _add_region)
+	var add := _button(actions, "Add", _add_region)
+	add.tooltip_text = "Adds a region using the current switches."
+	var visible_fog := _button(actions, "Add + enable scene fog", _add_region.bind(true))
+	visible_fog.tooltip_text = "Add and enable local atmosphere and Forward+ surface extinction for all enabled regions."
+	_add_buttons = [add, visible_fog]
+	visible_fog.hide()
+	_presets.item_selected.connect(func(index: int) -> void: visible_fog.visible = index > 0)
 	_region_list = ItemList.new()
 	_region_list.custom_minimum_size.y = 90
 	_region_list.tooltip_text = "Select a region to edit its properties."
@@ -81,6 +91,7 @@ func configure(app: Node3D, document: RefCounted) -> void:
 	_build_form()
 	visibility_changed.connect(_refresh_visibility)
 	_document.changed.connect(refresh)
+	_app._extinction.local_effective_changed.connect(_refresh_status)
 	refresh()
 
 func _build_form() -> void:
@@ -89,16 +100,22 @@ func _build_form() -> void:
 	field.max_length = 64
 	_form.add_child(field)
 	_fields["name"] = field
+	field.text_changed.connect(func(value: String) -> void: _edit("name", value, field))
+	field.focus_exited.connect(_finish_edit)
+	field.text_submitted.connect(func(_text: String) -> void: field.release_focus())
 	var enabled := CheckButton.new()
 	enabled.text = "Region enabled"
 	_form.add_child(enabled)
 	_fields["enabled"] = enabled
+	enabled.toggled.connect(func(value: bool) -> void: _edit("enabled", value))
 	var shape := OptionButton.new()
 	shape.add_item("Box")
 	shape.add_item("Ground Fog")
 	_form.add_child(shape)
 	_fields["shape"] = shape
-	shape.item_selected.connect(func(_index: int) -> void: _sync_shape())
+	shape.item_selected.connect(func(index: int) -> void:
+		_edit("shape", Settings.SHAPES[index])
+		_sync_shape())
 	for property in [["position_m", "Position", -10000.0, 10000.0, 0.05],
 			["rotation_deg", "Rotation", -360.0, 360.0, 1.0], ["size_m", "Size", 0.05, 200.0, 0.05]]:
 		var components: Array[Control] = []
@@ -113,10 +130,22 @@ func _build_form() -> void:
 	for key in Settings.FIELD:
 		var spec: Array = Settings.FIELD[key]
 		_fields[key] = _number(_form, spec[0], spec[1], spec[2], spec[3])
-	var actions := HBoxContainer.new()
-	_form.add_child(actions)
-	_button(actions, "Revert", _load_selected)
-	_button(actions, "Apply", _apply_region)
+	for key in _fields:
+		var control: Variant = _fields[key]
+		if control is Array:
+			for axis in 3: _connect_number(control[axis], key, axis)
+		elif key not in ["name", "enabled", "shape"]:
+			_connect_number(control, key, -1)
+
+func _connect_number(number: Control, key: String, axis: int) -> void:
+	number.edited.connect(func() -> void:
+		if number.valid():
+			_error.hide()
+			_edit(key, number.value, number, axis)
+		else:
+			_error.text = "Enter a number from %s to %s." % [number.lower, number.upper]
+			_error.show())
+	number.finished.connect(_finish_edit)
 
 func _number(parent: Control, title: String, lower: float, upper: float, step: float) -> Control:
 	var row := HBoxContainer.new()
@@ -125,19 +154,10 @@ func _number(parent: Control, title: String, lower: float, upper: float, step: f
 	label.text = title
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(label)
-	if parent == _form:
-		var number := preload("res://scripts/ui/atmosphere_number.gd").new()
-		number.configure(lower, upper, step)
-		row.add_child(number)
-		_numbers.append(number)
-		return number
-	var input := SpinBox.new()
-	input.min_value = lower
-	input.max_value = upper
-	input.step = step
-	input.custom_minimum_size.x = 82
-	row.add_child(input)
-	return input
+	var number := preload("res://scripts/ui/atmosphere_number.gd").new()
+	number.configure(lower, upper, step)
+	row.add_child(number)
+	return number
 
 func _button(parent: Control, title: String, action: Callable) -> Button:
 	var button := Button.new()
@@ -154,26 +174,28 @@ func _refresh_visibility() -> void:
 func refresh() -> void:
 	var can_edit: bool = _document.state().ready and not _app._scene_loading
 	var current: Dictionary = _document.local_atmosphere()
-	var diagnostics: Dictionary = _app._extinction.diagnostics()
-	_status.text = "%d / %d active · %d saved" % [diagnostics.local_atmosphere_active_count, Settings.MAX_ACTIVE, current.regions.size()]
-	match diagnostics.local_atmosphere_fallback_reason:
-		"active_limit": _status.text += "\nEnable up to four regions with density or extinction."
-		"requires_forward_plus", "requires_vector_prism": _status.text += "\nLocal rendering requires Forward+ and Vector Prism."
+	_update_status(current)
 	_enabled.disabled = not can_edit
 	_surface_extinction.disabled = not can_edit
-	_background.editable = can_edit
+	_background.set_editable(can_edit)
 	_presets.disabled = not can_edit
-	_presets.get_parent().get_child(1).disabled = not can_edit or current.regions.size() >= Settings.MAX_STORED
+	for button in _add_buttons: button.disabled = not can_edit or current.regions.size() >= Settings.MAX_STORED
 	if _snapshot == current and _available == can_edit: return
 	_handles.cancel()
-	# Changes to the workspace switches must not overwrite unfinished region text.
-	var keep_form: bool = _available and can_edit and _snapshot.get("regions") == current.regions
+	if _publishing:
+		_snapshot = current
+		var index := _selected_index()
+		if index >= 0:
+			var row: Dictionary = current.regions[index]
+			_region_list.set_item_text(index, row.name if row.enabled else row.name + " (disabled)")
+		_draw_bounds()
+		return
+	_last_control = null
 	_available = can_edit
 	_snapshot = current
 	_enabled.set_pressed_no_signal(current.enabled)
 	_surface_extinction.set_pressed_no_signal(current.surface_extinction)
-	_background.set_value_no_signal(current.background_shaft)
-	if keep_form: return
+	_background.value = current.background_shaft
 	_region_list.clear()
 	for region in current.regions:
 		var index := _region_list.add_item(region.name if region.enabled else region.name + " (disabled)")
@@ -190,6 +212,8 @@ func _selected_index() -> int:
 func _select(id: String) -> void:
 	_handles.cancel()
 	_selected = id
+	_last_control = null
+	_update_status(_snapshot)
 	for index in _region_list.item_count:
 		if _region_list.get_item_metadata(index) == id: _region_list.select(index)
 	_load_selected()
@@ -228,13 +252,16 @@ func _set_setting(key: String, value: Variant) -> void:
 	if not _document.set_local_atmosphere(draft):
 		_enabled.set_pressed_no_signal(_snapshot.enabled)
 		_surface_extinction.set_pressed_no_signal(_snapshot.surface_extinction)
-		_background.set_value_no_signal(_snapshot.background_shaft)
+		_background.value = _snapshot.background_shaft
 
-func _add_region() -> void:
+func _add_region(visible_fog := false) -> void:
 	if not _available or _snapshot.regions.size() >= Settings.MAX_STORED: return
 	var draft := _snapshot.duplicate(true)
 	var bounds: AABB = _app._loaded_bounds if _app._has_loaded_bounds else AABB()
 	var row := Settings.create(_presets.selected, bounds)
+	if visible_fog:
+		draft.enabled = true
+		draft.surface_extinction = true
 	draft.regions.append(row)
 	_publish_and_select(draft, row.id)
 
@@ -256,39 +283,60 @@ func _delete_region() -> void:
 	draft.regions.remove_at(index)
 	_publish_and_select(draft, "")
 
-func _draft_region() -> Dictionary:
-	for number in _numbers:
-		if not number.valid():
-			_error.text = "%s must be between %s and %s." % [number.get_parent().get_child(0).text, number.lower, number.upper]
-			_error.show()
-			number.input.grab_focus()
-			return {}
-	var row: Dictionary = _snapshot.regions[_selected_index()].duplicate(true)
-	row.name = _fields.name.text
-	row.enabled = _fields.enabled.button_pressed
-	row.shape = Settings.SHAPES[_fields.shape.selected]
-	for key in ["position_m", "rotation_deg", "size_m"]:
-		row[key] = [_fields[key][0].value, _fields[key][1].value, _fields[key][2].value]
-	for key in ["shaft_density", "extinction_coefficient", "edge_feather_m", "vertical_falloff"] + Settings.FIELD.keys():
-		row[key] = _fields[key].value
-	return row
+func _finish_edit() -> void:
+	_last_control = null
+	if is_inside_tree() and not _publishing and not _snapshot.is_empty():
+		_background.value = _snapshot.background_shaft
+		_load_selected()
 
-func can_drag() -> bool:
-	var row := _draft_region()
-	if row.is_empty(): return false
-	if row == _snapshot.regions[_selected_index()]: return true
-	_error.text = "Apply or revert the pending changes before dragging."
-	_error.show()
-	return false
-
-func _apply_region() -> void:
+func _edit(key: String, value: Variant, control: Control = null, axis := -1) -> void:
 	var index := _selected_index()
-	if index < 0: return
-	var row := _draft_region()
-	if row.is_empty(): return
+	if not _available or _publishing: return
 	var draft := _snapshot.duplicate(true)
-	draft.regions[index] = row
-	if _document.set_local_atmosphere(draft): _load_selected()
+	if key == "background_shaft":
+		draft[key] = value
+	elif index < 0:
+		return
+	elif axis >= 0:
+		draft.regions[index][key][axis] = value
+	else:
+		draft.regions[index][key] = value
+	# Publish synchronously so save, selection and history never race a timer.
+	var now := Time.get_ticks_usec()
+	if control == null or control != _last_control or now - _last_edit > 800000:
+		_gesture += 1
+	_last_control = control
+	_last_edit = now
+	_publishing = true
+	var accepted: bool = _document.set_local_atmosphere(draft, _gesture if control != null else 0)
+	_publishing = false
+	if not accepted: _finish_edit()
+
+func _refresh_status() -> void:
+	if is_visible_in_tree() and not _publishing: _update_status(_document.local_atmosphere())
+
+func _update_status(current: Dictionary) -> void:
+	var local: RefCounted = _app._extinction._local
+	var state := "Select a region"
+	for row in current.regions:
+		if row.id != _selected: continue
+		if not current.enabled or not row.enabled: state = "Disabled"
+		elif not local.fallback.is_empty():
+			match local.fallback:
+				"active_limit": state = "Inactive · more than four active regions"
+				"missing_scene": state = "Inactive · no scene"
+				_: state = "Unsupported · requires Forward+ and Vector Prism"
+		elif local.diagnostic_suppress: state = "Suppressed by diagnostics"
+		elif local.has_volume(row.id): state = "Active · scene and surface extinction"
+		elif local.active_count > 0 and row.shaft_density > 0.0: state = "Active · shafts only"
+		else: state = "Inactive · no effective density"
+		if current.enabled and row.enabled and local.diagnostic_suppress_surface:
+			state += " · surface suppressed by diagnostics"
+		if row.shape == "ground_fog": state += "\nSet Base Z to the stage floor."
+		if row.shaft_density == 0.0: state += "\nShaft density is zero."
+		if row.variation == 0.0: state += "\nMotion requires variation."
+		break
+	_status.text = "%d / %d active · %d saved\n%s" % [local.active_count, Settings.MAX_ACTIVE, current.regions.size(), state]
 
 func _publish_and_select(value: Dictionary, id: String) -> void:
 	if _document.set_local_atmosphere(value): _select(id)
@@ -297,8 +345,8 @@ func _frame() -> void:
 	var index := _selected_index()
 	if index < 0: return
 	var row: Dictionary = _snapshot.regions[index]
-	var size := Settings.world_size(row)
-	_app.camera.focus_on_aabb(Settings.transform(row) * AABB(-size * 0.5, size))
+	var extent := Settings.world_size(row)
+	_app.camera.focus_on_aabb(Settings.transform(row) * AABB(-extent * 0.5, extent))
 
 func pick(screen: Vector2) -> bool:
 	if not is_visible_in_tree() or not _show_bounds.button_pressed or not _available: return false
@@ -310,8 +358,8 @@ func pick(screen: Vector2) -> bool:
 	for row in _snapshot.regions:
 		var transform := Settings.transform(row)
 		var inverse := transform.affine_inverse()
-		var size := Settings.world_size(row)
-		var hit: Variant = AABB(-size * 0.5, size).intersects_segment(inverse * start, inverse * end)
+		var extent := Settings.world_size(row)
+		var hit: Variant = AABB(-extent * 0.5, extent).intersects_segment(inverse * start, inverse * end)
 		if hit is Vector3:
 			var distance := start.distance_squared_to(transform * (hit as Vector3))
 			if distance < nearest:
@@ -330,14 +378,14 @@ func _draw_bounds(preview: Dictionary = {}) -> void:
 		_bounds = MeshInstance3D.new()
 		_bounds.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_bounds.top_level = true
-		var material := StandardMaterial3D.new()
-		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		material.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-		material.no_depth_test = true
-		material.disable_fog = true
-		material.vertex_color_use_as_albedo = true
-		_bounds.material_override = material
+		var line_material := StandardMaterial3D.new()
+		line_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		line_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		line_material.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		line_material.no_depth_test = true
+		line_material.disable_fog = true
+		line_material.vertex_color_use_as_albedo = true
+		_bounds.material_override = line_material
 		_bounds.mesh = ImmediateMesh.new()
 		_app.add_child(_bounds)
 	var lines := _bounds.mesh as ImmediateMesh
@@ -346,8 +394,8 @@ func _draw_bounds(preview: Dictionary = {}) -> void:
 	for stored in _snapshot.regions:
 		var row: Dictionary = preview if stored.id == _selected and not preview.is_empty() else stored
 		var transform := Settings.transform(row)
-		var size := Settings.world_size(row)
-		var bounds := AABB(-size * 0.5, size)
+		var extent := Settings.world_size(row)
+		var bounds := AABB(-extent * 0.5, extent)
 		for index in BOX_EDGES:
 			lines.surface_set_color(Color.GOLD if row.id == _selected else Color(0.35, 0.85, 1.0, 0.45))
 			lines.surface_add_vertex(transform * bounds.get_endpoint(index))

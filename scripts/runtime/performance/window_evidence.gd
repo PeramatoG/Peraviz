@@ -25,8 +25,10 @@ static func deltas(before: Dictionary, after: Dictionary, duration_ms: Variant) 
 			result[key] = {"state": "counter_epoch_changed", "delta": null, "per_second": null}
 		else:
 			var change: int = last - first
+			var rate: Variant = null
+			if duration_ms != null and duration_ms > 0.0: rate = change * 1000.0 / float(duration_ms)
 			result[key] = {"state": "sampled", "delta": change,
-				"per_second": change * 1000.0 / float(duration_ms) if duration_ms != null and duration_ms > 0.0 else null}
+				"per_second": rate}
 	return result
 
 static func workload_changes(before: Dictionary, after: Dictionary) -> Dictionary:

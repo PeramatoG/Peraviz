@@ -218,7 +218,7 @@ checks, and whitespace checks passed.
 
 [Atmospheric Extinction](ATMOSPHERIC_EXTINCTION.md) adds an independent homogeneous camera-path transmission term. Atmospheric Smoke keeps its shared heterogeneous density field and sampling budget. Extinction alone does not acquire a density texture.
 
-[Local Atmosphere Volumes](LOCAL_ATMOSPHERE_VOLUMES.md) weight shaft visibility in world-space boxes while retaining the shared density field and motion controls.
+[Local Atmosphere Volumes](LOCAL_ATMOSPHERE_VOLUMES.md) share the active texture between shafts, analytic transmission and optional native fog. Each region uses local coordinates and independent motion controls.
 
 ### Startup regression
 
