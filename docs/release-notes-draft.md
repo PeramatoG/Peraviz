@@ -1,6 +1,6 @@
 # Peraviz v0.x.x
 
-- Ground Fog and Dense Smoke can enable visible scene fog when added. Local fog now moves with the shared density field and scatters native light. Existing projects keep their switches and authored values.
+- Adding Ground Fog enables local atmosphere and a depth-based ground layer. Native volumetric fog remains optional and takes precedence when enabled. Both modes use the moving density field. Native mode also scatters light from native fixtures. Existing projects keep their switches and authored values.
 - Edit regions live with grouped Undo/Redo, rendered drag previews and feedback on inactive or unsupported regions.
 - Fixed Godot 4.8 warnings in atmosphere editing, Visual Settings and performance diagnostics.
 - Move, resize and rotate local atmosphere regions directly in the viewport. Numeric editing accepts decimal commas and preserves typed precision.

@@ -19,6 +19,9 @@ var active_count := 0
 var _published_rows := {}
 var _parameters := Vector2.ZERO
 var _volumes := {}
+var _layers := {}
+var _box: BoxMesh
+var _ambient := 0.0
 var _environment: Environment
 var _baseline := {}
 var _base_footprint_code := ""
@@ -37,12 +40,12 @@ func sync(settings: Dictionary, environment: Environment, owner: Node3D, reason:
 	if diagnostic_suppress_surface:
 		selected = selected.filter(func(row: Dictionary) -> bool: return row.shaft_density > 0.0)
 	var next_count := selected.size() if fallback.is_empty() and not diagnostic_suppress else 0
-	var froxel_extinction: bool = next_count > 0 and not diagnostic_suppress_surface and local.surface_extinction and selected.any(
-		func(row: Dictionary) -> bool: return row.extinction_coefficient > 0.0)
+	var surfaces := next_count > 0 and not diagnostic_suppress_surface and selected.any(
+		func(row: Dictionary) -> bool: return SETTINGS.visible_surface(local, row))
 	if _environment != environment:
 		_restore_environment()
 		_environment = environment
-	if (_footprint != null) != froxel_extinction: _set_footprint_variant(froxel_extinction)
+	if (_footprint != null) != surfaces: _set_footprint_variant(surfaces)
 	if active_count != next_count:
 		active_count = next_count
 		RenderingServer.global_shader_parameter_set(&"peraviz_region_count", active_count)
@@ -54,21 +57,28 @@ func sync(settings: Dictionary, environment: Environment, owner: Node3D, reason:
 		return
 
 	var reach := clampf(float(settings.get("volumetric_fog_length", 64.0)), 1.0, 500.0)
-	var parameters := Vector2(local.background_shaft, reach if froxel_extinction else 0.0)
+	var parameters := Vector2(local.background_shaft, reach if surfaces else 0.0)
 	_set_parameters(parameters)
 	var desired_volumes := {}
+	var desired_layers := {}
 	for index in active_count:
 		var row := selected[index].duplicate(true)
 		row.erase("name")
-		if not froxel_extinction: row.extinction_coefficient = 0.0
+		if not surfaces or not SETTINGS.visible_surface(local, row): row.extinction_coefficient = 0.0
 		if _published_rows.get(index) != row:
 			_send_region(index, row)
 			_published_rows[index] = row
 		if row.extinction_coefficient <= 0.0: continue
+		if not local.surface_extinction:
+			desired_layers[row.id] = true
+			_update_layer(owner, row, index)
+			continue
 		desired_volumes[row.id] = true
 		var existing: FogVolume = _volumes.get(row.id)
 		if not is_instance_valid(existing) or existing.get_meta(&"region", {}) != row or existing.get_meta(&"slot", -1) != index:
 			_update_volume(owner, existing, row, index)
+	for id in _layers.keys():
+		if not desired_layers.has(id): _retire_layer(id)
 	for id in _volumes.keys():
 		if not desired_volumes.has(id): _retire_volume(id)
 	if _volumes.is_empty():
@@ -123,6 +133,44 @@ func _update_volume(owner: Node3D, volume: FogVolume, row: Dictionary, index: in
 	shader_material.set_shader_parameter(&"ground_falloff", row.vertical_falloff if row.shape == "ground_fog" else 0.0)
 	volume.set_meta(&"region", row)
 
+# One back-face draw per Ground Fog box, before additive shafts and footprints.
+func _update_layer(owner: Node3D, row: Dictionary, index: int) -> void:
+	var layer: MeshInstance3D = _layers.get(row.id)
+	if not is_instance_valid(layer):
+		if _box == null: _box = BoxMesh.new()
+		layer = MeshInstance3D.new()
+		layer.mesh = _box
+		layer.top_level = true
+		layer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var material := ShaderMaterial.new()
+		material.shader = load("res://scripts/shaders/ground_fog_layer.gdshader")
+		material.render_priority = -1
+		material.set_shader_parameter(&"ambient_radiance", _ambient)
+		layer.material_override = material
+		owner.add_child(layer)
+		_layers[row.id] = layer
+	var placement := SETTINGS.transform(row).scaled_local(SETTINGS.world_size(row))
+	if layer.global_transform != placement: layer.global_transform = placement
+	if layer.get_meta(&"slot", -1) != index:
+		layer.set_meta(&"slot", index)
+		layer.material_override.set_shader_parameter(&"region_slot", index)
+
+func set_layer_ambient(energy: float) -> void:
+	if _ambient == energy: return
+	_ambient = energy
+	for layer: MeshInstance3D in _layers.values():
+		layer.material_override.set_shader_parameter(&"ambient_radiance", energy)
+
+func has_layer(id: String) -> bool:
+	return _layers.has(id)
+
+func _retire_layer(id: String) -> void:
+	var layer: MeshInstance3D = _layers[id]
+	if is_instance_valid(layer):
+		layer.hide()
+		layer.queue_free()
+	_layers.erase(id)
+
 func _configure_environment(reach: float) -> void:
 	if _baseline.is_empty():
 		for property in FOG_PROPERTIES:
@@ -154,6 +202,7 @@ func _retire_volume(id: String) -> void:
 	_volumes.erase(id)
 
 func _clear_volumes() -> void:
+	for id in _layers.keys(): _retire_layer(id)
 	for id in _volumes.keys(): _retire_volume(id)
 
 func _set_footprint_variant(active: bool) -> void:
@@ -178,9 +227,14 @@ func release() -> void:
 	active_count = 0
 
 func diagnostics() -> Dictionary:
+	var backend := "inactive"
+	if active_count > 0: backend = "analytic_shafts"
+	if not _layers.is_empty(): backend = "analytic_ground_layer"
+	if has_fog(): backend = "native_froxel_and_analytic"
 	return {"local_atmosphere_requested": requested, "local_atmosphere_effective": active_count > 0,
-		"local_atmosphere_backend": ("native_froxel_and_analytic" if has_fog() else "analytic_shafts") if active_count > 0 else "inactive",
-		"local_atmosphere_surface_volumes": _volumes.size(), "local_atmosphere_volume_count": stored_count, "local_atmosphere_active_count": active_count,
+		"local_atmosphere_backend": backend,
+		"local_atmosphere_ground_layers": _layers.size(),
+		"local_atmosphere_surface_volumes": _volumes.size() + _layers.size(), "local_atmosphere_volume_count": stored_count, "local_atmosphere_active_count": active_count,
 		"local_atmosphere_max_supported": SETTINGS.MAX_ACTIVE, "local_atmosphere_active_uniform_bytes": active_count * SLOT_BYTES,
 		"local_atmosphere_uniform_capacity_bytes": SETTINGS.MAX_ACTIVE * SLOT_BYTES,
 		"local_atmosphere_additional_fullscreen_passes": 0, "local_atmosphere_fallback_reason": fallback}

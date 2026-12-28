@@ -176,11 +176,12 @@ func _check_atmosphere(app: Node, source: String) -> void:
 	var id: String = panel._selected
 	test.check(not id.is_empty() and doc.local_atmosphere().regions.size() == 1, "Atmosphere editor creates and selects a stable volume")
 	panel._presets.select(2)
-	panel._add_region(true)
+	panel._add_region()
 	var ground: String = panel._selected
 	app.app_shell._show_atmosphere()
 	await process_frame
-	test.check(doc.local_atmosphere().enabled and doc.local_atmosphere().surface_extinction, "Visible preset is explicit")
+	test.check(doc.local_atmosphere().enabled and not doc.local_atmosphere().surface_extinction
+		and doc.local_atmosphere().regions[1].ground_layer, "Add enables visible Ground Fog without native fog")
 	panel._fields.enabled.button_pressed = false
 	test.check(not doc.local_atmosphere().regions[1].enabled and panel._status.text.contains("Disabled"), "Immediate region toggle")
 	panel._fields.enabled.button_pressed = true

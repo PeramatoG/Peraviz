@@ -48,6 +48,7 @@ static func _read_region(value: Variant) -> Dictionary:
 	var label: String = authored_name.strip_edges().left(64) if authored_name is String else ""
 	var row := {"id": id.to_lower(), "name": label if not label.is_empty() else "Atmosphere",
 		"enabled": value.get("enabled") is bool and value.enabled, "shape": shape,
+		"ground_layer": value.get("ground_layer") is bool and value.ground_layer,
 		"position_m": position, "rotation_deg": angles, "size_m": size,
 		"shaft_density": _number(value.get("shaft_density"), 1.0, 0.0, 4.0),
 		"extinction_coefficient": _number(value.get("extinction_coefficient"), 0.012, 0.0, 0.08),
@@ -107,7 +108,7 @@ static func create(preset: int, bounds: AABB) -> Dictionary:
 			origin.z = clampf(0.0, bounds.position.y, bounds.end.y)
 	if ground: size.z = 1.5
 	return {"id": new_id(), "name": ["Stage Haze", "Dense Smoke", "Ground Fog"][preset],
-		"enabled": true, "shape": "ground_fog" if ground else "box", "position_m": coordinates(origin),
+		"enabled": true, "ground_layer": ground, "shape": "ground_fog" if ground else "box", "position_m": coordinates(origin),
 		"rotation_deg": [0.0, 0.0, 0.0], "size_m": coordinates(size),
 		"shaft_density": [1.0, 2.0, 2.6][preset], "extinction_coefficient": [0.012, 0.05, 0.075][preset],
 		"edge_feather_m": [1.2, 0.7, 1.5][preset], "vertical_falloff": 1.15 if ground else 2.0,
@@ -126,11 +127,15 @@ static func transform(row: Dictionary) -> Transform3D:
 static func world_size(row: Dictionary) -> Vector3:
 	return Vector3(row.size_m[0], row.size_m[2], row.size_m[1])
 
+static func visible_surface(settings: Dictionary, row: Dictionary) -> bool:
+	return row.extinction_coefficient > 0.0 and (settings.surface_extinction or
+		(row.shape == "ground_fog" and row.get("ground_layer", false)))
+
 static func effective_regions(settings: Dictionary) -> Array[Dictionary]:
 	var regions: Array[Dictionary] = []
 	if not settings.enabled: return regions
 	for row in settings.regions:
-		if row.enabled and (row.shaft_density > 0.0 or (settings.surface_extinction and row.extinction_coefficient > 0.0)):
+		if row.enabled and (row.shaft_density > 0.0 or visible_surface(settings, row)):
 			regions.append(row)
 	regions.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.id < b.id)
 	return regions

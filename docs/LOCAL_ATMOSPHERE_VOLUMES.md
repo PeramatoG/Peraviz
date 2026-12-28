@@ -1,8 +1,10 @@
 # Local Atmosphere Volumes
 
-In the left workspace, open **Atmosphere**. Choose **Stage Haze**, **Dense Smoke** or **Ground Fog**, then click **Add**. **Add** respects the existing switches. For Ground Fog or Dense Smoke, **Add + enable scene fog** explicitly enables both switches for the whole project, including other enabled regions. This starts the Forward+ volumetric grid. For the lightweight shaft-only mode leave **Scene and surface extinction** off. Enable **Local atmosphere (experimental)** to render it. The Atmospheric Smoke settings also link to this tab.
+In **Atmosphere**, choose **Ground Fog** and click **Add**. This enables local atmosphere, including any previously enabled regions, and selects **Lightweight ground layer** on the new region. The default uses Forward+ and Vector Prism with no volumetric grid. Check **Base Z** against the stage deck. **Show editing bounds** only draws an outline.
 
-**Background shafts** controls the visibility the Vector Prism shaft already had in PR3. Set it to zero for a clear auditorium and confine the shafts to the stage regions. The global **Atmospheric Extinction** controls the separate homogeneous transmission and ambient airlight. Stage-only haze normally uses zero background shafts and disabled global extinction. Add **Scene and surface extinction** to attenuate scenery, lenses and projections through the bounded media.
+Older regions without the optional `ground_layer` flag keep their previous appearance. To try the layer on one of them, enable **Local atmosphere (experimental)** and **Lightweight ground layer**. Turn the layer off for shafts only. **Native volumetric fog (higher cost)** overrides lightweight layers across the project. Adding Ground Fog leaves that switch unchanged. Stage Haze and Dense Smoke retain both project switches on Add. Dense Smoke also offers **Add + enable native fog**.
+
+**Background shafts** controls the visibility the Vector Prism shaft already had in PR3. Set it to zero for a clear auditorium and confine the shafts to the stage regions. The global **Atmospheric Extinction** controls the separate homogeneous transmission and ambient airlight. Stage-only haze normally uses zero background shafts and disabled global extinction. Enable **Native volumetric fog (higher cost)** to attenuate scenery, lenses and projections through the bounded media.
 
 ## Preset starting values
 
@@ -34,13 +36,17 @@ Volume edits participate in the project dirty state and the common scene Undo/Re
 
 ## Rendering and evaluated alternatives
 
+The lightweight path draws the back faces of a box before additive effects. It clips the camera segment to the box, fog range and opaque scene depth, including when the camera is inside the box. It uses the same weighted density sample and shared moving texture as analytic transmission. The neutral unlit layer uses environment energy at the default Ambient atmosphere setting and scales linearly with that control. A blackout yields zero airlight. No extra fullscreen pass, ray marching or native volumetric light processing is required. Cost depends on projected area, overlap and the active shaft and footprint shaders.
+
+This approximation cannot resolve individual glass and lens depths or scatter native light inside the layer. The native mode below handles those cases. The two paths are mutually exclusive per region.
+
 The implementation uses bounded analytic segments for Vector Prism and Custom Footprints, paired with Forward+ native **FogVolume** boxes for optional scene extinction. Native fog applies at each ordinary material fragment's own depth. It covers both ordinary glass and individual or batched emissive lenses through the same engine path. Peraviz supplies a shared density profile to the froxel writer and uses neutral 0.65 scattering albedo for native lights with volumetric energy. Sky contribution, global grid density and temporal reprojection are disabled during local scene extinction. Directional Scattering and Anisotropy in Atmospheric Smoke control shafts only. Native ambient injection uses the Ambient atmosphere setting and follows the environment color and live energy. This keeps true blackout dark and avoids stale reprojection.
 
 An ellipsoid would add a quadratic boundary and require separate feather evaluation and calibration. This release shares one shape implementation for both profiles.
 
-An analytic-only surface implementation would require instrumenting arbitrary imported materials or adding a scene compositor. An opaque, pre-transparent depth compositor would provide exact world-space attenuation but would still leave arbitrary transparent materials and lenses in need of an own-depth solution. Applying opaque depth after transparent rendering would attenuate foreground content at the wrong distance. Native FogVolumes alone already handle opaque and transparent material depth, and the explicit paths give the additive shaft and footprint appropriate optical positions. The pinned engine's [fog volume writer](https://github.com/godotengine/godot/blob/4.8-stable/servers/rendering/renderer_rd/shaders/environment/volumetric_fog.glsl), [froxel integration](https://github.com/godotengine/godot/blob/4.8-stable/servers/rendering/renderer_rd/shaders/environment/volumetric_fog_process.glsl) and [transparent material composition](https://github.com/godotengine/godot/blob/4.8-stable/servers/rendering/renderer_rd/shaders/forward_clustered/scene_forward_clustered.glsl) define the native path.
+An analytic-only implementation with full transparent surface support would require instrumenting arbitrary imported materials or adding a scene compositor. An opaque, pre-transparent depth compositor would provide exact world-space attenuation but would still leave arbitrary transparent materials and lenses in need of an own-depth solution. Applying opaque depth after transparent rendering would attenuate foreground content at the wrong distance. Native FogVolumes alone already handle opaque and transparent material depth, and the explicit paths give the additive shaft and footprint appropriate optical positions. The pinned engine's [fog volume writer](https://github.com/godotengine/godot/blob/4.8-stable/servers/rendering/renderer_rd/shaders/environment/volumetric_fog.glsl), [froxel integration](https://github.com/godotengine/godot/blob/4.8-stable/servers/rendering/renderer_rd/shaders/environment/volumetric_fog_process.glsl) and [transparent material composition](https://github.com/godotengine/godot/blob/4.8-stable/servers/rendering/renderer_rd/shaders/forward_clustered/scene_forward_clustered.glsl) define the native path.
 
-| Contribution | Owner |
+| Contribution | Owner with native fog enabled |
 | --- | --- |
 | Opaque scenery, clay, Studio surfaces, native projected and reflected surface light | Native Forward+ fog at the composed receiver |
 | Lenses and ordinary alpha-blended or alpha-scissored materials | Native Forward+ fog at the material fragment |
@@ -60,7 +66,7 @@ For additive transmission, parallel-axis tests safely clip a finite world-space 
 
 Native scene materials integrate the same density with Godot's view-Z froxel grid. As a result, native extinction is approximate near thin boundaries and for oblique rays, whereas additive local paths use physical world-space metres. The shared range is the existing volumetric fog length setting, evaluated in view Z on both paths. Long ranges reduce native near-scene resolution. Use a range just beyond the farthest visible region. The existing grid and detail spread of 2 are retained. Extremely thin layers may fall between samples. Godot 4.8 clamps UVW to the box, so the shader rejects outside cells with SDF before reconstructing local metres. The engine rejects densities at or below 0.001 and quantizes emission after multiplying by density. Low ambient contributions could disappear on the old emission path. Local volumes now use scattering with no emission. Transparent shaders that disable or replace native fog remain responsible for their own composition. This includes some custom imported materials. Godot integrates ordinary transparent fragments at their own depth. No atmospheric airlight is added inside the additive shaders, even for overlapping shafts. Emitter-to-receiver extinction remains outside this implementation.
 
-Four packed slots reserve 448 bytes of region parameters, plus shared count and fog-range globals. The active renderer uses up to one native box per positive extinction region and the existing shared noise texture. Static regions upload only after project changes and need no per-frame callbacks. Ordinary parameter edits keep the shader variants and fixture resources. Crossing the enable boundary changes the shared sharp/Wash shader programs and, for local extinction, the shared footprint program. Active native extinction uses the engine's froxel passes and no added screen-space compositor. Empty and disabled projects dispatch zero additional passes.
+Four packed slots reserve 448 bytes of region parameters, plus shared count and fog-range globals. The active renderer uses one mesh or native fog box per region with active surface extinction and the existing shared noise texture. Static regions upload only after project changes and need no per-frame callbacks. Ordinary parameter edits keep the shader variants and fixture resources. Crossing the enable boundary changes the shared sharp/Wash shader programs and, for local extinction, the shared footprint program. Active native extinction uses the engine's froxel passes and no added screen-space compositor. Empty and disabled projects dispatch zero additional passes.
 
 ## GDTF device audit
 
@@ -89,7 +95,22 @@ With the matching 4.8 extension staged in `bin`, run this in PowerShell from the
 & .\Godot_v4.8-stable_win64_console.exe --rendering-method forward_plus --rendering-driver vulkan --script res://tests/gdscript/test_local_atmosphere.gd -- --local-atmosphere-graphics "--local-atmosphere-output=$PWD\fog-check"
 ```
 
-Compare the stage-off and stage-on PNGs at the same exposure. Check the console for shader errors. In a representative show, fix camera, daylight, cue, exposure, resolution, AA and fog length. Disable VSync and frame caps for measurement. Warm each mode for 30 seconds. Record the Performance Monitor viewport GPU time over 60 seconds each with local atmosphere off, shaft-only and then scene extinction enabled on the same Ground Fog region. Repeat in reverse order. Report the median and p95 of available readings, driver, hardware and fixture count. Leave unsupported timers unavailable. Repeat the comparison with the native lighting backend and Custom Footprints. Confirm no doubled gobos or residual light at blackout and check the Windows editor debugger after a clean import.
+Append `--ground-layer-timing` for two short sweeps in opposite orders with motion held, 12 warmup frames and 24 viewport GPU samples per mode per sweep. Compare the ambient, prism and stage PNG pairs at the same exposure. Check the console for shader errors. In a representative show, fix camera, daylight, cue, exposure, resolution, AA and fog length. Disable VSync and frame caps for measurement. Warm each mode for 30 seconds. Record the Performance Monitor viewport GPU time over 60 seconds each with local atmosphere off, shaft-only, lightweight layer and then native fog enabled on the same Ground Fog region. Repeat in reverse order. Report the median and p95 of available readings, driver, hardware and fixture count. Leave unsupported timers unavailable. Repeat the comparison with the native lighting backend and Custom Footprints. Confirm no doubled gobos or residual light at blackout and check the Windows editor debugger after a clean import.
+
+### Lightweight Ground Fog comparison
+
+| Local atmosphere off | Ground Fog added |
+| --- | --- |
+| ![Two spots on a clear stage](images/ground-layer-off.png) | ![Moving density held at the base of the columns](images/ground-layer-on.png) |
+
+Godot 4.8 Forward+ with two Vector Prism spots, Custom Footprints, native spot energy at zero and ambient energy 0.08. This 320 × 220 software Vulkan test on Mesa llvmpipe exercises the default layer at a fog range of 110 m. The numbers below are viewport timer readings for the whole test view, with 48 samples per mode. Hardware performance and scaling to a full show remain unmeasured.
+
+| Mode | Median (ms) | p95 (ms) |
+| --- | ---: | ---: |
+| Off | 8.17 | 15.29 |
+| Shafts only | 10.00 | 16.89 |
+| Lightweight ground layer | 12.03 | 16.93 |
+| Native volumetric fog | 30.94 | 38.47 |
 
 ## Historical performance measurements before version 2
 

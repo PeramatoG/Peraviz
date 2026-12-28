@@ -49,7 +49,7 @@ func _build_ui() -> void:
 	_add_slider_row(tr("Extinction (m⁻¹)"), EXTINCTION.COEFFICIENT, 0.0, EXTINCTION.MAX_COEFFICIENT, 0.001)
 	_add_slider_row(tr("Ambient atmosphere"), EXTINCTION.AMBIENT, 0.0, 1.0, 0.01)
 	_controls[EXTINCTION.ENABLED].tooltip_text = tr("Forward+ and Vector Prism. While active, replaces Ambient fog density and native volumetric fog. Independent of Atmospheric Smoke.")
-	_controls[EXTINCTION.AMBIENT].tooltip_text = tr("Scales atmospheric light by the current environment ambient light. Zero ambient stops airlight. Native lights can still scatter in local fog.")
+	_controls[EXTINCTION.AMBIENT].tooltip_text = tr("Scales atmospheric light by the current environment ambient light. Zero ambient stops airlight. Native light scattering requires native volumetric fog.")
 	_visibility_reference = Label.new()
 	add_child(_visibility_reference)
 	add_child(HSeparator.new())
@@ -114,6 +114,6 @@ func _is_advanced(key: String) -> bool:
 	return key in [SCATTERING_KEY, ANISOTROPY_KEY]
 
 func sync_local_atmosphere(local: Dictionary) -> void:
-	_local_surface = local.enabled and local.surface_extinction
+	_local_surface = LOCAL.effective_regions(local).any(func(row: Dictionary) -> bool: return LOCAL.visible_surface(local, row))
 	_sync_extinction()
 	_local_status.text = tr("Local atmosphere · %d saved regions · up to %d active") % [local.regions.size(), LOCAL.MAX_ACTIVE]

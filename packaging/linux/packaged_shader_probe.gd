@@ -140,11 +140,15 @@ static func _local_frames(viewport: SubViewport, environment: Environment, owner
 	row.position_m = [0.0, 3.0, -1.5]
 	row.size_m = [3.0, 4.0, 3.0]
 	row.rotation_deg = [0.0, 0.0, 15.0]
-	var local := Local.DEFAULTS.merged({"enabled": true, "surface_extinction": true, "background_shaft": 0.0, "regions": [row]}, true)
+	var local := Local.DEFAULTS.merged({"enabled": true, "surface_extinction": false, "background_shaft": 0.0, "regions": [row]}, true)
 	var settings := {Local.KEY: local, "volumetric_fog_length": 22.0, "fake_smoke_enabled": false}
 	var field := Smoke.new()
 	field.apply_changed(settings, {Local.KEY: true})
 	if field._bound_texture == null: return _failure("local density texture")
+	if not extinction.apply(environment, settings, owner) or not extinction._local.has_layer(row.id):
+		return _failure("lightweight ground layer setup")
+	if await _frame(viewport) == wash: return _failure("lightweight ground layer frame")
+	local.surface_extinction = true
 	if not extinction.apply(environment, settings, owner) or not extinction.is_local():
 		return _failure("local atmosphere setup")
 	var local_shaft := await _frame(viewport)

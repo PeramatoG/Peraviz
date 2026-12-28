@@ -16,6 +16,7 @@ REQUIRED = (
     "scripts/shaders/local_atmosphere.gdshaderinc",
     "scripts/shaders/local_atmosphere_profile.gdshaderinc",
     "scripts/shaders/local_atmosphere_fog.gdshader",
+    "scripts/shaders/ground_fog_layer.gdshader",
     "resources/fake_smoke_density.res",
     "resources/atmospheric_density.res",
 )

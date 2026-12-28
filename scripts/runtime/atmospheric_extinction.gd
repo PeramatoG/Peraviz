@@ -92,6 +92,8 @@ func apply(environment: Environment, settings: Dictionary, owner: Node3D = null)
 func refresh_ambient() -> void:
 	if not is_active() or not is_instance_valid(_environment): return
 	var energy := _ambient * _environment.ambient_light_energy
+	# The unlit layer uses the default atmosphere contribution as unity gain.
+	_local.set_layer_ambient(energy / float(DEFAULTS[AMBIENT]))
 	if not is_equal_approx(_environment.fog_light_energy, energy):
 		_environment.fog_light_energy = energy
 

@@ -80,11 +80,11 @@ func apply_changed(settings: Dictionary, changes: Dictionary, initialize: bool =
 	if not relevant: return
 	if _waiting_for_consumer:
 		var local: Dictionary = settings.get(Local.KEY, Local.DEFAULTS)
-		if not local.enabled or not local.surface_extinction: return
+		if not local.enabled: return
 		if RenderingServer.get_current_rendering_method() != "forward_plus" or settings.get("beam_render_mode", 0) != 0 or settings.get("beam_presentation", 1) != 1: return
 		var rows := Local.effective_regions(local)
 		if rows.size() > Local.MAX_ACTIVE or not rows.any(func(row: Dictionary) -> bool:
-			return row.extinction_coefficient > 0.0 and row.variation > 0.0): return
+			return Local.visible_surface(local, row) and row.variation > 0.0): return
 		_waiting_for_consumer = false
 	apply(settings)
 	if trace: print("[PeravizAtmosphere] ", JSON.stringify(diagnostics()))

@@ -37,7 +37,7 @@ func configure(app: Node3D, document: RefCounted) -> void:
 	add_child(_enabled)
 	_enabled.toggled.connect(func(value: bool) -> void: _set_setting("enabled", value))
 	_surface_extinction = CheckButton.new()
-	_surface_extinction.text = "Scene and surface extinction"
+	_surface_extinction.text = "Native volumetric fog (higher cost)"
 	_surface_extinction.tooltip_text = "Adds depth to scene surfaces, lenses, transparency and projections. Uses the Forward+ fog grid."
 	add_child(_surface_extinction)
 	_surface_extinction.toggled.connect(func(value: bool) -> void: _set_setting("surface_extinction", value))
@@ -57,12 +57,12 @@ func configure(app: Node3D, document: RefCounted) -> void:
 	for label in ["Stage Haze", "Dense Smoke", "Ground Fog"]: _presets.add_item(label)
 	actions.add_child(_presets)
 	var add := _button(actions, "Add", _add_region)
-	add.tooltip_text = "Adds a region using the current switches."
-	var visible_fog := _button(actions, "Add + enable scene fog", _add_region.bind(true))
+	add.tooltip_text = "Ground Fog enables local atmosphere with a lightweight layer. Other presets retain the current switches."
+	var visible_fog := _button(actions, "Add + enable native fog", _add_region.bind(true))
 	visible_fog.tooltip_text = "Add and enable local atmosphere and Forward+ surface extinction for all enabled regions."
 	_add_buttons = [add, visible_fog]
 	visible_fog.hide()
-	_presets.item_selected.connect(func(index: int) -> void: visible_fog.visible = index > 0)
+	_presets.item_selected.connect(func(index: int) -> void: visible_fog.visible = index == 1)
 	_region_list = ItemList.new()
 	_region_list.custom_minimum_size.y = 90
 	_region_list.tooltip_text = "Select a region to edit its properties."
@@ -116,6 +116,12 @@ func _build_form() -> void:
 	shape.item_selected.connect(func(index: int) -> void:
 		_edit("shape", Settings.SHAPES[index])
 		_sync_shape())
+	var layer := CheckButton.new()
+	layer.text = "Lightweight ground layer"
+	layer.tooltip_text = "Uses opaque scene depth. Turn off for shafts only. Native volumetric fog takes precedence."
+	_form.add_child(layer)
+	_fields["ground_layer"] = layer
+	layer.toggled.connect(func(value: bool) -> void: _edit("ground_layer", value))
 	for property in [["position_m", "Position", -10000.0, 10000.0, 0.05],
 			["rotation_deg", "Rotation", -360.0, 360.0, 1.0], ["size_m", "Size", 0.05, 200.0, 0.05]]:
 		var components: Array[Control] = []
@@ -134,7 +140,7 @@ func _build_form() -> void:
 		var control: Variant = _fields[key]
 		if control is Array:
 			for axis in 3: _connect_number(control[axis], key, axis)
-		elif key not in ["name", "enabled", "shape"]:
+		elif key not in ["name", "enabled", "shape", "ground_layer"]:
 			_connect_number(control, key, -1)
 
 func _connect_number(number: Control, key: String, axis: int) -> void:
@@ -230,6 +236,7 @@ func _load_selected() -> void:
 	_fields.name.text = row.name
 	_fields.enabled.set_pressed_no_signal(row.enabled)
 	_fields.shape.select(Settings.SHAPES.find(row.shape))
+	_fields.ground_layer.set_pressed_no_signal(row.ground_layer)
 	_display_transform(row)
 	for key in ["shaft_density", "extinction_coefficient", "edge_feather_m", "vertical_falloff"] + Settings.FIELD.keys():
 		_fields[key].value = row[key]
@@ -241,6 +248,8 @@ func _display_transform(row: Dictionary) -> void:
 
 func _sync_shape() -> void:
 	var ground: bool = _fields.shape.selected == 1
+	_fields.ground_layer.visible = ground
+	_fields.ground_layer.disabled = _snapshot.surface_extinction
 	_fields.vertical_falloff.get_parent().visible = ground
 	_fields.upper_m.get_parent().visible = ground
 	_fields.position_m[2].get_parent().get_child(0).text = "Base Z (m)" if ground else "Center Z (m)"
@@ -259,8 +268,8 @@ func _add_region(visible_fog := false) -> void:
 	var draft := _snapshot.duplicate(true)
 	var bounds: AABB = _app._loaded_bounds if _app._has_loaded_bounds else AABB()
 	var row := Settings.create(_presets.selected, bounds)
+	if row.ground_layer or visible_fog: draft.enabled = true
 	if visible_fog:
-		draft.enabled = true
 		draft.surface_extinction = true
 	draft.regions.append(row)
 	_publish_and_select(draft, row.id)
@@ -327,6 +336,7 @@ func _update_status(current: Dictionary) -> void:
 				"missing_scene": state = "Inactive · no scene"
 				_: state = "Unsupported · requires Forward+ and Vector Prism"
 		elif local.diagnostic_suppress: state = "Suppressed by diagnostics"
+		elif local.has_layer(row.id): state = "Active · lightweight ground layer"
 		elif local.has_volume(row.id): state = "Active · scene and surface extinction"
 		elif local.active_count > 0 and row.shaft_density > 0.0: state = "Active · shafts only"
 		else: state = "Inactive · no effective density"

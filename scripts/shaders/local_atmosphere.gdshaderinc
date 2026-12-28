@@ -61,6 +61,17 @@ vec2 local_moments(vec3 origin, vec3 delta, vec2 interval, vec4 box, vec2 vertic
 	return vec2(total / 18.0, center + step * 5.0 * (c - a) / max(total, 1e-8));
 }
 
+float region_depth(int index, mat4 region, vec4 optics, vec3 origin, vec3 delta, float metres) {
+	vec2 interval = local_box_segment(origin, delta, region[3].xyz);
+	float span = interval.y - interval.x;
+	if (span <= 0.0) { return 0.0; }
+	vec2 moments = local_moments(origin, delta, interval, region[3], optics.zw);
+	// One field sample at the density centroid, matching shaft integration.
+	float mean = moments.x * local_modulation(index, origin + delta * moments.y,
+		peraviz_fake_smoke_noise, peraviz_fake_smoke_hold ? 0.0 : TIME);
+	return optics.y * metres * span * mean;
+}
+
 float local_optical_depth(vec3 start, vec3 end) {
 	float tau = 0.0;
 	float metres = length(end - start);
@@ -71,14 +82,7 @@ float local_optical_depth(vec3 start, vec3 end) {
 		mat4 region = local_region(index);
 		vec3 origin = local_region_point(region, start);
 		vec3 delta = local_region_point(region, end) - origin;
-		vec2 interval = local_box_segment(origin, delta, region[3].xyz);
-		float span = interval.y - interval.x;
-		if (span <= 0.0) { continue; }
-		vec2 moments = local_moments(origin, delta, interval, region[3], optics.zw);
-		// One field sample at the density centroid, matching shaft integration.
-		float mean = moments.x * local_modulation(index, origin + delta * moments.y,
-			peraviz_fake_smoke_noise, peraviz_fake_smoke_hold ? 0.0 : TIME);
-		tau += optics.y * metres * span * mean;
+		tau += region_depth(index, region, optics, origin, delta, metres);
 	}
 	return tau;
 }
