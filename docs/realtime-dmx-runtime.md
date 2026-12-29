@@ -39,6 +39,18 @@ retains complete available controls. Unsupported mappings produce
 `PVZ-GDTF-DMX-PATCH-UNSUPPORTED` with a fixture and reason. Legacy binding
 diagnostics report an unbound fixture. MVR/GDTF records remain unchanged.
 
+## Activation and freshness
+
+[Scene object activation](scene-activation-and-runtime-suspension.md) narrows active input interests.
+Each accepted subscribed packet advances a monotonic order under the mailbox lock.
+Activation replaces the mask and records the boundary in the same critical section.
+Continuously subscribed consumers keep their pending dirty updates. A watched
+universe publishes its first post-boundary packet even with unchanged values,
+and changes in length are significant until readiness completes. Replayed
+snapshots cannot prove freshness. The runtime uses the packet order and session
+to prevent short packets or partial data from different sessions from completing
+reactivation. The same identities travel through serial and asynchronous submission.
+
 ## Production scene path
 
 [PeraNet](../native/peranet/README.md) owns UDP, ArtDmx decoding, source
@@ -53,7 +65,7 @@ A clean-to-dirty transition appends one generation-tagged universe token to a ri
 
 Once per Godot frame, `PeravizDmxReceiver.pump_visual_runtime()` invokes `PeravizVisualRuntime::pump_mailbox`. It submits to the attached native asynchronous presentation pipeline or directly to the serial visual core. The standalone `RealtimeDmxCoordinator` exercises serial submission in native tests and benchmarks. Raw universe payloads do not cross GDExtension into GDScript on the production scene path. Godot receives only the compact sectioned visual frame and mutates cached renderer targets. The removed `get_dirty_universes`, `consume_universe`, and changed-frame compatibility APIs are not production alternatives.
 
-Subscription replacement preserves held snapshots when the new relevant mask is identical or narrower. Adding a newly relevant offset invalidates that universe's held snapshot until a fresh valid ArtDmx payload proves all subscribed values. A semantic runtime rebuild reconfigures the subscription and submits proven held snapshots directly to the new native runtime generation, preserving held Dimmer, immediate Pan/Tilt, Zoom, wheel, and gobo state without requiring a changed console value.
+Outside activation, ordinary subscription replacement preserves held snapshots when the new relevant mask is identical or narrower. Adding a newly relevant offset invalidates that universe's held snapshot until a fresh valid ArtDmx payload proves all subscribed values. A semantic runtime rebuild reconfigures the subscription and submits proven held snapshots directly to the new native runtime generation, preserving held Dimmer, immediate Pan/Tilt, Zoom, wheel, and gobo state without requiring a changed console value.
 
 Changing the bind address or port retires the previous session. Stop joins the
 producer, clears pending and held scene input, invalidates diagnostics and

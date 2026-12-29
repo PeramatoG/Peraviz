@@ -82,6 +82,12 @@ func run() -> void:
 	test.check(masked.get_pixel(72, 72).r < image.get_pixel(72, 72).r, "Gobo transmission multiplies the shared envelope")
 	test.check(Migration.migrate({"spot_multiplier": 0.7})["footprint_multiplier"] == 0.7, "Old project intensity migrates")
 	test.check(Migration.migrate({"spot_multiplier": 0.7, "footprint_multiplier": 0.0})["footprint_multiplier"] == 0.0, "Explicit footprint blackout wins")
+	var wash = Profile.new()
+	wash.configure("Wash", 28.0, 43.75)
+	var source_metric: float = 0.9 / sqrt(1.0 + wash.shaft_aperture_width_squared())
+	test.check_close(wash.sample_radius(source_metric * wash.support_scale), 0.5, 0.00001,
+		"Spatial half density is inside the aperture before rim and chord attenuation")
+	test.check(spot.shaft_aperture_width_squared() == 0.0, "Hard profiles retain their angular-only distribution")
 	await check_renderer()
 	test.finish(self)
 
@@ -106,6 +112,7 @@ func check_renderer() -> void:
 	var profile: RefCounted = state.radial_profile
 	var revision: int = state.profile_revision
 	var surface: Texture2D = light.light_projector
+	test.check(beam.get_instance_shader_parameter("shaft_aperture_width_squared") == 0.0, "The hard shaft uses the shared shader's angular profile")
 	var mesh := beam.mesh
 	var creations: int = renderer._footprint_cache.creations
 	test.check(beam.custom_aabb.has_point(Vector3(state.far_radius * 0.99, 0, 0)), "CPU culling encloses the shader-expanded optical support")

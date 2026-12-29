@@ -9,6 +9,7 @@
 [ext_resource type="Shader" path="res://scripts/shaders/ambient_ground.gdshader" id="6_ground_shader"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_ppyta"]
+resource_local_to_scene = true
 sky_top_color = Color(0.3, 0.52, 0.83, 1)
 sky_horizon_color = Color(0.7, 0.82, 0.98, 1)
 sky_curve = 0.18
@@ -18,9 +19,11 @@ ground_curve = 0.2
 sun_curve = 0.015
 
 [sub_resource type="Sky" id="Sky_ykrsh"]
+resource_local_to_scene = true
 sky_material = SubResource("ProceduralSkyMaterial_ppyta")
 
 [sub_resource type="Environment" id="Environment_viewer"]
+resource_local_to_scene = true
 background_mode = 2
 background_color = Color(0.129412, 0.137255, 0.156863, 1)
 sky = SubResource("Sky_ykrsh")
@@ -125,7 +128,7 @@ theme_override_constants/margin_top = 6
 theme_override_constants/margin_right = 8
 theme_override_constants/margin_bottom = 6
 
-[node name="TopBarRow" type="HBoxContainer" parent="UIRoot/RootVBox/TopBar/TopBarMargin"]
+[node name="TopBarRow" type="HFlowContainer" parent="UIRoot/RootVBox/TopBar/TopBarMargin"]
 layout_mode = 2
 
 [node name="SidePanelToggleButton" type="Button" parent="UIRoot/RootVBox/TopBar/TopBarMargin/TopBarRow"]
@@ -152,16 +155,6 @@ text = "Visual settings"
 [node name="ShowAdvancedControlsToggle" type="CheckButton" parent="UIRoot/RootVBox/TopBar/TopBarMargin/TopBarRow"]
 layout_mode = 2
 text = "Show advanced controls"
-
-[node name="TopSpacer" type="Control" parent="UIRoot/RootVBox/TopBar/TopBarMargin/TopBarRow"]
-layout_mode = 2
-size_flags_horizontal = 3
-mouse_filter = 2
-
-[node name="StatusLabel" type="Label" parent="UIRoot/RootVBox/TopBar/TopBarMargin/TopBarRow" unique_id=496411274]
-layout_mode = 2
-text = "Select a .mvr file"
-horizontal_alignment = 2
 
 [node name="ContentRow" type="HBoxContainer" parent="UIRoot/RootVBox"]
 layout_mode = 2
@@ -332,6 +325,42 @@ layout_mode = 2
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
+mouse_filter = 2
+
+[node name="StatusBar" type="PanelContainer" parent="UIRoot/RootVBox"]
+layout_mode = 2
+
+[node name="StatusRow" type="HBoxContainer" parent="UIRoot/RootVBox/StatusBar"]
+layout_mode = 2
+
+[node name="StatusLabel" type="Label" parent="UIRoot/RootVBox/StatusBar/StatusRow" unique_id=496411274]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Select a .mvr file"
+vertical_alignment = 1
+text_overrun_behavior = 3
+clip_text = true
+
+[node name="Notifications" type="MarginContainer" parent="UIRoot/RootVBox/StatusBar/StatusRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 2.0
+mouse_filter = 2
+
+[node name="ToastLabel" type="Label" parent="UIRoot/RootVBox/StatusBar/StatusRow/Notifications"]
+visible = false
+layout_mode = 2
+mouse_filter = 1
+theme_override_font_sizes/font_size = 12
+horizontal_alignment = 1
+vertical_alignment = 1
+text_overrun_behavior = 3
+clip_text = true
+max_lines_visible = 1
+
+[node name="Diagnostics" type="MarginContainer" parent="UIRoot/RootVBox/StatusBar/StatusRow"]
+layout_mode = 2
+size_flags_horizontal = 3
 mouse_filter = 2
 
 [node name="VisualSettingsWindow" type="Window" parent="UIRoot" unique_id=362544277]

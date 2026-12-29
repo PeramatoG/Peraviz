@@ -364,8 +364,8 @@ and ensuring individual/instanced lenses use the same supported response.
 The owner reports approximately **24–25 FPS / 40–42 ms per frame after warmup**,
 stable for several minutes in normal full presentation. The previous progressive
 collapse toward 2–3 FPS did not recur, and live interaction felt substantially
-more responsive. This is the current reference result, **not the final performance
-target** and not evidence that rendering scalability is solved.
+more responsive. This is a historical, pre-Render Groups reference result, **not a current
+performance target** or evidence that rendering scalability is solved.
 
 The matched machine/workload is Windows, Godot 4.7.1 stable, Vulkan Forward+,
 RTX 3070, V-Sync enabled, the reference MVR and grandMA3 live chase: 82 MVR
@@ -515,7 +515,7 @@ Clean-cache/CLI/lifecycle verification is run by:
 python3 .github/scripts/check_clean_runtime.py --godot "$GODOT_BIN" --project . --output /tmp/peraviz-clean-runtime
 ```
 
-This uses pinned Godot 4.7.1, removes the project's generated cache for the test,
+This requires the pinned stable editor and removes the project's generated cache for the test,
 then exercises normal startup, both prism lifecycles, nine real command-line
 cases and negative installation/initialization contracts. Exit ObjectDB warnings
 fail the checker. See the [closure ownership audit](performance-foundation-ownership.md).

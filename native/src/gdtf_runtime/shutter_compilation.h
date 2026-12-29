@@ -5,6 +5,7 @@
 #include "dmx/gdtf_xml_reader.h"
 #include "gdtf_runtime/shutter_contract.h"
 #include "gdtf_runtime/shutter_timing.h"
+#include "gdtf_runtime/shutter_physical_number.h"
 #include <algorithm>
 #include <charconv>
 #include <unordered_map>
@@ -17,11 +18,8 @@ inline double shutter_physical(tinyxml2::XMLElement *node,const char *name,doubl
     if (!raw) raw=node->Attribute(dmx::lower_ascii(name).c_str());
     if (!raw) return fallback;
     const auto text=dmx::trim_ascii(raw);
-    const char *first=text.data(),*last=first+text.size();
-    if (first!=last && *first=='+') ++first;
     double value=fallback;
-    const auto parsed=std::from_chars(first,last,value,std::chars_format::general);
-    if (parsed.ec!=std::errc() || parsed.ptr!=last || !std::isfinite(value)) { valid=false; return fallback; }
+    if (!parse_shutter_physical_number(text, value)) { valid=false; return fallback; }
     return value;
 }
 // Reads activation-container identity without interpreting manufacturer labels.
@@ -113,7 +111,7 @@ inline std::vector<ShutterModeChoice> shutter_modes(const ChannelProgram &progra
     if (modes.empty()) modes.push_back({ShutterWave::Unsupported});
     return modes;
 }
-// Appends only exact native shutter programs and optically owned physical Beam targets.
+// Appends native shutter programs and resolves static polarity from their authored labels.
 template<class MakeSources>
 void append_shutter_targets(runtime::CompiledRuntimeScene &scene,const SceneModel::FixturePatch &patch,
         const CompiledGdtfFixtureType &fixture,int32_t fixture_id,int32_t &next_id,MakeSources make_sources) {
@@ -178,13 +176,19 @@ void append_shutter_targets(runtime::CompiledRuntimeScene &scene,const SceneMode
             for (const auto &set:sets) {
                 auto effective=supported?wave:ShutterWave::Unsupported;
                 if (effective==ShutterWave::Mode) {
-                    effective=shutter_label(set.name.empty()?program.function_name:set.name);
+                    effective=set.name.empty()?shutter_label(program.function_name, true):shutter_label(set.name);
                     // An unlabelled generic mode selector is metadata, not a second shutter over its typed mode functions.
                     if (effective==ShutterWave::Unsupported && program.attribute_name=="StrobeModeShutter" &&
                         std::any_of(fixture.channel_programs.begin(),fixture.channel_programs.end(),[&](const auto &p){return p.attribute_name=="StrobeFrequency" && p.mode_master.master_channel_id==program.dmx_channel_id;})) continue;
                 }
                 const bool known=effective!=ShutterWave::Unsupported;
-                if (!known && !diagnosed && reported.insert(program.attribute_name+":"+program.function_name).second) { scene.diagnostics.push_back({"PVZ-SHUTTER-SEMANTICS-UNSUPPORTED","warning","Shutter function lacks proven polarity/waveform/activation chain/supported physical mappings/SubPhysicalUnits; it is left open, not interpreted as periodic strobe.",patch.fixture_uuid+" attribute="+program.attribute_name}); diagnosed=true; }
+                if (!known && !diagnosed && reported.insert(program.attribute_name+":"+program.function_name).second) {
+                    scene.diagnostics.push_back({"PVZ-SHUTTER-SEMANTICS-UNSUPPORTED","warning",
+                        "Shutter function lacks proven polarity/waveform/activation chain/supported physical mappings/SubPhysicalUnits; it is left open, not interpreted as periodic strobe.",
+                        patch.fixture_uuid+" attribute="+program.attribute_name+" function=\""+program.function_name+
+                        "\" DMX="+std::to_string(set.declared_dmx_from)+"–"+std::to_string(set.effective_dmx_to)});
+                    diagnosed=true;
+                }
                 for (const auto &beam:scene.beam_profiles) {
                     const auto &path=geometry->second->path;
                     if (beam.fixture_id!=fixture_id || !(beam.geometry_path==path || beam.geometry_path.rfind(path+"/",0)==0)) continue;

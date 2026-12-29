@@ -83,6 +83,8 @@ struct SceneNode {
     float field_angle = 25.0F;
 
     bool has_beam_radius = false;
+    bool beam_radius_authored = false;
+    std::string beam_radius_raw;
     float beam_radius = 0.05F;
 
     bool has_beam_type = false;

@@ -1,4 +1,7 @@
+#include "peraviz_version.h"
 #include "peraviz_loader.h"
+#include "coordinate_mapper.h"
+#include "document/mvr_document_godot.h"
 #include <chrono>
 #include <algorithm>
 #include "scene_setup_options.h"
@@ -132,9 +135,32 @@ godot::Dictionary serialize_runtime_table_row(const std::string &row_uuid, const
 
 namespace godot {
 
+// Returns packaging metadata without accessing Git or the host filesystem at runtime.
+Dictionary PeravizLoader::diagnostics_build_info() const {
+    Dictionary info;
+    info["version"] = peraviz::kApplicationVersion;
+    info["commit"] = PERAVIZ_BUILD_COMMIT;
+    info["tree"] = PERAVIZ_BUILD_TREE;
+    return info;
+}
+
 // Registers class methods so they are callable from Godot scripts.
 void PeravizLoader::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("diagnostics_build_info"), &PeravizLoader::diagnostics_build_info);
+    ClassDB::bind_method(D_METHOD("commit_document_transforms", "document"), &PeravizLoader::commit_document_transforms);
     ClassDB::bind_method(D_METHOD("sync_document_inversions","values"), &PeravizLoader::sync_document_inversions);
+    ClassDB::bind_method(D_METHOD("stage_document_mode", "document", "uuid", "name", "universe_offset", "assignments"),
+                         &PeravizLoader::stage_document_mode, DEFVAL(Array()));
+    ClassDB::bind_method(D_METHOD("cancel_document_mode"), &PeravizLoader::cancel_document_mode);
+    ClassDB::bind_method(D_METHOD("document_mode_catalog", "uuid"), &PeravizLoader::document_mode_catalog);
+    ClassDB::bind_method(D_METHOD("document_mode_has_potential_overlap", "uuid", "mode", "assignments"),
+                         &PeravizLoader::document_mode_has_potential_overlap, DEFVAL(Array()));
+    ClassDB::bind_method(D_METHOD("preview_document_mode", "uuid", "mode", "universe_offset"),
+                         &PeravizLoader::preview_document_mode);
+    ClassDB::bind_method(D_METHOD("document_patch_info", "uuid"), &PeravizLoader::document_patch_info);
+    ClassDB::bind_method(D_METHOD("stage_document_patch", "uuid", "entries", "universe_offset", "document"),
+                         &PeravizLoader::stage_document_patch, DEFVAL(Variant()));
+    ClassDB::bind_method(D_METHOD("cancel_document_patch"), &PeravizLoader::cancel_document_patch);
     ClassDB::bind_method(D_METHOD("set_gdtf_model_detail", "detail"), &PeravizLoader::set_gdtf_model_detail);
     ClassDB::bind_method(D_METHOD("set_dmx_auto_span_policy", "policy"), &PeravizLoader::set_dmx_auto_span_policy);
     ClassDB::bind_method(D_METHOD("get_dmx_auto_span_policy"), &PeravizLoader::get_dmx_auto_span_policy);
@@ -195,6 +221,9 @@ bool PeravizLoader::begin_load_mvr(const String &path, int universe_offset) {
 #ifdef PERAVIZ_ENABLE_DMX
     peraviz::dmx::clear_fixture_control_offsets_cache();
 #endif
+    staged_patch_.reset();
+    cancel_document_mode();
+    mode_catalogs_.clear();
     prepared_.reset();
     load_metrics_.clear();
     load_progress_ = std::make_shared<std::atomic<peraviz::SceneSetupPhase>>(peraviz::SceneSetupPhase::ArchiveGeometry);
@@ -243,6 +272,9 @@ Array PeravizLoader::load_mvr(const String &path, bool peraviz_debug_baseline,
     peraviz::dmx::clear_fixture_control_offsets_cache();
 #endif
     if (preparation_.valid()) return {};
+    staged_patch_.reset();
+    cancel_document_mode();
+    mode_catalogs_.clear();
     prepared_.reset();
     load_metrics_.clear();
     const auto load_start = std::chrono::steady_clock::now();
@@ -254,8 +286,62 @@ Array PeravizLoader::load_mvr(const String &path, bool peraviz_debug_baseline,
     return serialize_scene_nodes(peraviz_debug_baseline, peraviz_debug_coords);
 }
 
+// Indexes canonical roots at scene publication and after structural mode rebinds.
+void PeravizLoader::index_scene_placements() {
+    scene_placements_.clear();
+    for (size_t i=0; i<last_scene_model_.nodes.size(); ++i) {
+        const auto &node=last_scene_model_.nodes[i];
+        if (node.gdtf_fixture_uuid.empty()) scene_placements_.emplace(node.node_id,i);
+    }
+}
+
+// Validates all native projections before publishing the staged placement command.
+bool PeravizLoader::commit_document_transforms(const Ref<PeravizMvrDocument> &document) {
+    if (document.is_null() || !document->pending_transform() || preparation_.valid()) return false;
+    struct Update {
+        size_t index;
+        peraviz::SceneTransform transform;
+        std::array<double,6> cells;
+    };
+    const auto as_matrix=[](const peraviz::document::Placement &p) {
+        Matrix m;
+        for (int i=0;i<3;++i) {
+            m.u[i]=float(p.columns[0][i]); m.v[i]=float(p.columns[1][i]);
+            m.w[i]=float(p.columns[2][i]); m.o[i]=float(p.columns[3][i]);
+        }
+        return m;
+    };
+    std::vector<Update> updates;
+    for (const auto &change : document->document_.pending()) {
+        const auto found=scene_placements_.find(change.uuid);
+        const auto *node=document->document_.object(change.uuid);
+        if (found==scene_placements_.end() || !node) return false;
+        const auto prepared=document->document_.presentation_placement(*node,change.matrix_after.matrix);
+        if (!prepared) return false;
+        const auto local=as_matrix(change.matrix_after.matrix);
+        const auto euler=MatrixUtils::MatrixToEuler(local);
+        const auto &origin=change.matrix_after.matrix.columns[3];
+        updates.push_back({found->second, peraviz::coordinate_mapper::to_godot_transform(as_matrix(*prepared)),
+                           {origin[0],origin[1],origin[2],euler[2],euler[1],euler[0]}});
+    }
+    if (!document->document_.commit()) return false;
+    for (const auto &update : updates) {
+        auto &node=last_scene_model_.nodes[update.index];
+        node.local_transform=update.transform;
+        const char *table_name=node.type=="fixture"?"fixtures":node.type=="truss"?"trusses":
+            node.type=="scene_object"?"scene_objects":"";
+        const auto table=last_scene_model_.runtime_tables.find(table_name);
+        if (table==last_scene_model_.runtime_tables.end()) continue;
+        const int first=node.type=="fixture"?10:node.type=="truss"?4:3;
+        for (int axis=0; axis<6; ++axis)
+            table->second.set_cell(node.node_id,first+axis,update.cells[axis]);
+    }
+    return true;
+}
+
 // Serializes instance-local node records only on the main thread after native preparation.
 Array PeravizLoader::serialize_scene_nodes(bool peraviz_debug_baseline, bool peraviz_debug_coords) {
+    index_scene_placements();
     load_metrics_["gdtf_model_detail"] = model_detail_ == peraviz::GdtfModelDetail::Low ? "low" : model_detail_ == peraviz::GdtfModelDetail::High ? "high" : "default";
     const auto &assets = last_scene_model_.asset_metrics;
     load_metrics_["archive_open_index_ms"] = assets.archive_open_index_ms;
@@ -289,10 +375,17 @@ Array PeravizLoader::serialize_scene_nodes(bool peraviz_debug_baseline, bool per
                             " source=", String::utf8(last_scene_model_.source_path.c_str()),
                             " cache=", String::utf8(last_scene_model_.cache_path.c_str()));
 
+    auto out = serialize_node_records(last_scene_model_.nodes);
+    load_metrics_["node_payload_ms"] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - serialize_start).count();
+    return out;
+}
+
+// Serialize generated geometry using the same projection used for scene import.
+Array PeravizLoader::serialize_node_records(const std::vector<peraviz::SceneNode> &nodes) {
     Array out;
-    out.resize(static_cast<int64_t>(last_scene_model_.nodes.size()));
+    out.resize(static_cast<int64_t>(nodes.size()));
     int index = 0;
-    for (const auto &node : last_scene_model_.nodes) {
+    for (const auto &node : nodes) {
         Dictionary d;
         d["node_id"] = String::utf8(node.node_id.c_str());
         d["parent_id"] = String::utf8(node.parent_id.c_str());
@@ -331,6 +424,8 @@ Array PeravizLoader::serialize_scene_nodes(bool peraviz_debug_baseline, bool per
         d["has_field_angle"] = node.has_field_angle;
         d["field_angle"] = node.field_angle;
         d["has_beam_radius"] = node.has_beam_radius;
+        d["beam_radius_authored"] = node.beam_radius_authored;
+        d["beam_radius_raw"] = String::utf8(node.beam_radius_raw.c_str());
         d["beam_radius"] = node.beam_radius;
         d["has_beam_type"] = node.has_beam_type;
         d["beam_type"] = String::utf8(node.beam_type.c_str());
@@ -356,7 +451,6 @@ Array PeravizLoader::serialize_scene_nodes(bool peraviz_debug_baseline, bool per
         d["has_basis"] = node.local_transform.has_basis;
         out[index++] = d;
     }
-    load_metrics_["node_payload_ms"] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - serialize_start).count();
     return out;
 }
 
@@ -402,9 +496,6 @@ Dictionary PeravizLoader::get_load_metrics() const { return load_metrics_.duplic
 
 // Serializes a native compiled runtime scene into the versioned packed setup contract.
 Dictionary PeravizLoader::compile_visual_runtime_scene(int universe_offset) const {
-    Dictionary out;
-    PackedInt32Array integers;
-    PackedFloat32Array floats;
 #ifdef PERAVIZ_ENABLE_DMX
 
     const auto compile_start = std::chrono::steady_clock::now();
@@ -415,21 +506,64 @@ Dictionary PeravizLoader::compile_visual_runtime_scene(int universe_offset) cons
         peraviz::gdtf_runtime::RuntimeRoutingOptions routing; routing.policy=policy;
         local_scene=peraviz::gdtf_runtime::compile_runtime_scene(last_scene_model_, universe_offset,routing,prepared_?prepared_->fixture_types.get():nullptr);
     }
-    out["dmx_auto_span_policy"]=String::utf8(auto_span_policy_.c_str());
     load_metrics_["auto_span_prepared_reused"]=reuse_prepared;
     const auto &scene=reuse_prepared ? prepared_->compiled : *local_scene;
     load_metrics_["mode_compile_ms"] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - compile_start).count();
     load_metrics_["unique_selected_modes"] = scene.gdtf_files_opened;
+    const auto controls_start = std::chrono::steady_clock::now();
+    const auto setup_options = peraviz::SceneSetupOptions::read();
+    const auto control_analysis = reuse_prepared ? prepared_->controls : peraviz::presentation::analyze_control_groups(scene, setup_options.indexed_classification);
+    load_metrics_["control_groups_ms"] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - controls_start).count();
+    const auto groups_start = std::chrono::steady_clock::now();
+    const auto render_groups = reuse_prepared ? prepared_->groups : peraviz::presentation::compile_render_emitter_groups(scene, last_scene_model_, control_analysis.groups, setup_options.indexed_classification);
+    load_metrics_["render_groups_ms"] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - groups_start).count();
+    if (reuse_prepared) {
+        load_metrics_["mode_compile_ms"]=prepared_->compile_ms;
+        load_metrics_["control_groups_ms"]=prepared_->controls_ms;
+        load_metrics_["render_groups_ms"]=prepared_->groups_ms;
+    }
+    return serialize_compiled_scene(scene, universe_offset, control_analysis, render_groups);
+#else
+    return {};
+#endif
+}
+
+// Expose the compiler's installed fallback decisions to the Inspector.
+PackedStringArray PeravizLoader::serialize_clipped_fixtures(const peraviz::runtime::CompiledRuntimeScene &scene) {
+    PackedStringArray ids;
+    for (const auto &uuid : scene.clipped_fixtures)
+        ids.push_back(String::utf8(uuid.c_str()));
+    return ids;
+}
+
+// Project staged and imported native plans through the same renderer contract.
+Dictionary PeravizLoader::serialize_compiled_scene(const peraviz::runtime::CompiledRuntimeScene &scene,
+    int universe_offset, const peraviz::presentation::ControlGroupAnalysis &control_analysis,
+    const std::vector<peraviz::presentation::RenderEmitterGroup> &render_groups, bool pack_runtime) const {
+    Dictionary out;
+#ifdef PERAVIZ_ENABLE_DMX
+    PackedInt32Array integers;
+    PackedFloat32Array floats;
+    out["dmx_auto_span_policy"] = String::utf8(auto_span_policy_.c_str());
+    out["clipped_fixtures"] = serialize_clipped_fixtures(scene);
     const auto contract_start = std::chrono::steady_clock::now();
-    PackedInt32Array replay;
-    for (const auto &byte:scene.routing_replay_sources) { replay.push_back(byte.universe_id); replay.push_back(byte.address); }
-    out["dmx_replay_interests"]=replay;
-    out["strict_overflow_retained"]=scene.strict_overflow_retained;
-    const peraviz::runtime::PackedCompiledRuntimeScene packed = peraviz::runtime::encode_compiled_runtime_scene(scene);
-    integers.resize(static_cast<int64_t>(packed.integers.size()));
-    if (!packed.integers.empty()) std::copy(packed.integers.begin(), packed.integers.end(), integers.ptrw());
-    floats.resize(static_cast<int64_t>(packed.floats.size()));
-    if (!packed.floats.empty()) std::copy(packed.floats.begin(), packed.floats.end(), floats.ptrw());
+    // Imports use the versioned transport. A mode edit already owns a staged C++ runtime.
+    if (pack_runtime) {
+        PackedInt32Array replay;
+        for (const auto &byte:scene.routing_replay_sources) { replay.push_back(byte.universe_id); replay.push_back(byte.address); }
+        out["dmx_replay_interests"]=replay;
+        PackedInt32Array owners;
+        owners.resize(int64_t(scene.routing_replay_owners.size()));
+        if (!scene.routing_replay_owners.empty())
+            std::copy(scene.routing_replay_owners.begin(),scene.routing_replay_owners.end(),owners.ptrw());
+        out["dmx_replay_owners"]=owners;
+        out["strict_overflow_retained"]=scene.strict_overflow_retained;
+        const peraviz::runtime::PackedCompiledRuntimeScene packed = peraviz::runtime::encode_compiled_runtime_scene(scene);
+        integers.resize(static_cast<int64_t>(packed.integers.size()));
+        if (!packed.integers.empty()) std::copy(packed.integers.begin(), packed.integers.end(), integers.ptrw());
+        floats.resize(static_cast<int64_t>(packed.floats.size()));
+        if (!packed.floats.empty()) std::copy(packed.floats.begin(), packed.floats.end(), floats.ptrw());
+    }
     Array gobo_assets;
     for (const peraviz::runtime::CompiledGoboAsset &asset : scene.gobo_assets) {
         Dictionary item;
@@ -457,13 +591,6 @@ Dictionary PeravizLoader::compile_visual_runtime_scene(int universe_offset) cons
         diagnostics[index] = item;
     }
     load_metrics_["runtime_payload_ms"] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - contract_start).count();
-    const auto controls_start = std::chrono::steady_clock::now();
-    const auto setup_options = peraviz::SceneSetupOptions::read();
-    const auto control_analysis = reuse_prepared ? prepared_->controls : peraviz::presentation::analyze_control_groups(scene, setup_options.indexed_classification);
-    load_metrics_["control_groups_ms"] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - controls_start).count();
-    const auto groups_start = std::chrono::steady_clock::now();
-    const auto render_groups = reuse_prepared ? prepared_->groups : peraviz::presentation::compile_render_emitter_groups(scene, last_scene_model_, control_analysis.groups, setup_options.indexed_classification);
-    load_metrics_["render_groups_ms"] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - groups_start).count();
     out["shutter_trace_metadata"]=shutter_setup_metadata(scene,universe_offset,render_groups);
     const auto manifest_start = std::chrono::steady_clock::now();
     load_metrics_["physical_outputs"] = int64_t(scene.beam_profiles.size());
@@ -582,6 +709,7 @@ Dictionary PeravizLoader::compile_visual_runtime_scene(int universe_offset) cons
             optical["field_angle"] = profile.field_angle_deg;
             optical["official_beam_radius_m"] = profile.beam_radius_m;
             optical["beam_radius_source"] = String::utf8(profile.beam_radius_source.c_str());
+            optical["beam_radius_raw"] = String::utf8(profile.beam_radius_raw.c_str());
             optical["throw_ratio"] = profile.throw_ratio;
             optical["rectangle_ratio"] = profile.rectangle_ratio;
             optical["luminous_flux"] = profile.luminous_flux;
@@ -696,11 +824,6 @@ Dictionary PeravizLoader::compile_visual_runtime_scene(int universe_offset) cons
     out["fixture_count"] = static_cast<int32_t>(scene.fixtures.size());
     out["program_count"] = static_cast<int32_t>(scene.source_programs.size());
     out["property_count"] = static_cast<int32_t>(scene.properties.size());
-    if (reuse_prepared) {
-        load_metrics_["mode_compile_ms"]=prepared_->compile_ms;
-        load_metrics_["control_groups_ms"]=prepared_->controls_ms;
-        load_metrics_["render_groups_ms"]=prepared_->groups_ms;
-    }
     load_metrics_["renderer_manifest_ms"] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - manifest_start).count();
 #else
     integers.push_back(1);

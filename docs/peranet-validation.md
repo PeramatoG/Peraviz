@@ -22,12 +22,19 @@ string-formatting UDP receive overload was removed.
 See [realtime DMX](realtime-dmx-runtime.md) for wire policy, the specification
 audit and explicit compatibility differences.
 
-## Checks
+## Checks against main at d624073
 
-Linux x86-64, GCC 14, CMake Debug, Godot 4.7.1 headless.
+Linux x86-64, GCC 14, CMake Debug, Godot 4.8 stable headless, godot-cpp
+`7d69bf214ce5f4bd2a75ce9047f606bdd536e679` as pinned by main.
 
-- Before editing, the five existing DMX, Art-Net and visual runtime CTests passed.
-  The original benchmark commands also ran with monitoring off and on.
+- The unmodified visual runtime test executable passed on main. The two
+  builds matched across all 30 activation cases (100, 500 and 1000 fixtures,
+  five active fractions, moving and static input). Compared fields include
+  universe and slot counts, active consumers and visual bytes per frame.
+  Both runs checked scheduled evaluations and idle output.
+- Added activation coverage at delivery IDs 11 and 63999. A short packet,
+  replay or stale partial input across a receiver restart cannot complete
+  readiness. Pending updates survive for consumers that stay active.
 - Standalone CMake build of `native/peranet` passed three suites, each repeated
   five times. Coverage includes malformed packets, ordered wrap, changed sources,
   generation replacement, zero initialization, short payloads, stale session
@@ -35,10 +42,12 @@ Linux x86-64, GCC 14, CMake Debug, Godot 4.7.1 headless.
   A sequence test previously waited on lossy monitor captures. Under compiler
   load that timed out. It now waits on accepted packets and checks exact
   rejection counts. Separate monitor tests still check capture and loss.
-- The extension and all 17 native CTests passed, including explicit breaks,
+- The extension and all 20 native CTests passed, including explicit breaks,
   ordered multi-byte sources, negative, zero and positive offsets, invalid
   boundaries, Auto Span, activation and the dirty mailbox soak.
-- The extension registered seven expected classes. All 64 GDScript tests passed.
+- The extension registered seven expected classes. All 80 GDScript tests passed.
+  A separate clean-cache import, normal startup, presentation lifecycle,
+  command-line mode matrix and deliberate failure checks passed.
   The live UDP Auto Span and PVZ round-trip test checked
   `production_raw_bridge_bytes == 0`. That property is a contract constant.
   Code inspection also confirmed native submission with no GDScript payload
@@ -50,8 +59,7 @@ Linux x86-64, GCC 14, CMake Debug, Godot 4.7.1 headless.
 
 ## Measurements
 
-The retained build predated parts of the checkout. For comparison, the original
-source at `4f7761b` was rebuilt separately against the same dependencies.
+The source at `d624073` was rebuilt separately against the same dependencies.
 Both test executables dispatch benchmark flags before unrelated regression
 suites to isolate process costs. The workload and counters are unchanged.
 Run the [native harness](realtime-dmx-runtime.md#advisory-load-harness) with
@@ -63,14 +71,14 @@ original build to PeraNet.
 
 | Workload | Monitor | p50 µs | p95 µs | CPU ms | RSS KiB |
 | --- | --- | ---: | ---: | ---: | ---: |
-| 1 patched | Off | 3 → 1 | 10 → 4 | 178.1 → 54.8 | 8272 → 5184 |
-| 1 patched | On | 4 → 1 | 13 → 7 | 172.8 → 67.7 | 8304 → 5188 |
-| 256 patched | Off | 4 → 1 | 11 → 6 | 168.9 → 84.7 | 9336 → 6460 |
-| 256 patched | On | 3 → 1 | 8 → 4 | 192.5 → 74.2 | 9328 → 6412 |
-| 4096 patched | Off | 1 → 1 | 3 → 2 | 268.3 → 219.2 | 24316 → 21980 |
-| 4096 patched | On | 1 → 1 | 3 → 2 | 225.3 → 238.2 | 24360 → 21956 |
-| UDP loopback | Off | 1211 → 1132 | 1517 → 1428 | 196.1 → 182.6 | 8568 → 5692 |
-| UDP loopback | On | 1194 → 1125 | 1623 → 1471 | 164.8 → 171.0 | 8696 → 5820 |
+| 1 patched | Off | 3 → 1 | 11 → 6 | 152.5 → 50.6 | 8560 → 5628 |
+| 1 patched | On | 3 → 1 | 10 → 6 | 151.4 → 73.1 | 8552 → 5532 |
+| 256 patched | Off | 3 → 2 | 6 → 4 | 155.1 → 67.8 | 9720 → 6596 |
+| 256 patched | On | 3 → 2 | 7 → 6 | 177.3 → 83.8 | 9696 → 6680 |
+| 4096 patched | Off | 1 → 1 | 4 → 2 | 266.2 → 214.8 | 26316 → 23988 |
+| 4096 patched | On | 1 → 1 | 3 → 2 | 253.2 → 248.5 | 26328 → 23956 |
+| UDP loopback | Off | 425 → 254 | 1394 → 1242 | 178.4 → 171.1 | 8944 → 5908 |
+| UDP loopback | On | 178 → 958 | 1360 → 1345 | 173.4 → 181.2 | 9072 → 6028 |
 
 Synthetic rows measure pump time over 100 iterations. The first two patch sizes
 use 2000 unrelated packets and 1000 relevant changes per iteration. Both builds
@@ -83,38 +91,35 @@ monitor samples only unrelated traffic.
 UDP measures age of the latest relevant receipt at native submission, including
 the harness polling delay. All 44 runs accepted all 22000 packets over 20
 iterations, with 2000 relevant, 20000 unrelated and 1980 coalesced. Median
-diagnostic captures with monitoring enabled were 99 before and 106 after.
+diagnostic captures with monitoring enabled were 107 before and 111 after.
 
 ## Latency investigation and limits
 
-The initial five alternating runs showed substantial scheduler variation.
-Follow-up measurements prompted two changes. A held slot now borrows its
-immutable mask for the subscription lifetime and clears only a shortened
-payload's old tail. Active-universe queries read timestamps under one shared
-lock instead of acquiring a lock and reconstructing metadata for every ID.
-The synthetic rows above measure the final mailbox. Only UDP uses the
-subsequently revised network activity query. The 17 CTests, standalone suites
-and six focused Godot tests (Auto Span/PVZ, cross-universe color, DMX gobo
-controls, native setup, project loading and realtime stability) passed again
-after the last optimization.
-
-A longer check alternated seven runs per version with 100 UDP iterations.
-All 28 runs accepted 110000 datagrams and coalesced 9900 updates each.
+The longer check alternated 15 runs per version and monitor setting with 100
+UDP iterations. All 60 runs accepted 110000 datagrams and coalesced 9900
+updates each. Peak RSS and p95 fell, but the median age increased in both
+modes. Short-run CPU with monitoring enabled also increased by 7.8 ms.
 
 | Monitor | p50 µs | p95 µs | CPU ms | RSS KiB |
 | --- | ---: | ---: | ---: | ---: |
-| Off | 406 → 1129 | 1810 → 1481 | 1021.0 → 1075.4 | 8768 → 5756 |
-| On | 1052 → 1128 | 1799 → 1591 | 902.6 → 922.9 | 9072 → 6204 |
+| Off | 310 → 783 | 1522 → 1451 | 985.4 → 937.2 | 8936 → 5924 |
+| On | 322 → 599 | 1583 → 1326 | 912.3 → 888.2 | 9432 → 6428 |
 
-The higher long-run median with monitoring off merits caution. The harness
-checks the datagram count and sleeps 1 ms when the worker is behind. It can
-therefore measure a full polling interval even when the last packet arrived
-just after a check. In a separate diagnostic build of each harness with a
-50 µs sleep and the same long workload, off p50/p95 changed from 100/611 to
-161/269 µs and on from 245/952 to 162/487 µs. This shows polling sensitivity.
-It does not exclude a smaller median regression. The checked-in interval is
-unchanged. CPU results include small increases in some scenarios. No uniform
-speedup or latency guarantee follows from these Linux Debug measurements.
+The harness polls the received count and sleeps 1 ms when behind. Receipt
+precedes mailbox publication. A packet arriving just after the check can wait
+a full interval. Individual monitor-off p50 values ranged from 87 to 853 µs
+on main and 47 to 1137 µs on the branch.
+
+A temporary 50 µs polling experiment with the same 400 attempts shortened
+the nominal wait budget from 400 to 20 ms. One monitored branch run exited
+without results after 27 completed runs. The wrapper did not preserve the
+failure code, so the cause is unknown. A second diagnostic used 8000 attempts
+at 50 µs and waited for acceptance after mailbox publication in both builds.
+All 36 long runs (nine per setting and version) accepted every packet.
+Off p50/p95 changed from 249/596 to 161/383 µs and on from 251/458 to
+160/294 µs. These diagnostic changes were confined to temporary copies.
+The result is sensitive to measurement conditions. A live latency regression
+cannot be ruled out from the Debug loopback data alone.
 
 The validation did not cover Windows, macOS, physical consoles, external
 broadcast networks or GPU display latency. Only the supplied Art-Net revision

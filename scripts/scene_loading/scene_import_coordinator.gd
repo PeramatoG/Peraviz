@@ -2,9 +2,12 @@ extends RefCounted
 
 # Owns one asynchronous application import, keeping publication and generation retirement together.
 static func load_scene(app: Node, path: String, loaded_file_type: String, remember_loaded_file: bool, render_readiness: RefCounted = null, project_context: Dictionary = {}) -> Dictionary:
-	if app._scene_loading:
+	if app.app_shell != null and app.app_shell._configured and app.app_shell.document.is_busy():
+		return {"ok": false, "error": "A fixture edit is running.", "node_count": 0}
+	if app._scene_loading or app._dmx_controller.is_rebuilding():
 		return {"ok": false, "error": "scene import already running", "node_count": 0}
 	var load_started := Time.get_ticks_usec()
+	var previous_visual: Dictionary = app._appearance.with_saved_appearance(app._project_visual_settings)
 	if app._status_presenter != null:
 		app._status_presenter.set_scene_state_loading(path)
 	app._clear_scene()
@@ -22,10 +25,16 @@ static func load_scene(app: Node, path: String, loaded_file_type: String, rememb
 	app._node_factory.fixture_casing_lod = app._user_preferences == null or app._user_preferences.fixture_casing_lod
 	app.get_viewport().mesh_lod_threshold = 1.0 if app._node_factory.fixture_casing_lod else 0.0
 	if project_context.is_empty() and loaded_file_type == "mvr":
+		app._appearance.open_plain_scene(app.last_loaded_file_type == "pvz")
 		# A new MVR document has no saved presentation policy. PVZ restoration
 		# below instead preserves explicit and migrated legacy settings.
-		app._apply_visual_settings({"beam_render_mode": 0, "beam_presentation": 1, "footprint_backend": "custom", "enable_realtime_spotlights": false, "footprint_multiplier": 0.6, "footprint_softness": 0.10, "wash_intersection_width_m": 0.5, "lens_emission_multiplier": 1.0})
-		if app.visual_settings_window != null: app.visual_settings_window.configure(app._visual_settings)
+		var local := preload("res://scripts/runtime/local_atmosphere_settings.gd")
+		var optical_defaults := {local.KEY: local.DEFAULTS, "beam_render_mode": 0, "beam_presentation": 1, "footprint_backend": "custom",
+			"enable_realtime_spotlights": false, "footprint_multiplier": 0.6, "footprint_softness": 0.10,
+			"wash_intersection_width_m": 0.5, "lens_emission_multiplier": 1.0}
+		var atmosphere := preload("res://scripts/runtime/shared_fake_smoke.gd").DEFAULTS.merged(preload("res://scripts/runtime/atmospheric_extinction.gd").DEFAULTS)
+		app._apply_visual_settings(optical_defaults.merged(atmosphere))
+		if app.visual_settings_window != null: app.visual_settings_window.configure(app._project_visual_settings)
 	app._scene_load_failed = false
 	app._scene_setup_resource_metrics.clear()
 	var loading_overlay := preload("res://scripts/scene_loading/scene_loading_overlay.gd").new()
@@ -79,6 +88,12 @@ static func load_scene(app: Node, path: String, loaded_file_type: String, rememb
 		budget,
 		app._dmx_controller.get_universe_offset()
 	)
+	if bool(import_result.get("ok", false)) and budget.valid() and app.app_shell != null:
+		if not app.app_shell.document.install_activation():
+			import_result["ok"] = false
+			import_result["error"] = "Saved object activation could not be installed."
+	if bool(import_result.get("ok", false)) and budget.valid():
+		app._appearance.apply_scene_surfaces(app.proxies_root)
 	if render_readiness == null:
 		render_readiness = preload("res://scripts/scene_loading/scene_render_readiness.gd").new()
 	var first_render_started := Time.get_ticks_usec()
@@ -146,7 +161,9 @@ static func load_scene(app: Node, path: String, loaded_file_type: String, rememb
 			var error_message: String = str(import_result.get("error", "unknown error"))
 			app._status_presenter.set_scene_state_load_error(error_message)
 	if not bool(import_result.get("ok", false)):
+		var owns_settings: bool = app._is_scene_load_current(generation)
 		app._clear_scene()
+		if owns_settings: app._restore_visual_project_settings(previous_visual)
 	budget.breadcrumb("scene_publish_end", {"ok": bool(import_result.get("ok", false))})
 	# Only remove feedback after scene registration and real rendered frames complete.
 	var metrics: Dictionary = import_result.get("load_metrics", {})
@@ -178,6 +195,7 @@ static func load_scene(app: Node, path: String, loaded_file_type: String, rememb
 	metrics["budget_yield_wait_ms"] = budget.yield_wait_us / 1000.0
 	app._scene_load_failed = not bool(import_result.get("ok", false))
 	app._scene_loading = false
+	if app.app_shell != null and app.app_shell._configured: app.app_shell.document.changed.emit()
 	import_result["load_metrics"] = metrics
 	if budget.trace_enabled:
 		print("[peraviz-load] ", JSON.stringify(metrics))

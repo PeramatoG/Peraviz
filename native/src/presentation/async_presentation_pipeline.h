@@ -16,13 +16,14 @@ public:
             runtime::NativeBatchExecutor *test_executor=nullptr);
     ~AsyncPresentationPipeline();
     static bool eligible(const runtime::PeravizVisualRuntimeCore &core,AsyncEvaluationOptions options={});
-    bool submit(int universe,const uint8_t *data,int length,uint64_t received_us=0);
+    bool submit(int universe,const uint8_t *data,int length,uint64_t received_us=0,uint64_t accepted_order=0,uint64_t accepted_session=0);
     bool flush_input();
     const CompletedPresentationSnapshot *try_acquire();
     void release(const CompletedPresentationSnapshot *snapshot);
     void set_trace(bool enabled);
     bool active() const;
     bool failed() const;
+    bool drained() const;
     void stop();
     void reclaim(DensePresentationState &state,RenderGroupProjection &projection);
     uint64_t binding_generation() const;

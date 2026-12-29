@@ -15,6 +15,25 @@ These rules apply to the entire repository. Direct task instructions take preced
 - Do not restore the removed fixed visual-frame row or obsolete visual-frame buffer path.
 - Use [docs/architecture.md](docs/architecture.md) as the active runtime source of truth. Do not duplicate its implementation detail here.
 
+## Standards-first development policy
+
+Peraviz is a standards-driven, real-time lighting visualizer.
+
+Its primary objective is to provide a faithful visual and functional interpretation of MVR and GDTF files according to the applicable official specifications.
+
+- Official MVR and GDTF specifications are the authoritative source for interpretation.
+- Preserve the semantics, units, coordinate systems, transformations, geometry hierarchies, references and physical properties defined by the standards.
+- Do not introduce fixture-specific or manufacturer-specific behavior into the standards interpretation core.
+- Do not silently override valid GDTF data to achieve visually preferable results.
+- Keep non-standard compatibility workarounds isolated, identifiable and documented.
+- Clearly distinguish malformed input, unsupported standard features, rendering approximations and internal implementation errors.
+- Separate standards interpretation from rendering and performance optimizations wherever practical.
+- Add regression tests for new or corrected standards-related functionality.
+- Maintain documentation describing implemented features, known limitations and deviations from the specifications.
+- Visual correctness must not be achieved at the expense of standards compliance.
+
+Peraviz is not intended to become a GDTF editor or a formal certification tool. Its reliability as a functional visualization tool should allow users to quickly assess whether a GDTF file is suitable for their production, within the documented capabilities of the application.
+
 ## GDTF policy
 
 - GDTF specification correctness takes priority for fixture semantics. Preserve and report unknown or unsupported behavior rather than guessing or silently ignoring it.
@@ -32,8 +51,23 @@ These rules apply to the entire repository. Direct task instructions take preced
 - Keep explicit source ownership in build files. Do not introduce broad recursive registration without a documented reason.
 - Add a concise English comment above each new or substantially changed C++ function definition.
 - Write comments, developer documentation, and commit-facing notes in English. Do not wrap imports in `try`/`catch` blocks.
-- Keep generated, cache, and build artifacts out of source control.
+- Keep generated caches, temporary files, and build artifacts out of source control.
+- Always track Godot-generated `.uid` and resource `.import` sidecar files in Git. These are persistent resource metadata, not disposable cache files.
+- Preserve existing resource UIDs. When moving or deleting a resource, also move or delete its corresponding metadata files.
+- Never add `.uid` or resource `.import` files to `.gitignore`.
+- After adding or modifying resources, run a headless Godot import using the project's pinned Godot version, when available.
+- Include newly generated resource metadata in the same commit as its associated resource.
+- A clean checkout followed by a Godot import should not introduce untracked or modified resource metadata.
+- If Godot is unavailable, explicitly report that resource metadata generation and validation could not be performed.
 - Update `docs/release-notes-draft.md` for meaningful user-facing or internal changes and keep it release-ready.
+
+## Godot engine baseline
+
+- Follow recent stable Godot releases during active development. Maintain a reproducible baseline and pin the reference editor, binding API, extension minimum and immutable `godot-cpp` revision in the [engine contract](docs/GODOT_ENGINE.md).
+- Keep engine upgrades localized and validate them before changing the reference version. Support for historical Godot releases requires an explicit project requirement.
+- Prefer documented Godot APIs. Use capability detection where it solves a real compatibility problem, and avoid unnecessary version checks and workarounds for limitations fixed upstream.
+- Consider the capabilities of the current baseline when designing changes. Adopt new features when they have a clear functional, quality, performance or maintenance benefit.
+- Keep engine versioning independent of Peraviz versions and the MVR and GDTF specifications.
 
 ## Validation
 

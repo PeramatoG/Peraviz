@@ -13,6 +13,27 @@ project(PeravizNative VERSION "${PERAVIZ_VERSION}" LANGUAGES CXX)
 
 set(PERAVIZ_APPLICATION_NAME "Peraviz")
 set(PERAVIZ_DISPLAY_VERSION "${PERAVIZ_VERSION}")
+set(PERAVIZ_BUILD_COMMIT "unknown")
+set(PERAVIZ_BUILD_TREE "unknown")
+find_package(Git QUIET)
+if(Git_FOUND)
+    execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse --verify HEAD
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.." OUTPUT_VARIABLE _peraviz_commit
+        OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET RESULT_VARIABLE _peraviz_git_status)
+    if(_peraviz_git_status EQUAL 0 AND _peraviz_commit MATCHES "^[0-9a-f]+$")
+        set(PERAVIZ_BUILD_COMMIT "${_peraviz_commit}")
+        execute_process(COMMAND "${GIT_EXECUTABLE}" status --porcelain --untracked-files=no
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.." OUTPUT_VARIABLE _peraviz_changes
+            OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET RESULT_VARIABLE _peraviz_git_status)
+        if(_peraviz_git_status EQUAL 0)
+            if(_peraviz_changes STREQUAL "")
+                set(PERAVIZ_BUILD_TREE "clean")
+            else()
+                set(PERAVIZ_BUILD_TREE "dirty")
+            endif()
+        endif()
+    endif()
+endif()
 configure_file(
     "${CMAKE_CURRENT_SOURCE_DIR}/src/peraviz_build_version.h.in"
     "${CMAKE_CURRENT_BINARY_DIR}/generated/peraviz_build_version.h"
@@ -102,9 +123,11 @@ endif()
 if(PERAVIZ_BUILD_GDEXTENSION)
 add_library(peraviz_native SHARED
     src/document/mvr_document.cpp
+    src/document/mvr_document_patch.cpp
     src/document/mvr_document_archive.cpp
     src/document/mvr_document_godot.cpp
     src/peraviz_document_bridge.cpp
+    src/peraviz_patch_bridge.cpp
     src/application_options.cpp
     src/hello_world.cpp
     src/archive/zip_archive.cpp
@@ -147,7 +170,9 @@ if(PERAVIZ_ENABLE_DMX)
         src/runtime/visual_runtime_install.cpp
         src/runtime/visual_runtime_evaluation.cpp
     src/runtime/visual_runtime_inversion.cpp
+    src/runtime/visual_runtime_repatch.cpp
         src/runtime/visual_runtime_plan.cpp
+        src/runtime/visual_runtime_activation.cpp
         src/runtime/realtime_interest_descriptor.cpp
         src/runtime/realtime_dmx_coordinator.cpp
         src/runtime/compiled_runtime_scene_codec.cpp
@@ -156,6 +181,8 @@ if(PERAVIZ_ENABLE_DMX)
         src/runtime/wheel_runtime_core.cpp
         src/runtime/gobo_motion_evaluator.cpp
         src/runtime/visual_runtime_shutter.cpp
+        src/peraviz_mode_bridge.cpp
+        src/gdtf_runtime/fixture_mode_preparation.cpp
         src/gdtf_runtime/compiled_gdtf_fixture.cpp
         src/gdtf_runtime/gobo_motion_contract.cpp
         src/gdtf_runtime/mode_master.cpp
@@ -230,6 +257,15 @@ if(PERAVIZ_BUILD_GDEXTENSION AND WIN32)
 endif()
 
 if(BUILD_TESTING)
+    # No Godot or third-party link dependencies: also exercises the macOS
+    # fallback for floating-point charconv on Linux/Windows CI.
+    add_executable(peraviz_native_mvr_transform_portability_tests
+        tests/mvr_transform_portability_test.cpp
+    )
+    target_include_directories(peraviz_native_mvr_transform_portability_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_definitions(peraviz_native_mvr_transform_portability_tests PRIVATE PERAVIZ_FORCE_PORTABLE_MVR_FLOAT_IO=1)
+    add_test(NAME peraviz_native_mvr_transform_portability_tests COMMAND peraviz_native_mvr_transform_portability_tests)
+
     add_executable(peraviz_native_render_emitter_group_tests
         tests/render_emitter_groups_test.cpp
         src/presentation/control_groups.cpp
@@ -261,11 +297,18 @@ if(BUILD_TESTING)
 
 
     add_executable(peraviz_native_mvr_document_tests
-        tests/mvr_document_test.cpp src/document/mvr_document.cpp
-        src/document/mvr_document_archive.cpp src/archive/zip_archive.cpp src/runtime_storage.cpp)
+        tests/mvr_document_test.cpp src/document/mvr_document.cpp src/document/mvr_document_patch.cpp
+        src/document/mvr_document_archive.cpp src/archive/zip_archive.cpp src/dmx/gdtf_xml_reader.cpp src/runtime_storage.cpp)
     target_include_directories(peraviz_native_mvr_document_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_link_libraries(peraviz_native_mvr_document_tests PRIVATE tinyxml2::tinyxml2 libzip::zip)
     add_test(NAME peraviz_native_mvr_document_tests COMMAND peraviz_native_mvr_document_tests)
+    add_executable(peraviz_native_mvr_patch_document_tests
+        tests/mvr_patch_document_test.cpp src/document/mvr_document.cpp src/document/mvr_document_patch.cpp
+        src/document/mvr_document_archive.cpp src/archive/zip_archive.cpp src/dmx/gdtf_xml_reader.cpp src/runtime_storage.cpp)
+    target_include_directories(peraviz_native_mvr_patch_document_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_link_libraries(peraviz_native_mvr_patch_document_tests PRIVATE tinyxml2::tinyxml2 libzip::zip)
+    add_test(NAME peraviz_native_mvr_patch_document_tests COMMAND peraviz_native_mvr_patch_document_tests)
+
 
     add_executable(peraviz_native_runtime_storage_tests
         tests/runtime_storage_test.cpp
@@ -368,8 +411,10 @@ if(BUILD_TESTING)
     add_executable(peraviz_native_visual_runtime_tests
         tests/control_group_compiler_test.cpp
         src/presentation/control_groups.cpp
+        src/presentation/render_emitter_groups.cpp
         src/presentation/wheel_presentation_eligibility.cpp
         tests/automatic_auto_span_test.cpp
+        src/gdtf_runtime/fixture_mode_preparation.cpp
         tests/auto_span_test.cpp
         tests/visual_runtime_core_test.cpp
         tests/mvr_inversion_runtime_test.cpp
@@ -393,6 +438,7 @@ if(BUILD_TESTING)
         tests/gobo_selection_runtime_test.cpp
         tests/gobo_motion_contract_integration_test.cpp
         tests/realtime_dmx_coordinator_test.cpp
+        tests/realtime_fixture_activation_benchmark.cpp
         tests/realtime_stability_test.cpp
         tests/realtime_dmx_load_harness.cpp
         src/runtime/runtime_state_sizes.cpp
@@ -404,7 +450,9 @@ if(BUILD_TESTING)
         src/runtime/visual_runtime_install.cpp
         src/runtime/visual_runtime_evaluation.cpp
     src/runtime/visual_runtime_inversion.cpp
+    src/runtime/visual_runtime_repatch.cpp
         src/runtime/visual_runtime_plan.cpp
+        src/runtime/visual_runtime_activation.cpp
         src/runtime/realtime_interest_descriptor.cpp
         src/runtime/realtime_dmx_coordinator.cpp
         src/runtime/compiled_runtime_scene_codec.cpp
@@ -443,6 +491,7 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME peraviz_native_visual_runtime_tests COMMAND peraviz_native_visual_runtime_tests)
     add_test(NAME peraviz_native_auto_span_tests COMMAND peraviz_native_visual_runtime_tests --auto-span)
+    add_test(NAME peraviz_native_fixture_mode_tests COMMAND peraviz_native_visual_runtime_tests --fixture-mode)
     add_test(NAME peraviz_native_automatic_auto_span_tests COMMAND peraviz_native_visual_runtime_tests --automatic-auto-span)
 
 

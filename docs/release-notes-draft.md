@@ -1,14 +1,74 @@
 # Peraviz v0.x.x
 
 - Moved Art-Net reception into PeraNet. Existing project offsets and source selection are preserved. Restarting or changing the receiver endpoint clears stale monitor and scene input. Invalid Port-Addresses are rejected before cache access.
+- Ground Fog uses less repetitive noise and a soft 3 m side margin for new and existing lightweight banks. Set Side margin to zero to confine it to the editing box.
+- Lightweight Ground Fog now forms rounded banks with uneven moving tops. Adjust Bank density and Light pickup independently. Existing lightweight layers use the new defaults.
+- Adding Ground Fog enables local atmosphere and a depth-based ground layer. Native volumetric fog remains optional and takes precedence when enabled. Both modes use the moving density field. Native mode also scatters light from native fixtures. Existing projects keep their switches and authored values.
+- Edit regions live with grouped Undo/Redo, rendered drag previews and feedback on inactive or unsupported regions.
+- Fixed Godot 4.8 warnings in atmosphere editing, Visual Settings and performance diagnostics.
+- Move, resize and rotate local atmosphere regions directly in the viewport. Numeric editing accepts decimal commas and preserves typed precision.
+- Stage Haze, Dense Smoke and Ground Fog now have editable motion and contrast. Ground Fog stays dense at its base and fades smoothly toward the top.
+- Fixed a Godot 4.8 thumbnail resize error and avoided drawing Custom Footprints beyond the receiver range.
+
+- Updated the reference editor, native bindings and package exports to Godot 4.8 stable.
+
+- Added a Performance Monitor and cancellable diagnostics for the loaded show, with local ZIP bundles containing JSON, CSV and a readable log.
+- Performance Diagnostics can now compare rendering settings while an animated show receives Art-Net. Optional approved holds isolate input or motion, and the report distinguishes changing lighting from a failed restoration.
+
+- Added Balanced and High sampling for atmospheric smoke and optional directional scattering. Existing projects retain the original Single Sample appearance.
+- Fixed exported Viewer startup when loading shader dependencies and added graphical shader validation for the Linux AppImage.
+
+- Added Performance and Enhanced atmospheric smoke fields. Both share a multiscale 3D density volume. Enhanced adds differential motion and adjustable turbulence. Older PVZs restore Legacy and new projects start with Enhanced and Single Sample enabled.
+
+- Improved lens-to-shaft continuity. A cached aperture preserves authored GDTF radii, gobo scale leaves the physical aperture intact, and open Wash/Fresnel/PC shafts retain depth-tested soft contact beyond the emitting lens. Open Wash, Fresnel and PC shafts now retain a broader visible cross-section near the lens, with a smooth transition to the authored far-field profile. Added optional per-fixture aperture overlays.
+
+- Added four named Custom appearance slots with per-slot save and rename icons. Saving updates the slot in place and keeps its name. The rename dialog also offers clearing the slot. PVZ projects preserve their own copies. The lightbulb adds lens, footprint and beam intensity controls alongside ambient and haze.
+
+- Updated the README and project documentation to reflect the implemented editing, rendering, project activation and build workflows, with explicit standards and support boundaries.
+
+- Studio pairs a distinct pastel sky with a reflective floor and polished scenery. Technical Neutral shows matte gray mesh faces with restrained shadows, colored fixture projections and Forward+ outlines. Both profiles give colored shafts more separation from bright backgrounds.
+- Added editable local performance presets with render scale, shared FPS control, graphics options and atmospheric quality limits.
+- Added experimental PVZ atmosphere regions for oriented stage haze and Ground Fog in Forward+ Vector Prism. The workspace includes a local shaft background control, edit-only bounds, integrated Undo/Redo, and opt-in bounded scene extinction.
+- Added optional scene-depth extinction for Forward+ Vector Prism, with Beer–Lambert transmission for scenery, shafts and projections. PVZ retains the project settings and older files keep their existing fog.
+- Added the Visual appearance lightbulb with Peraviz Standard, Studio, Technical Neutral and Programming. Ambient and haze adjustments update live and can be saved with the PVZ.
+- Scene Explorer now offers By Type and authored Hierarchy views, natural Name and Fixture ID sorting, contextual search, and Layer and category activation. UUID references in vendor metadata no longer disqualify valid scene objects. The toolbar keeps workspace toggles together and wraps at narrower widths.
+- Added project-local fixture and scenery activation in the Explorer and Inspector, with PVZ persistence, shared Undo/Redo, and fresh Art-Net after reactivation.
+- Added interactive Move and Rotate gizmos with world or object-local axes, selection pivots and configurable snapping. Preview preserves live DMX and release creates one canonical Undo step.
+- Added flat rotation bands with clickable surfaces, softened Move arrow borders, and corrected selection tint flicker on fixture surfaces.
+- Added Alt+Enter for nonexclusive fullscreen and restored ordinary window stacking during startup and viewing.
+- Kept scene-loading feedback responsive between lighting targets, gobo images, and texture preparation batches.
+
+- Clicking outside a Transform field discards its draft, including clicks on controls that do not take keyboard focus.
+
+- Fixture placement stays editable when Perastage layer appearance metadata references a scene Layer UUID. Actual duplicate layers and unsafe parent matrices still block edits with a specific diagnostic.
+
+- Added an Inspector for numerical position and rotation of canonical scene objects in world or parent-local MVR coordinates. Selection batches share the existing history and preserve imported dimensions, live DMX and canonical PVZ/MVR persistence. Inspector numeric fields include draft steppers suited to their units.
+
+- Prepared optional NDI reception licensing and packaging documentation, including a linking exception available for explicit rights-holder adoption, a non-operative EULA template and release prerequisites. Restored the full MIT notice for original UI icons. Windows core packages now stage the repository license notices and reject known NDI payloads. No NDI runtime, functionality or blanket license change is included.
+
+- Added a compact Perastage-style Peraviz startup screen, with the golden framed artwork at 180 px, rounded frameless presentation, app name and canonical version, and a static loading label. The boot splash no longer takes over a maximized window; the existing Viewer scene loads separately and restores a normal maximized decorated window. Scene import progress integration and graphical Windows validation remain future work.
+
+- Added an experimental Windows x64 GitHub Actions package pipeline: pinned Godot 4.7.1 Windows export, C++ Release GDExtension build and dependency checks, headless startup smoke test, portable ZIP, and per-user Inno Setup installer. Windows GUI/GPU and installer operation still require manual validation; packages are unsigned.
+
+- Centered notifications in the bottom status bar and shortened DMX patch warnings.
+- Mode changes keep the footer on one line and group repeated warnings. Open the notification to read the full report. Unchanged setup diagnostics from other fixtures stay in the runtime report without repeating in the console on each edit. Invalid GDTF wheel slot links are diagnosed and no longer extend the previous slot's DMX range.
+- GDTFs with blank offsets on virtual channels retain working DMX bindings for their physical channels. Invalid physical offsets identify the declaration and geometry in the import warning. The resulting Auto Span skip is recorded as information.
+- Shutter functions such as `Open 2` now provide polarity to their unnamed ChannelSets. Unsupported shutter diagnostics identify the affected function and DMX interval.
+
+- Added an Inspector GDTF Mode selector for canonical MVR fixtures. Apply rebinds the live DMX runtime, reuses compatible geometry and supports alternative roots. Exact mode names, routed footprints and patch diagnostics come from the referenced GDTF. Mode changes join shared Undo/Redo and persist through PVZ Save and MVR Export.
+- DMX patch and mode edits accept any start channel from 1 to 512. The Inspector warns before applying edits that cross the universe boundary and continues to show a warning in Patch when controls are omitted. Complete controls remain active, and Undo restores the previous routing.
+- Added inline break assignments for mode changes, with one Apply and one Undo/Redo for the completed patch and mode. The Inspector can select a valid replacement for an absent or unresolved MVR mode and restore the prior unbound state on Undo. A failed renderer rollback attempts a controlled recovery and reports a persistent error if playback must stop.
+- Centralized footer notice severity and timing, retained contextual editing errors, and tracked missing Godot icon import metadata. Normalized the project defaults using pinned Godot serialization while preserving the effective settings and existing user preference storage.
+
+- Added canonical MVR Patch editing for installed fixture plans with explicit removal of unused breaks: compact Universe/Address rows for existing assignments, Enter-only confirmation and discarded unconfirmed drafts, overlap warnings, mixed-selection read-only state and shared inversion/Patch Undo/Redo. Native cached-mode validation and exclusive same-topology rerouting preserve held DMX, renderer resources and temporal state. PVZ and MVR export retain one canonical archive writer. The Inspector can add missing required breaks through the mode transaction; changes that require a renderer-domain transition use that transaction. Auto Span remains a separate runtime policy.
 
 - Fixed button text clipping when hovered, pressed or disabled by keeping shared button content margins consistent across all states, including Art-Net and Inspector controls. Pan/Tilt inversion now uses one OFF/ON toggle per property, with an explicit Mixed → ON action for mixed selections.
 
-- Added canonical MVR document editing for per-fixture DMX Pan/Tilt inversion, with atomic multi-selection commands, Undo/Redo, dirty-state protection, explicit MVR export and edited-MVR PVZ persistence. Source-preserving XML splices and validated archive copying retain unrelated scene data/resources; no-op exports retain original bytes. Native full-width, consumer-local inversion preserves shared DMX sources, held input and qualified mechanical targets without a geometry reload. Save PVZ and Export MVR share one byte-identical canonical serialization per revision. Patch, GDTF Mode and Transform editors remain deferred.
+- Added canonical MVR document editing for per-fixture DMX Pan/Tilt inversion, with atomic multi-selection commands, Undo/Redo, dirty-state protection, explicit MVR export and edited-MVR PVZ persistence. Source-preserving XML splices and validated archive copying retain unrelated scene data/resources; no-op exports retain original bytes. Native full-width, consumer-local inversion preserves shared DMX sources, held input and qualified mechanical targets without a geometry reload. Save PVZ and Export MVR share one byte-identical canonical serialization per revision.
 
 - Added a user-only View > FPS limit preference (30, default 60, 120 or Unlimited), applied live while preserving explicit Godot FPS options and existing V-Sync. Settled cameras now skip unchanged transform writes, stopped DMX resets and status notifications occur only when needed, and an empty continuous-gobo set skips the clock read. Held gobo/shutter playback remains independent of DMX reception; no rendering-quality or performance-gain claim is made.
 
-- Home and Pan icons now remain neutral until hovered or pressed. Select is a true toggle: disable it for left-drag orbit and Shift+left-drag pan in the scene, while retaining wheel, keyboard and existing mouse navigation. Selection mode preserves ordinary click selection. Navigation releases safely over panels and on mode changes or focus loss.
+- Left-drag orbit and Shift+left-drag pan work with Select enabled or disabled. With Select enabled, a click still selects scene objects, and Ctrl+click adds or removes them. Home and Pan icons remain neutral until hovered or pressed.
 
 - Added a compact drag-to-pan icon opposite Home on the navigation cube. Panning follows the screen plane in perspective, parallel, top/bottom and rolled views; releasing outside the widget, hiding tools or losing focus ends the drag.
 
@@ -112,6 +172,7 @@
 Changes since the previous Peraviz release.
 
 ## Highlights
+
 
 - Added native compact-source Render Emitter Groups: compatible multi-emitter heads retain physical lenses and exact DMX state while rendering one Vector Prism shaft. Aggregates mix independent pixel colors in linear light, keep static origins, use incremental native accumulation and publish renderer-sized payloads. Exact wheel/gobo ownership and one startup summary expose conservative fallbacks; separated cells, bars, divergent emitters and different mechanical lineages remain individual. Shared Control Groups are retained. The owner confirmed approximately 40 FPS with active Color after PR #105 (previously approximately 23 FPS); setup changes do not claim an additional Windows playback gain.
 

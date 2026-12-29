@@ -26,6 +26,15 @@ func run() -> void:
 		volume.trace_enabled = true
 		volumes.append(volume)
 	await process_frame
+	var projector: MeshInstance3D = volumes[0]
+	var corner := AABB(Vector3(2.0, 0, -20.0), Vector3(0.01, 0.01, 0.01))
+	projector.set_receiver_bounds(corner, true)
+	test.check((projector.global_transform * projector.mesh.get_aabb()).intersects(corner) and projector.culled,
+		"Reject a receiver inside raster bounds but wholly outside the exact spherical cutoff")
+	projector.set_receiver_bounds(AABB(Vector3(0, 0, -20.0), Vector3(1, 1, 1)), true)
+	test.check(projector.visible and not projector.culled, "A receiver reaching inside the range remains admitted")
+	projector.set_receiver_bounds(AABB(), false)
+	test.check(not projector.culled, "Unknown receivers keep full range")
 	for tick in range(60):
 		mechanical.rotation.y = float(tick + 1) * 0.01
 		for volume in volumes:

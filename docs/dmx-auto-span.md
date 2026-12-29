@@ -49,28 +49,22 @@ modal dialogs. Ordinary deliberate co-patching is not an MVR error.
 
 ## Eligibility and strict retention
 
-Auto Span admits exactly one effective GDTF break with supported direct Color,
-Dimmer, Pan/Tilt or Zoom semantics. A lone numbered break selects its exact MVR
-break entry; its number is never added to a physical universe. Wheel, gobo,
-shutter, unknown attributes, unresolved/nested references and multibreak Auto Span
-retain existing semantic guards and actionable diagnostics.
+Implicit Auto Span admits one effective GDTF break with supported direct
+controls and independently addressed emitter geometries, as used by LED
+strips and pixel arrays. Pan and Tilt axes alone do not qualify. A lone
+numbered break selects its exact MVR break entry. Wheel, gobo, shutter,
+unknown attributes, unresolved/nested references and multibreak modes do not
+infer continuations.
 
-Strict fallback is bounded to supported direct scalar/Color modes, including
-independent explicit breaks. Any ordered control needing an unavailable byte is
-omitted as a whole. Activation dependents are pruned transitively; a Color target
-is omitted if any required input is unavailable. Other complete controls and
-physical output IDs survive. Explicit Dimmer authority is classified before
-pruning, so a missing Dimmer never accidentally grants implicit RGB intensity.
-Geometry-only strict fixtures are an intentional warning, not a fatal setup error.
-Unsupported temporal/wheel/gobo overflow still uses the existing strict guard;
-no partial interpretation of those domains is claimed.
+Any valid start slot from 1 to 512 is accepted. With strict routing, an ordered
+control needing unavailable bytes is omitted as a whole, including optical
+controls. Activation dependents and incomplete Color groups are also omitted.
+Independent complete controls and physical geometry survive. An explicit
+Dimmer remains the intensity authority even if its bytes are unavailable.
 
-For MVR U.C and one-based relative byte O, the 64-bit calculation remains
-`A = (C - 1) + (O - 1)`, universe `U + A / 512`, channel `A % 512 + 1`.
-The configured offset converts MVR universes to internal Art-Net Port-Addresses.
-Inferred routing outside 0–32767 rejects the fixture with its ordinary error;
-there are no boundary gaps or maximum-universe rollover. Strict mode can still
-retain complete primary controls at the last universe without inferring overflow.
+The configured offset converts MVR universes to Art-Net Port-Addresses.
+An automatic continuation past the final Art-Net universe falls back to
+strict routing. There is no universe rollover.
 
 GDTF 1.2's [DMXAddress and GeometryReference Tables 48–49](https://github.com/mvrdevelopment/spec/blob/main/gdtf-spec.md)
 allow absolute/universe-form addresses greater than 512. Peraviz's existing

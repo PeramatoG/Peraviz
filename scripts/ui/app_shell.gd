@@ -12,6 +12,8 @@ var inspector: FixtureInspectionPanel
 var _owner: Node3D
 var _preferences: UserPreferences
 var _left: PanelContainer
+var _scene_tabs: TabContainer
+var _atmosphere_panel: VBoxContainer
 var _right: PanelContainer
 var _outer: HSplitContainer
 var _inner: HSplitContainer
@@ -19,7 +21,9 @@ var _area: Control
 var _cube: Control
 var _highlight: Node
 var _toolbar: HFlowContainer
-var _row: HBoxContainer
+var _row: HFlowContainer
+var _toolbar_menus: HBoxContainer
+var _receiver_button: Button
 var _left_button: Button
 var _right_button: Button
 var _tools_button: Button
@@ -35,10 +39,13 @@ var _view: PopupMenu
 var _windows: Array[Window] = []
 var _modes = preload("res://scripts/ui/window_modes.gd").new()
 var _project_label: Label
-var _press_position := Vector2.ZERO
-var _left_pressed: bool = false
+var _dirty_marker: Label
 var _pick_bounds: Dictionary = {}
 var _configured: bool = false
+var _activation_bounds_dirty := false
+var _performance_tools: Node
+var _placement_tools: Node
+var _placement_buttons: Array[Button] = []
 
 func configure(owner_node: Node3D, preferences: UserPreferences, details: FixtureInspectionPanel) -> void:
 	_owner = owner_node
@@ -53,10 +60,27 @@ func configure(owner_node: Node3D, preferences: UserPreferences, details: Fixtur
 	_modes.configure(_owner.get_window())
 	_build_layout()
 	_build_toolbar()
+	_performance_tools = preload("res://scripts/ui/visual/performance_tools.gd").new()
+	add_child(_performance_tools)
+	_performance_tools.configure(_owner)
+	_owner.camera.selection_clicked.connect(_on_viewport_click)
 	inspector.show_object_uuids = preferences.show_object_uuids
 	explorer.show_object_uuids = preferences.show_object_uuids
 	document = preload("res://scripts/document/mvr_editing_service.gd").new()
 	document.configure(_owner, self)
+	_atmosphere_panel = preload("res://scripts/ui/local_atmosphere_panel.gd").new()
+	_scene_tabs.add_child(_atmosphere_panel)
+	_atmosphere_panel.configure(_owner, document)
+	_owner.visual_settings_window.manage_local_atmosphere.connect(_show_atmosphere)
+	_owner.visual_settings_window.settings_changed.connect(func(_settings: Dictionary) -> void: _atmosphere_panel.refresh())
+	explorer.configure_activation(document)
+	document.activation.changed.connect(func(ids: PackedStringArray) -> void:
+		_activation_bounds_dirty = true
+		for id: String in ids: _pick_bounds.erase(id))
+	_placement_tools = preload("res://scripts/ui/transform_tools/controller.gd").new()
+	add_child(_placement_tools)
+	_placement_tools.configure(self, _owner, document, selection, _preferences, _placement_buttons)
+	_owner.camera.placement_tools = _placement_tools
 	inspector.configure(selection, _owner._fixture_row_provider, document)
 	selection.changed.connect(_selection_changed)
 	_configured = true
@@ -99,9 +123,13 @@ func _build_layout() -> void:
 	_left = PanelContainer.new()
 	_left.custom_minimum_size.x = 180
 	_outer.add_child(_left)
+	_scene_tabs = TabContainer.new()
+	_scene_tabs.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	_left.add_child(_scene_tabs)
 	explorer = SceneExplorer.new()
-	_left.add_child(explorer)
-	explorer.configure(selection)
+	explorer.name = "Scene"
+	_scene_tabs.add_child(explorer)
+	explorer.configure(selection, _preferences)
 	_inner = HSplitContainer.new()
 	_inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_inner.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -123,22 +151,30 @@ func _build_layout() -> void:
 	_toolbar.offset_right = -154
 	_area.add_child(_toolbar)
 	_toolbar.resized.connect(_update_camera_rect)
-	for entry in [["Select", "Select mode: on = left-click selection (Ctrl adds/removes); off = left-drag orbit, Shift+left-drag pan"], ["Move", "Reserved for MVR document editing"], ["Rotate", "Reserved for MVR document editing"]]:
+	for entry in [
+		["Select", "Select objects (Q). Ctrl adds or removes objects. Toggle off to navigate without picking."],
+		["Move", "Move selected scene objects (W)"],
+		["Rotate", "Rotate selected scene objects (E)"],
+	]:
 		var button := _button(_toolbar, "", entry[1], func() -> void: pass)
 		button.name = entry[0]
 		_icon(button, str(entry[0]).to_lower(), entry[1])
-		button.disabled = entry[0] != "Select"
-		if entry[0] == "Select":
-			button.focus_mode = Control.FOCUS_NONE
-			button.toggle_mode = true
-			button.button_pressed = true
-			button.toggled.connect(_set_selection_enabled)
+		button.focus_mode = Control.FOCUS_NONE
+		button.toggle_mode = true
+		button.button_pressed = entry[0] == "Select"
+		_placement_buttons.append(button)
 	var frame_button := _button(_toolbar, "", "Frame selection (F); fit scene when empty", frame_selection)
 	frame_button.name = "Frame"
 	_icon(frame_button, "frame_selection", frame_button.tooltip_text)
-	var fit_button := _button(_toolbar, "", "Fit entire scene (Shift+F / double middle-click)", _owner._focus_loaded_scene)
+	var fit_button := _button(_toolbar, "", "Fit entire scene (Shift+F / double middle-click)", fit_visible_scene)
 	fit_button.name = "Fit"
 	_icon(fit_button, "fit_scene", fit_button.tooltip_text)
+	var appearance_button := _button(_toolbar, "", "Visual appearance", func() -> void: pass)
+	appearance_button.name = "Appearance"
+	_icon(appearance_button, "lightbulb", "Visual appearance")
+	var appearance_popup := preload("res://scripts/ui/visual/appearance_popup.gd").new()
+	appearance_button.add_child(appearance_popup)
+	appearance_popup.configure(_owner._appearance, appearance_button, _owner._open_visual_settings_window)
 	_highlight = preload("res://scripts/ui/selection_highlight.gd").new()
 	add_child(_highlight)
 	_highlight.configure(selection)
@@ -151,23 +187,11 @@ func _build_layout() -> void:
 	_cube.offset_right = -10
 	_cube.offset_bottom = 170
 	_cube.configure(_owner.camera,selection,_preferences)
-	_cube.home_requested.connect(_owner._focus_loaded_scene)
-	_cube.fit_requested.connect(_owner._focus_loaded_scene)
-	_owner.camera.fit_scene_requested.connect(_owner._focus_loaded_scene)
-	_status_bar = PanelContainer.new()
-	_status_bar.name = "StatusBar"
-	_owner.get_node("UIRoot/RootVBox").add_child(_status_bar)
-	var status_row := HBoxContainer.new()
-	_status_bar.add_child(status_row)
-	_owner.status_label.reparent(status_row)
-	_owner.status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_owner.status_label.clip_text = true
-	_owner.status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_owner.status_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_fps = _area.get_node("FpsOverlay") as Label
-	_fps.reparent(status_row)
-	_fps.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_fps.custom_minimum_size.x = 74
+	_cube.home_requested.connect(fit_visible_scene)
+	_cube.fit_requested.connect(fit_visible_scene)
+	_owner.camera.fit_scene_requested.connect(fit_visible_scene)
+	_status_bar = _owner.get_node("UIRoot/RootVBox/StatusBar")
+	_fps = _status_bar.get_node("StatusRow/Diagnostics/FpsOverlay")
 	_owner.camera.navigation_area = _area
 	_area.resized.connect(_update_camera_rect)
 	_area.item_rect_changed.connect(_update_camera_rect)
@@ -176,7 +200,7 @@ func _build_layout() -> void:
 	_exit_layer.name = "FullscreenExitLayer"
 	_exit_layer.layer = 128
 	_owner.add_child(_exit_layer)
-	_exit_fullscreen = _button(_exit_layer, "", "Exit fullscreen (Esc / F11)", toggle_fullscreen)
+	_exit_fullscreen = _button(_exit_layer, "", "Exit fullscreen (Esc / F11 / Alt+Enter)", toggle_fullscreen)
 	_exit_fullscreen.name = "ExitFullscreen"
 	_exit_fullscreen.theme = _ui_root.theme
 	_icon(_exit_fullscreen, "close", _exit_fullscreen.tooltip_text)
@@ -194,20 +218,34 @@ func _build_toolbar() -> void:
 	_icon(_left_button, "explorer", "Toggle Scene Explorer")
 	var identity := Label.new()
 	identity.text = "PERAVIZ"
-	_row.add_child(identity)
-	_row.move_child(identity, 0)
+	_row.add_theme_constant_override("h_separation", 12)
+	var project := _toolbar_group("ProjectIdentity", 0)
+	project.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	project.add_child(identity)
 	_project_label = Label.new()
 	_project_label.text = "Untitled"
 	_project_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_project_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_project_label.custom_minimum_size.x = 60
-	_row.add_child(_project_label)
-	_row.move_child(_project_label, 1)
+	_project_label.custom_minimum_size.x = 96
+	_project_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	project.add_child(_project_label)
+	_dirty_marker = Label.new()
+	_dirty_marker.text = "*"
+	_dirty_marker.mouse_filter = Control.MOUSE_FILTER_PASS
+	_dirty_marker.tooltip_text = "Unsaved project changes"
+	_dirty_marker.modulate = preload("res://scripts/ui/ui_palette.gd").AMBER
+	_dirty_marker.hide()
+	project.add_child(_dirty_marker)
+	project.move_child(_dirty_marker, 1)
+	var files := _toolbar_group("FileActions", 1)
+	_owner.load_button.reparent(files)
+	_owner.save_project_button.reparent(files)
 	_icon(_owner.load_button, "open", "Open MVR or PVZ (Ctrl+O)")
 	_icon(_owner.save_project_button, "save", "Save Peraviz project (Ctrl+S)")
 	_icon(_owner.visual_settings_button, "settings", "Visual settings")
 	var view_menu: MenuButton = _row.get_node("ViewMenu")
-	_row.move_child(view_menu, _owner.save_project_button.get_index() + 1)
+	_toolbar_menus = _toolbar_group("Menus", 2)
+	view_menu.reparent(_toolbar_menus)
 	_view = view_menu.get_popup()
 	_view.add_separator()
 	for index in range(5):
@@ -215,15 +253,24 @@ func _build_toolbar() -> void:
 	_view.add_item("Reset Layout", 7)
 	_view.add_separator()
 	for index in range(3): _view.add_item(["UI scale 100%", "UI scale 125%", "UI scale 150%"][index], index + 9)
+	_view.add_separator()
+	_view.add_item("Performance Monitor…", 12)
 	_view.id_pressed.connect(_view_action)
 	_view.about_to_popup.connect(_sync_view)
 	var tools := MenuButton.new()
+	tools.name = "ToolsMenu"
 	tools.text = "Tools"
-	_row.add_child(tools)
-	_row.move_child(tools, view_menu.get_index() + 1)
+	_toolbar_menus.add_child(tools)
 	for label in ["DMX connection…", "DMX technical monitor…", "MVR-xchange…", "Diagnostics…"]: tools.get_popup().add_item(label)
 	tools.get_popup().add_check_item("Show object UUIDs", 4)
 	tools.get_popup().set_item_checked(4, _preferences.show_object_uuids)
+	tools.get_popup().about_to_popup.connect(func() -> void:
+		var tools_popup := tools.get_popup()
+		var diagnostics_index := tools_popup.get_item_index(5)
+		if _preferences.advanced_mode and diagnostics_index == -1:
+			tools_popup.add_item(tr("Performance Diagnostics…"), 5)
+		elif not _preferences.advanced_mode and diagnostics_index != -1:
+			tools_popup.remove_item(diagnostics_index))
 	tools.get_popup().id_pressed.connect(func(id: int) -> void:
 		match id:
 			0: _windows[1].popup_centered()
@@ -239,24 +286,37 @@ func _build_toolbar() -> void:
 				inspector.refresh([])
 				explorer.set_technical_identity(_preferences.show_object_uuids)
 				_save()
+			5: _performance_tools.open_diagnostics()
 	)
-	var dmx := _button(_row, "Art-Net", "Start / stop Art-Net reception", func() -> void:
+	var dmx := _toolbar_group("DmxControls", 3)
+	_receiver_button = _button(dmx, "Art-Net", "Start / stop Art-Net reception", func() -> void:
 		if _owner._dmx_controller.is_dmx_enabled(): _owner._dmx_controller.stop_dmx()
 		else: _owner._dmx_controller.start_dmx())
-	dmx.name = "ArtNetToggle"
-	dmx.toggle_mode = true
-	_row.move_child(dmx, tools.get_index() + 1)
-	_right_button = _button(_row, "", "Toggle Inspector", toggle_inspector)
+	_receiver_button.name = "ArtNetToggle"
+	_receiver_button.toggle_mode = true
+	_row.get_node("StatusBadges").reparent(dmx)
+	_row.move_child(_owner.visual_settings_button, 4)
+	var workspace := _toolbar_group("WorkspaceControls", 5)
+	_left_button.reparent(workspace)
+	_right_button = _button(workspace, "", "Toggle Inspector", toggle_inspector)
 	_right_button.toggle_mode = true
 	_icon(_right_button, "inspector", "Toggle Inspector")
-	_tools_button = _button(_row, "", "Hide / restore all tools (Tab)", toggle_tools)
+	_tools_button = _button(workspace, "", "Hide / restore all tools (Tab)", toggle_tools)
 	_tools_button.toggle_mode = true
 	_icon(_tools_button, "tools", "Hide / restore all tools (Tab)")
-	_fullscreen_button = _button(_row, "", "Fullscreen (F11)", toggle_fullscreen)
+	_fullscreen_button = _button(workspace, "", "Fullscreen (F11 / Alt+Enter)", toggle_fullscreen)
 	_fullscreen_button.toggle_mode = true
-	_icon(_fullscreen_button, "fullscreen", "Fullscreen (F11)")
+	_icon(_fullscreen_button, "fullscreen", "Fullscreen (F11 / Alt+Enter)")
 	# The useful scale helper remains owned by its existing controller.
 	_owner._scale_reference_controller._toggle.hide()
+
+func _toolbar_group(group_name: String, index: int) -> HBoxContainer:
+	var group := HBoxContainer.new()
+	group.name = group_name
+	group.add_theme_constant_override("separation", 4)
+	_row.add_child(group)
+	_row.move_child(group, index)
+	return group
 
 func _tool_window(title_text: String, control: Control) -> Window:
 	var window := Window.new()
@@ -292,6 +352,7 @@ func _icon(button: Button, icon_name: String, tooltip: String) -> void:
 	button.custom_minimum_size = Vector2(32, 30)
 
 func publish_scene(project_path: String = "") -> void:
+	_activation_bounds_dirty = false
 	_pick_bounds.clear()
 	_cube.reset_home()
 	selection.publish(_owner._node_index)
@@ -299,8 +360,9 @@ func publish_scene(project_path: String = "") -> void:
 	set_project_name(project_path if not project_path.is_empty() else _owner._loaded_mvr_path)
 
 func set_project_name(path: String) -> void:
-	_project_label.text = (path.get_file() if not path.is_empty() else "Untitled") + (" *" if document != null and document.state().dirty else "")
+	_project_label.text = path.get_file() if not path.is_empty() else "Untitled"
 	_project_label.tooltip_text = path
+	_dirty_marker.visible = document != null and document.state().dirty
 
 func retire_scene() -> void:
 	if document != null: document.retire()
@@ -360,7 +422,7 @@ func toggle_fullscreen() -> void:
 func _hide_fullscreen_window(window: Window) -> void:
 	if not is_instance_valid(window) or not window.visible: return
 	# Menus are transient interactions; restore tool/dialog windows, not open menus.
-	if not window is PopupMenu: _fullscreen_windows.append(weakref(window))
+	if not window is Popup: _fullscreen_windows.append(weakref(window))
 	window.hide()
 
 func reset_layout() -> void:
@@ -374,6 +436,7 @@ func reset_layout() -> void:
 
 func _layout_changed() -> void:
 	if not _configured: return
+	if _placement_tools != null: _placement_tools.cancel()
 	var width: float = _owner.get_viewport().get_visible_rect().size.x
 	var show_tools: bool = not _preferences.tools_hidden and not _modes.active
 	_ui_root.visible = not _modes.active
@@ -427,30 +490,40 @@ func _view_action(id: int) -> void:
 		5: toggle_fullscreen()
 		6: _owner._scale_reference_controller._toggle.button_pressed = not _owner._scale_reference_controller._toggle.button_pressed
 		7: reset_layout()
+		12: _performance_tools.open_monitor()
 		9, 10, 11:
 			_preferences.ui_scale = [1.0, 1.25, 1.5][id - 9]
 			_owner.get_window().content_scale_factor = _preferences.ui_scale
 			_save()
 
 func _set_selection_enabled(enabled: bool) -> void:
-	_left_pressed = false
 	_owner.camera.set_selection_enabled(enabled)
 
+func fit_visible_scene() -> void:
+	if _activation_bounds_dirty:
+		_activation_bounds_dirty = false
+		_owner._rebuild_loaded_bounds()
+	_owner._focus_loaded_scene()
+
 func frame_selection() -> void:
-	if selection.ids.is_empty(): _owner._focus_loaded_scene()
-	else: _owner.camera.focus_on_aabb(selection.bounds())
+	if selection.ids.is_empty(): fit_visible_scene()
+	elif selection.has_visible_selection(): _owner.camera.focus_on_aabb(selection.bounds())
 
 func _input(event: InputEvent) -> void:
 	if not _configured or not event is InputEventKey or not event.pressed or event.echo: return
+	if _placement_tools != null and _placement_tools._drag != null: return
+	var fullscreen_shortcut: bool = event.keycode == KEY_F11 or (
+		event.keycode in [KEY_ENTER, KEY_KP_ENTER] and event.alt_pressed
+		and not event.ctrl_pressed and not event.meta_pressed)
 	if _modes.active:
-		if event.keycode in [KEY_F11,KEY_ESCAPE]: toggle_fullscreen()
+		if fullscreen_shortcut or event.keycode == KEY_ESCAPE: toggle_fullscreen()
 		elif event.keycode == KEY_F and not event.ctrl_pressed and not event.alt_pressed:
-			if event.shift_pressed: _owner._focus_loaded_scene()
+			if event.shift_pressed: fit_visible_scene()
 			else: frame_selection()
 		elif event.keycode in [KEY_UP,KEY_DOWN,KEY_LEFT,KEY_RIGHT,KEY_KP_1,KEY_KP_3,KEY_KP_5,KEY_KP_7]: return
 		get_viewport().set_input_as_handled()
 		return
-	if event.keycode not in [KEY_TAB, KEY_F11]: return
+	if event.keycode != KEY_TAB and not fullscreen_shortcut: return
 	var focus := get_viewport().gui_get_focus_owner()
 	if focus is LineEdit or focus is TextEdit: return
 	# Let modal dialogs and child tools own their input first.
@@ -470,6 +543,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if focus is LineEdit or focus is TextEdit: return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
+			KEY_Q, KEY_W, KEY_E:
+				if event.ctrl_pressed or event.alt_pressed or event.meta_pressed or not _toolbar.is_visible_in_tree(): return
+				_placement_tools.set_tool([KEY_Q, KEY_W, KEY_E].find(event.keycode))
 			KEY_F11: toggle_fullscreen()
 			KEY_TAB: toggle_tools()
 			KEY_ESCAPE:
@@ -477,7 +553,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				elif _preferences.tools_hidden: toggle_tools()
 				else: selection.clear()
 			KEY_F:
-				if event.shift_pressed: _owner._focus_loaded_scene()
+				if event.shift_pressed: fit_visible_scene()
 				else: frame_selection()
 			KEY_Z:
 				if not event.ctrl_pressed: return
@@ -493,15 +569,18 @@ func _unhandled_input(event: InputEvent) -> void:
 				_owner._ui_controller._on_save_project_pressed()
 			_: return
 		get_viewport().set_input_as_handled()
-	if _owner._scene_loading: return
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and _owner.camera.selection_enabled:
-		if event.pressed:
-			_left_pressed = _area.get_global_rect().has_point(event.position)
-			_press_position = event.position
-		elif _left_pressed:
-			_left_pressed = false
-			if event.position.distance_to(_press_position) <= 5.0:
-				pick(event.position, event.ctrl_pressed)
+
+func _on_viewport_click(position: Vector2, additive: bool) -> void:
+	if _configured and not _modes.active and not _owner._scene_loading:
+		if not _atmosphere_panel.pick(position): pick(position, additive)
+
+func _show_atmosphere() -> void:
+	_preferences.sidebar_open = true
+	_preferences.tools_hidden = false
+	_layout_changed()
+	_scene_tabs.current_tab = _atmosphere_panel.get_index()
+	_owner.visual_settings_window.hide()
+	_save()
 
 func pick(position: Vector2, additive: bool = false) -> void:
 	var camera: Camera3D = _owner.camera
@@ -514,14 +593,19 @@ func pick(position: Vector2, additive: bool = false) -> void:
 	# Non-fixture imported objects use their existing model bounds; no extra physics bodies.
 	for object_id in _owner._node_index:
 		var node: Node3D = _owner._node_index[object_id]
-		if str(node.get_meta("peraviz_type", "")) not in ["truss", "scene_object", "support"]: continue
-		if not _pick_bounds.has(object_id): _pick_bounds[object_id] = SceneSelection.object_bounds(node)
-		var intersection: Variant = (_pick_bounds[object_id] as AABB).intersects_ray(origin, direction)
+		if not node.is_visible_in_tree() or str(node.get_meta("peraviz_type", "")) not in ["truss", "scene_object", "support"]: continue
+		var placement := node.global_transform
+		var cached: Dictionary = _pick_bounds.get(object_id, {})
+		if cached.get("placement") != placement:
+			cached = {"placement": placement, "bounds": SceneSelection.object_bounds(node)}
+			_pick_bounds[object_id] = cached
+		var intersection: Variant = (cached.bounds as AABB).intersects_ray(origin, direction)
 		if intersection is Vector3 and origin.distance_to(intersection) < nearest:
 			nearest = origin.distance_to(intersection)
 			id = str(object_id)
 	var values: PackedStringArray = selection.ids.duplicate() if additive else PackedStringArray()
-	if not id.is_empty():
+	var picked_node := selection.node_for(id)
+	if picked_node != null and picked_node.is_visible_in_tree():
 		if values.has(id): values.remove_at(values.find(id))
 		else: values.append(id)
 	selection.select(values)

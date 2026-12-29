@@ -3,7 +3,10 @@ extends Window
 
 class_name VisualSettingsWindow
 
+signal manage_local_atmosphere
 signal project_dmx_reset
+const AppearanceProfiles = preload("res://scripts/rendering/appearance_profiles.gd")
+
 signal settings_changed(settings: Dictionary)
 
 const VisualSettingsMigration = preload("res://scripts/visual_settings_migration.gd")
@@ -15,14 +18,28 @@ const DebugGoboSettingsPanelScript = preload("res://scripts/ui/visual/debug_gobo
 const BeamPresentationOptionsScript = preload("res://scripts/ui/visual/beam_presentation_options.gd")
 const CUSTOM_PRESET_NAME := "Modified settings"
 
+const LOCAL_ATMOSPHERE = preload("res://scripts/runtime/local_atmosphere_settings.gd")
+const EXTINCTION = preload("res://scripts/runtime/atmospheric_extinction.gd")
+const SMOKE_DEFAULTS := preload("res://scripts/runtime/shared_fake_smoke.gd").DEFAULTS
+
 const DEFAULT_SETTINGS := {
-	"fake_smoke_enabled": false,
-	"fake_smoke_density": 1.0,
-	"fake_smoke_variation": 0.35,
-	"fake_smoke_scale_m": 12.0,
-	"fake_smoke_animation_speed": 0.03,
-	"fake_smoke_wind_direction_deg": 35.0,
-	"fake_smoke_wind_speed": 0.12,
+	LOCAL_ATMOSPHERE.KEY: LOCAL_ATMOSPHERE.DEFAULTS,
+	EXTINCTION.ENABLED: EXTINCTION.DEFAULTS[EXTINCTION.ENABLED],
+	EXTINCTION.COEFFICIENT: EXTINCTION.DEFAULTS[EXTINCTION.COEFFICIENT],
+	EXTINCTION.AMBIENT: EXTINCTION.DEFAULTS[EXTINCTION.AMBIENT],
+	"fake_smoke_enabled": SMOKE_DEFAULTS.fake_smoke_enabled,
+	"fake_smoke_density": SMOKE_DEFAULTS.fake_smoke_density,
+	"fake_smoke_variation": SMOKE_DEFAULTS.fake_smoke_variation,
+	"fake_smoke_scale_m": SMOKE_DEFAULTS.fake_smoke_scale_m,
+	"fake_smoke_animation_speed": SMOKE_DEFAULTS.fake_smoke_animation_speed,
+	"fake_smoke_wind_direction_deg": SMOKE_DEFAULTS.fake_smoke_wind_direction_deg,
+	"fake_smoke_wind_speed": SMOKE_DEFAULTS.fake_smoke_wind_speed,
+	"fake_smoke_field_mode": SMOKE_DEFAULTS.fake_smoke_field_mode,
+	"fake_smoke_turbulence": SMOKE_DEFAULTS.fake_smoke_turbulence,
+	"fake_smoke_sampling_quality": SMOKE_DEFAULTS.fake_smoke_sampling_quality,
+	"fake_smoke_directional_scattering_enabled": SMOKE_DEFAULTS.fake_smoke_directional_scattering_enabled,
+	"fake_smoke_anisotropy": SMOKE_DEFAULTS.fake_smoke_anisotropy,
+
 	"ambient_multiplier": 0.08,
 	"spot_multiplier": 1.0,
 	"footprint_multiplier": 0.6,
@@ -49,8 +66,8 @@ const DEFAULT_SETTINGS := {
 	"beam_gobo_alignment_rotation_deg": 0.0,
 	"beam_gobo_mirror_x": true,
 	"beam_gobo_mirror_z": false,
-	"lens_offset_m": 0.015,
-	"near_offset": 0.015,
+	"lens_offset_m": 0.0,
+	"near_offset": 0.0,
 	"lens_shift_x": 0.0,
 	"lens_shift_y": 0.0,
 	"beam_debug_optics": false,
@@ -219,6 +236,53 @@ func _ready() -> void:
 	_build_ui()
 	_apply_settings_to_controls()
 
+var _appearance: RefCounted
+var _displayed_haze := ""
+
+func bind_appearance(appearance: RefCounted, clock: DayNightEnvironmentController) -> void:
+	_appearance = appearance
+	_appearance.changed.connect(_sync_appearance)
+	clock.ambient_changed.connect(func() -> void:
+		if visible: _environment_panel.sync_appearance(_appearance.profile, _appearance.ambient(), _appearance.has_custom_cycle()))
+	_sync_appearance()
+
+func bind_performance(service: RefCounted) -> void:
+	var panel = preload("res://scripts/ui/visual/performance_panel.gd").new()
+	_tabs.add_child(panel)
+	panel.configure(service)
+	var indication := Label.new()
+	indication.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_backend_status.get_parent().add_child(indication)
+	_backend_status.get_parent().move_child(indication, _backend_status.get_index() + 1)
+	var refresh := func() -> void:
+		var state: Dictionary = service.snapshot()
+		var restrictions: PackedStringArray = []
+		for key in state.get("parameters", {}):
+			var row: Dictionary = state.parameters[key]
+			if row.authored != row.effective and panel.Registry.PARAMETERS[key].has("key"):
+				restrictions.append("%s · %s (%s)" % [panel.Registry.PARAMETERS[key].label, panel._format(key, row.effective), preload("res://scripts/ui/visual/performance_panel.gd").reason_label(row.source)])
+		indication.visible = not restrictions.is_empty()
+		indication.text = tr("Local restrictions apply. See effective values in Performance.")
+		indication.tooltip_text = "\n".join(restrictions)
+	service.snapshot_changed.connect(refresh)
+	refresh.call()
+
+func _sync_appearance() -> void:
+	if _appearance == null or _environment_panel == null: return
+	_environment_panel.sync_appearance(_appearance.profile, _appearance.ambient(), _appearance.has_custom_cycle())
+	var values := {}
+	var key: String = _appearance.haze_key()
+	if _displayed_haze != key and not _displayed_haze.is_empty():
+		values[_displayed_haze] = _settings[_displayed_haze]
+	if not key.is_empty(): values[key] = _appearance.haze_value(key)
+	_displayed_haze = key
+	for gain_key in AppearanceProfiles.GAINS: values[gain_key] = _appearance.gain(gain_key)
+	_renderer_panel.sync_sliders(values)
+
+func sync_local_atmosphere(settings: Dictionary) -> void:
+	_settings[LOCAL_ATMOSPHERE.KEY] = settings
+	if is_node_ready(): _fake_smoke_panel.sync_local_atmosphere(settings)
+
 func configure(initial_settings: Dictionary) -> void:
 	initial_settings = VisualSettingsMigration.migrate(initial_settings)
 	if initial_settings.is_empty():
@@ -236,6 +300,7 @@ func set_ui_visibility_policy(policy_script: Variant) -> void:
 		_debug_panel.visible = _is_debug_visible()
 
 func popup_settings() -> void:
+	_sync_appearance()
 	popup_centered()
 	grab_focus()
 
@@ -309,8 +374,9 @@ func _build_ui() -> void:
 	_tabs.add_child(_debug_panel)
 
 	_fake_smoke_panel = preload("res://scripts/ui/visual/fake_smoke_settings_panel.gd").new()
-	_fake_smoke_panel.name = "Fake Smoke"
+	_fake_smoke_panel.name = tr("Atmospheric Smoke")
 	_fake_smoke_panel.setting_changed.connect(_on_panel_setting_changed)
+	_fake_smoke_panel.manage_local_atmosphere.connect(func() -> void: manage_local_atmosphere.emit())
 	_tabs.add_child(_fake_smoke_panel)
 
 	var actions_row: HBoxContainer = HBoxContainer.new()
@@ -318,7 +384,7 @@ func _build_ui() -> void:
 	layout.add_child(actions_row)
 
 	var reset_button: Button = Button.new()
-	reset_button.text = "Reset"
+	reset_button.text = "Reset project visual settings"
 	reset_button.pressed.connect(_on_reset_pressed)
 	actions_row.add_child(reset_button)
 
@@ -334,6 +400,7 @@ func _apply_settings_to_controls() -> void:
 	_applying_controls = false
 	_apply_mode_to_panels()
 	_sync_quick_preset_selection()
+	_sync_appearance()
 
 func _sync_quick_preset_selection() -> void:
 	if _backend_status != null:
@@ -369,6 +436,8 @@ func _apply_mode_to_panels() -> void:
 		_renderer_panel.set_advanced_mode(advanced_enabled)
 	if _environment_panel != null:
 		_environment_panel.set_advanced_mode(advanced_enabled)
+	if _fake_smoke_panel != null:
+		_fake_smoke_panel.set_advanced_mode(advanced_enabled)
 	if _debug_panel != null:
 		_tabs.set_tab_hidden(_debug_panel.get_index(), not advanced_enabled)
 		_debug_panel.set_advanced_mode(advanced_enabled)
@@ -406,7 +475,19 @@ func _apply_quick_preset(preset_name: String) -> void:
 
 func _on_panel_setting_changed(key: String, value: Variant) -> void:
 	if _applying_controls: return
+	if _appearance != null:
+		if key == "appearance_ambient":
+			_appearance.set_ambient(float(value))
+			return
+		if key == _appearance.haze_key() and _appearance.has_haze_override():
+			_appearance.set_haze(float(value) / AppearanceProfiles.haze_max(key))
+			return
+		if AppearanceProfiles.GAINS.has(key) and _appearance.has_gain_override(key):
+			_appearance.set_gain(float(value), key)
+			return
 	_settings[key] = value
+	if _fake_smoke_panel != null and key in ["beam_render_mode", "beam_presentation"]:
+		_fake_smoke_panel.apply_settings(_settings)
 	_sync_quick_preset_selection()
 	_emit_settings_changed()
 
@@ -417,10 +498,12 @@ func _on_reset_pressed() -> void:
 	project_dmx_reset.emit()
 	_settings = DEFAULT_SETTINGS.duplicate(true)
 	_apply_settings_to_controls()
-	_emit_settings_changed()
+	_emit_settings_changed(true)
 
-func _emit_settings_changed() -> void:
-	settings_changed.emit(_settings.duplicate(true))
+func _emit_settings_changed(reset_project := false) -> void:
+	var changes := _settings.duplicate(true)
+	if not reset_project: changes.erase(LOCAL_ATMOSPHERE.KEY)
+	settings_changed.emit(changes)
 
 func _is_debug_visible() -> bool:
 	return _ui_visibility_policy != null and _ui_visibility_policy.is_module_visible(_ui_visibility_policy.MODULE_DEBUG)

@@ -16,6 +16,7 @@ func _load(wheel: String, pixels: bool = false, load_case: bool = false, selecte
 	var path: String = ProjectSettings.globalize_path("user://wheel_%s_%s_%s.mvr" % [wheel,pixels,load_case])
 	var args := PackedStringArray([ProjectSettings.globalize_path("res://tests/integration/generate_render_group_fixture.py"),path,"--wheel="+wheel])
 	if not selected_mode.is_empty(): args.append("--mode="+selected_mode)
+	if "--ring-render-timing" in OS.get_cmdline_user_args(): args.append("--benchmark-grid")
 	if pixels: args.append("--pixels")
 	if load_case: args.append("--load")
 	test.check(OS.execute("python3",args) == 0,"Representative standard Color-wheel MVR is generated")
@@ -62,16 +63,143 @@ func _check_shared_shaft() -> void:
 	test.check(absf(shaft.a-clampf(expected_intensity,0,50)*adapter._shaft_multiplier)<0.002,"Aggregate intensity includes exact physical Dimmer and Color gain without double scaling")
 	test.check(absf(shaft.r-physical[1])<0.001 and absf(shaft.g-physical[2])<0.001 and absf(shaft.b-physical[3])<0.001,"Uniform wheel Color reaches the real aggregate shader exactly once")
 
+func _check_ring_aperture(compiled: Dictionary, stage: String, offset: float = 0.0) -> void:
+	var diagnostics: Dictionary = adapter._render_bindings.counts(adapter)
+	var manifest: Dictionary = compiled["renderer_manifest"][0]
+	var native: Dictionary = manifest["render_group_diagnostics"]
+	test.check(diagnostics.godot_rejected_aggregates == 0 and diagnostics.godot_accepted_aggregates == diagnostics.visible_aggregate_shafts,
+		"Every admitted aggregate is exercised in production for " + stage)
+	var projected := 0
+	var aura := 0
+	for target: Dictionary in manifest.targets:
+		if target.get("semantic") != "beam_profile": continue
+		var optics: Dictionary = target.beam_optical_profile
+		if optics.has_projected_beam:
+			projected += 1
+			test.check_close(optics.official_beam_radius_m, 0.018, 0.00001, "Compiled physical pixel radius")
+		else:
+			aura += 1
+			test.check(optics.beam_type == "None" and is_equal_approx(optics.official_beam_radius_m, 0.145),
+				"The 145 mm plate stays outside projected aperture compilation")
+	test.check(projected == 50 and aura <= 1, "Native manifest preserves the 50 projected optical elements")
+	if adapter._render_bindings.rows.is_empty():
+		test.check(false, "Fixture has a renderer row")
+		return
+	var row: RefCounted = adapter._render_bindings.rows[0]
+	var handle: RefCounted = row.output.lights[0]
+	var near: float = handle.beam.get_instance_shader_parameter("topology_near_radius")
+	var origin := Vector3.ZERO
+	var axis: Vector3 = -handle.light.global_basis.z.normalized()
+	var members_valid := true
+	for index in row.members:
+		var member: RefCounted = adapter._outputs[index].lights[0]
+		var aperture: Dictionary = member.light.get_meta("peraviz_beam_radius_diagnostics")
+		members_valid = members_valid and member.projected and is_equal_approx(aperture.official_beam_radius_m, 0.018) and is_equal_approx(aperture.render_near_radius_m, 0.018)
+		members_valid = members_valid and axis.dot(-member.light.global_basis.z.normalized()) > 0.99999
+		origin += member.light.global_position
+	test.check(members_valid and row.members.size() == 50, "Only the fifty coplanar 18 mm optical apertures are projected")
+	test.check(handle.light.position.is_equal_approx(handle.projection.base_transform.origin + axis_to_local(handle.light, axis) * offset), "Shaft starts at the native anchor plus the saved optical offset")
+	test.check(handle.light.global_position.distance_to(origin / 50.0) < 0.0001, "Aggregate and members share the emitting plane and optical center")
+	test.check(is_equal_approx(near, 0.142) and is_equal_approx(handle.projection.lens_radius, near), "Production aggregate shader keeps its 142 mm aperture through " + stage)
+	var material: ShaderMaterial = handle.beam.material_override
+	print("RING_APERTURE ", JSON.stringify({"stage": stage, "native": native, "godot_admitted": diagnostics.godot_accepted_aggregates,
+		"godot_rejections": diagnostics.godot_binding_rejections, "compiled_projected": projected, "compiled_aura": aura,
+		"visible_aggregates": diagnostics.visible_aggregate_shafts,
+		"visible_members": diagnostics.visible_member_shafts, "radius_m": near, "origin": str(handle.light.position),
+		"axis": str(axis), "offset_m": offset, "depth_feather_m": material.get_shader_parameter("wash_intersection_width")}))
+
+func axis_to_local(light: SpotLight3D, direction: Vector3) -> Vector3:
+	return (light.get_parent() as Node3D).global_basis.inverse() * direction
+
+func _benchmark_rings() -> void:
+	if DisplayServer.get_name() == "headless":
+		test.check(false, "Ring benchmark requires a real render window")
+		return
+	root.mode = Window.MODE_WINDOWED
+	root.size = Vector2i(640, 360)
+	var camera: Camera3D = app.camera
+	camera.global_position = Vector3(7.5, 3.8, 8.5)
+	camera.look_at(Vector3(1.7, 1.4, -0.8))
+	var viewport := root.get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(viewport, true)
+	var beam: MeshInstance3D = adapter._render_bindings.aggregate_outputs()[0].lights[0].beam
+	var shader: Shader = beam.material_override.shader
+	var corrected := shader.code
+	var finite_branch := "if (shaft_aperture_width_squared > 0.0 && !has_gobo_energy && use_normalized_gobo_topology)"
+	test.check(finite_branch in corrected, "Benchmark uses the real soft shaft shader")
+	if finite_branch not in corrected: return
+	var original_profile := corrected.replace(finite_branch, "if (false)")
+	for phase in ["angular", "finite", "finite", "angular"]:
+		shader.code = corrected if phase == "finite" else original_profile
+		await _measure_ring_render(viewport, phase)
+	shader.code = corrected
+
+func _measure_ring_render(viewport: RID, phase: String) -> void:
+	var cpu := PackedFloat32Array()
+	var gpu := PackedFloat32Array()
+	for frame in range(60):
+		await RenderingServer.frame_post_draw
+		if frame < 20: continue
+		var render_time := RenderingServer.viewport_get_measured_render_time_gpu(viewport)
+		if render_time <= 0.0: continue
+		cpu.append(RenderingServer.viewport_get_measured_render_time_cpu(viewport))
+		gpu.append(render_time)
+	cpu.sort()
+	gpu.sort()
+	test.check(not gpu.is_empty() and adapter.diagnostics().visible_aggregate_shafts == 20, "Representative render benchmark measures twenty active aggregate shafts")
+	if not gpu.is_empty():
+		print("RING_RENDER_TIMING ", JSON.stringify({"engine": RenderingServer.get_video_adapter_name(), "phase": phase,
+			"cpu_median_ms": cpu[cpu.size() >> 1], "gpu_timer_median_ms": gpu[gpu.size() >> 1],
+			"draw_calls": root.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME),
+			"viewport": str(root.size), "instanced_lenses": adapter.diagnostics().get("gpu_lens_instances", 0), "samples": gpu.size()}))
+
+func _check_ring_restore() -> void:
+	var source := ProjectSettings.globalize_path("user://wheel_basic_false_true.mvr")
+	var path := ProjectSettings.globalize_path("user://ring-optical-restore.pvz")
+	var saved: Dictionary = app._project_archive.save_project(path, source, "ring aperture",
+		{"gobo_scale": 1.0, "beam_softness": 0.32, "beam_radial_falloff": 1.25, "beam_longitudinal_falloff": 1.1,
+		"beam_multiplier": 20.0, "near_offset": 0.015, "lens_offset_m": 0.015, "enable_realtime_spotlights": false}, {}, {})
+	test.check(saved.ok, "Save an archive with representative legacy optical settings")
+	if not saved.ok: return
+	await app._open_project(path)
+	service = app._fixture_light_apply_service
+	runtime = app._dmx_controller._dmx_fixture_runtime
+	adapter = service._dense_adapter
+	test.check(app._active_beam_presentation == 1 and is_equal_approx(app._visual_settings.wash_intersection_width_m, 0.5), "Archive restores Vector Gobo Prism and the default 0.50 m intersection feather")
+	await _apply()
+	_check_ring_aperture(app._loader.compile_visual_runtime_scene(0), "PVZ reopen and incoming state", 0.015)
+
 func _run() -> void:
-	test.check(change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene")) == OK,"Normal application scene loads")
+	test.check(change_scene_to_file("res://test.tscn") == OK,"Normal Viewer scene loads")
 	await process_frame
 	await process_frame
 	app = current_scene
+	var deadline := Time.get_ticks_msec() + 20000
+	while not app.startup_initialized and Time.get_ticks_msec() < deadline:
+		await process_frame
+	if not app.startup_initialized:
+		test.check(false, "Viewer startup completes")
+		test.finish(self)
+		return
 	app._visual_settings["enable_realtime_spotlights"] = false
 	app._visual_settings["beam_presentation"] = 1
 	app._visual_settings["beam_render_mode"] = 0
 	app._update_beam_renderer_mode(true)
 	dmx.resize(512)
+	if "--ring-render-timing" in OS.get_cmdline_user_args():
+		await _load("basic",false,true,"BasicControls")
+		for f in range(20):
+			dmx[f*16] = 200
+			dmx[f*16+3] = 160
+			for color in range(3): dmx[f*16+4+color] = 255
+		await _apply()
+		_check_ring_aperture(app._loader.compile_visual_runtime_scene(0), "20-head benchmark")
+		await _benchmark_rings()
+		app._clear_scene()
+		app.queue_free()
+		await process_frame
+		test.finish(self)
+		return
 	await _load("select",false,true)
 	var sizes: Dictionary = adapter.diagnostics()
 	test.check(sizes["physical_outputs"] == 1000 and sizes["render_rows"] == 20 and sizes["aggregated_members"] == 1000 and sizes["control_groups"] == 20,"Twenty normal-imported Color-wheel heads retain 1000 physical outputs and bind 20 real aggregates")
@@ -189,6 +317,11 @@ func _run() -> void:
 	var ring_aggregate: SpotLight3D = adapter._render_bindings.aggregate_outputs()[0].lights[0].light
 	test.check(is_equal_approx(adapter._native.physical_values(0)[9],adapter._render_bindings.aggregate_outputs()[0].lights[0].projection.source_full_angle_deg),"Live shared Zoom remains exact on the ring aggregate")
 	_check_shared_shaft()
+	_check_ring_aperture(compiled, "shared Zoom")
+	adapter.refresh_renderer()
+	_check_ring_aperture(compiled, "renderer refresh and held DMX")
+	await _check_ring_restore()
+	ring_aggregate = adapter._render_bindings.aggregate_outputs()[0].lights[0].light
 	await _load("basic",false,false,"Basic")
 	test.check(not is_instance_valid(ring_aggregate) and adapter.diagnostics()["render_rows"] == 2,"Scene replacement retires old aggregate resources while Basic keeps efficient shaft presentation")
 	compiled = app._loader.compile_visual_runtime_scene(0)
@@ -240,6 +373,17 @@ func _run() -> void:
 		var channel: int = 0 if physical[1]>0.99 else 1 if physical[2]>0.99 else 2
 		colors[channel] = int(colors.get(channel,0))+1
 	test.check(colors.get(0,0)==14 and colors.get(1,0)==16 and colors.get(2,0)==20,"All three independently controlled rings retain exact physical membership and RGB")
+	for cue in [[0, 0, 255, 20], [255, 0, 0, 14]]:
+		dmx[4] = cue[0]
+		dmx[8] = cue[1]
+		dmx[12] = cue[2]
+		await _apply()
+		var active := 0
+		for output in adapter._outputs:
+			if output.lights[0].projected and adapter._native.physical_values(output.index)[6] > 0.0:
+				active += 1
+		test.check(active == cue[3] and adapter.diagnostics().visible_aggregate_shafts == 1, "Ring-only cues retain physical emitting identities and a single presentation envelope")
+		_check_ring_aperture(app._loader.compile_visual_runtime_scene(0), "ring-only cue", 0.015)
 	await _load("basic",false,false,"Seated")
 	test.check(adapter.diagnostics()["render_rows"] == 2 and adapter.diagnostics()["control_groups"] == 2,"Returning to a supported selected mode compiles fresh shared authority and geometry")
 	await _load("basic",false,false,"BrokenControls")

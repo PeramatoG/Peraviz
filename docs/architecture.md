@@ -398,6 +398,8 @@ reverse record slots, avoiding per-emitter global target scans. Opt-in runtime t
 emits `[PeravizLiveSettings]` timings and constant-time ownership deltas; no-op
 settings transactions perform no renderer work.
 
+[Canonical placement commands](scene-editing-architecture.md) update indexed roots and their native SceneModel projection. The presentation graph retains its fixture-local control, renderer and transport ownership.
+
 ## Invariants and limitations
 
 - Structural setup and live updates remain separate.
@@ -443,3 +445,13 @@ Standard per-fixture Pan/Tilt inversion is MVR-owned (`DMXInvertPan`,
 Current importer interfaces do not expose it. Its future native evaluation must
 invert resolved, bit-depth-aware DMX before physical conversion. UI layout and
 transient selection never become canonical MVR/PVZ fixture data.
+
+[Performance settings](PERFORMANCE_SETTINGS.md) apply local presentation constraints after Appearance composition and before the existing visual settings consumers. Device preferences and temporary leases stay outside the project.
+
+The [Performance Monitor and Diagnostics](PERFORMANCE_DIAGNOSTICS.md) share viewport timing with the CLI trace. Benchmark-owned renderer leases are scoped to a single scene generation and stay outside project and fixture state.
+
+### Atmospheric presentation ownership
+
+The project settings migration fills historical smoke omissions before performance composition. SharedFakeSmoke owns the application textures. The first Vector Prism binding or a variable local scene volume requests the composed field. LocalAtmosphereRendering publishes a maximum of four inverse boxes and optical and flow parameters on changes. LocalAtmospherePanel sends valid field changes through document validation. Native history groups consecutive edits and the handles preview transforms directly through the extinction owner without changing authored settings. Its handles use the placement gizmo projection and drag constraints. On release the document service commits a single versioned project snapshot, then the existing settings path updates shader slots and reuses either lightweight Ground Fog box meshes or optional native FogVolumes by UUID. Lightweight banks expand a runtime copy of the horizontal bounds for consistent mesh, shaft and transmission clipping. They reuse the shared field at three fixed local samples. The spare flow component selects bank shading and encodes light pickup. The standard scene archive and native lighting plans are unchanged. See [local atmosphere](LOCAL_ATMOSPHERE_VOLUMES.md).
+
+Custom Footprints retain the shared circumscribed mesh, one material per optical output, native energy and visibility admission and the existing receiver broad phase. When known receiver bounds intersect the raster AABB, the closest point on those bounds must also reach the projector's world-space fade sphere. This additional check runs on bounds changes, with a conservative margin. Unknown bounds retain full range.

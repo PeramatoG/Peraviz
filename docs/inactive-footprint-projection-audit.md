@@ -145,7 +145,7 @@ whole 27–29 FPS result or change shutter frequency mapping.
 
 ## Reproduce and verify
 
-Use the pinned Godot 4.7.1 and a Debug native build. For the generated CPU probe:
+Use the pinned Godot editor and a Debug native build. For the generated CPU probe:
 
 ```sh
 "$GODOT_BIN" --headless --audio-driver Dummy --rendering-method forward_plus --path . \

@@ -61,7 +61,13 @@ input->stop();
   without copying the payload. The first accepted packet initializes even a
   zero state. Missing scene slots compare as zero. Each dirty ID delivers its
   latest state once. `held_states()` supports setup replay without consuming
-  dirty data. Widening a mask requires fresh data.
+  dirty data. Ordinary subscription replacement invalidates a held snapshot
+  when the mask grows.
+- Activation uses `set_activation_subscription()` to preserve pending data for
+  continuously subscribed consumers and mark the order boundary atomically.
+  Watched universes publish the first subsequent packet even if unchanged and
+  report length changes. Compare `accepted_order` within `accepted_session`.
+  Never combine partial inputs across sessions or count replay as fresh input.
 - `last_rx_us` uses steady-clock microseconds. Sequence is adapter metadata.
   `SourceId` is opaque within a receiver. The Art-Net adapter packs host-order
   IPv4 and UDP port into it. Optional IPv4/port fields in `DmxUniverseMetadata`

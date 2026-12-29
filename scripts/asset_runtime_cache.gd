@@ -60,7 +60,8 @@ func clear() -> void:
 # keeps the existing per-instance preparation for mutable/special material state.
 func static_double_sided(source: Material) -> Material:
 	if source != null and (not source is StandardMaterial3D or source.resource_local_to_scene or source.emission_enabled or source.next_pass != null or source.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED): return null
-	var key: Variant = source if source != null else "default"
+	var key: Variant = source
+	if source == null: key = "default"
 	if _static_double_sided.has(key): return _static_double_sided[key]
 	if source != null:
 		for slot in range(BaseMaterial3D.TEXTURE_MAX):

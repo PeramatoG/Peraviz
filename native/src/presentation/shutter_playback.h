@@ -50,6 +50,30 @@ public:
         force_[owner]|=force;
         if (!nominated_[owner]) { nominated_[owner]=1; dirty_.push_back(owner); }
     }
+    // Remove an output from periodic sampling while preserving surviving shared members.
+    void suspend(uint32_t owner) {
+        if (owner>=by_owner_.size()) return;
+        for (uint32_t slot:by_owner_[owner]) {
+            auto &authority=authorities_[slot];
+            authority.owners.erase(std::remove(authority.owners.begin(),authority.owners.end(),owner),authority.owners.end());
+            --associations_;
+            if (authority.active_slot>=0) {
+                activity(owner,false);
+                if (authority.owners.empty()) {
+                    const uint32_t last=active_.back();
+                    active_[authority.active_slot]=last; authorities_[last].active_slot=authority.active_slot;
+                    active_.pop_back(); authority.active_slot=-1;
+                }
+            }
+            if (authority.owners.empty()) {
+                authority.p={}; authority.value=1; authority.dirty=false;
+                dirty_authorities_.erase(std::remove(dirty_authorities_.begin(),dirty_authorities_.end(),slot),dirty_authorities_.end());
+            }
+        }
+        by_owner_[owner].clear(); envelopes_[owner]=1;
+        dirty_.erase(std::remove(dirty_.begin(),dirty_.end(),owner),dirty_.end());
+        nominated_[owner]=force_[owner]=0;
+    }
     // Replays retained shutter-owned resources after reconfiguration, without restarting their shared controls.
     void invalidate() { ++invalidations_; for (const auto &[id,owner]:owners_) if (!by_owner_[owner].empty()) nominate(owner,true); }
     // Admits native authority IDs/seeds, not inferred equality of values or physical geometry identity.

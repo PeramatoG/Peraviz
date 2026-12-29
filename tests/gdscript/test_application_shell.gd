@@ -7,6 +7,7 @@ func _initialize() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
+	var project_hash := FileAccess.get_sha256("res://project.godot")
 	root.mode = Window.MODE_WINDOWED
 	root.size = Vector2i(1366, 768)
 	var preferences_path := UserPreferences.SETTINGS_FILE_PATH
@@ -61,8 +62,29 @@ func _run() -> void:
 	test.check(not shell._toolbar.visible and not shell._cube.visible, "Distraction-free hides viewport tools and navigation cube")
 	shell.toggle_tools()
 	test.check(not shell._left.visible and not shell._right.visible and shell._toolbar.visible, "Restore respects individually hidden panels")
+	shell.toggle_tools()
+	app.visual_settings_window.manage_local_atmosphere.emit()
+	test.check(shell._left.visible and shell._scene_tabs.get_current_tab_control() == shell._atmosphere_panel,
+		"Atmosphere shortcut opens the region editor even from the distraction-free workspace")
+	shell._scene_tabs.current_tab = 0
 	shell.reset_layout()
-	for resolution in [Vector2i(1366, 768), Vector2i(1920, 1080), Vector2i(2560, 1440)]:
+	var presenter: StatusPresenter = app._status_presenter
+	var toast := presenter._toast_label
+	var long_warning := "Long patch warning. ".repeat(100)
+	presenter.show_toast("Saved")
+	test.check(is_equal_approx(presenter._toast_timer.wait_time, 2.6), "Information uses the short duration")
+	presenter.notify("Rejected edit", StatusPresenter.Severity.ERROR)
+	presenter.notify("Lower-priority success", StatusPresenter.Severity.INFO)
+	test.check(toast.text == "Rejected edit" and is_equal_approx(presenter._toast_timer.wait_time, 7.8)
+		and toast.modulate == preload("res://scripts/ui/ui_palette.gd").ERROR, "Errors remain visible for the full duration")
+	presenter._toast_timer.timeout.emit()
+	presenter.notify(long_warning, StatusPresenter.Severity.WARNING)
+	test.check(is_equal_approx(presenter._toast_timer.wait_time, 5.2), "Warnings use the intermediate duration")
+	test.check(not project_hash.is_empty() and FileAccess.get_sha256("res://project.godot") == project_hash,
+		"Runtime layout and preference changes preserve project.godot bytes")
+	presenter._toast_timer.stop()
+	test.check(toast.modulate == preload("res://scripts/ui/ui_palette.gd").AMBER and toast.tooltip_text == long_warning, "Warnings stay amber and overflow retains the full message")
+	for resolution in [Vector2i(960, 720), Vector2i(1366, 768), Vector2i(1920, 1080), Vector2i(2560, 1440)]:
 		for scale in [1.0, 1.25, 1.5]:
 			root.size = resolution
 			root.content_scale_factor = scale
@@ -70,12 +92,62 @@ func _run() -> void:
 			await process_frame
 			test.check(shell._area.size.x >= 280, "Viewport retains practical minimum across desktop sizes and UI scales")
 			test.check(shell._row.get_global_rect().end.x <= root.get_visible_rect().end.x + 1, "Essential toolbar fits at all tested desktop sizes and UI scales")
+			var footer_rect := shell._status_bar.get_global_rect()
+			var toast_rect := toast.get_global_rect()
+			test.check(
+				footer_rect.encloses(toast_rect) and toast.horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER
+					and absf(toast_rect.get_center().x - footer_rect.get_center().x) <= 1.0,
+				"Notifications stay centered within the footer across desktop sizes and UI scales"
+			)
+			test.check(
+				not toast_rect.intersects(app.status_label.get_global_rect()) and not toast_rect.intersects(shell._fps.get_global_rect()),
+				"A long notification keeps clear of scene status and FPS"
+			)
+	shell._fps.hide()
+	await process_frame
+	await process_frame
+	test.check(absf(toast.get_global_rect().get_center().x - shell._status_bar.get_global_rect().get_center().x) <= 1.0, "Hiding FPS preserves the notification center")
+	shell._fps.show()
+	presenter._toast_timer.timeout.emit()
+	test.check(not toast.visible, "The notification hides on timeout")
+	await process_frame
+	await process_frame
+	var footer_height := shell._status_bar.size.y
+	var viewport_height := shell._area.size.y
+	var mode_warnings: Array = []
+	mode_warnings.resize(150)
+	mode_warnings.fill("ChannelSet WheelSlotIndex must identify an existing one-based slot in the linked wheel.")
+	for index in range(20): mode_warnings.append("Compatibility issue %d" % index)
+	presenter.notify_warnings(mode_warnings)
+	await process_frame
+	await process_frame
+	test.check(toast.get_line_count() == 1 and toast.text.begins_with("170 warnings") and toast.tooltip_text.contains("×150")
+		and toast.tooltip_text.get_slice_count("\n") == 9, "Repeated mode warnings use one footer line and a bounded grouped tooltip")
+	test.check(is_equal_approx(shell._status_bar.size.y, footer_height) and is_equal_approx(shell._area.size.y, viewport_height),
+		"Many warnings leave both footer and viewport heights unchanged")
+	test.check(presenter._warning_dialog == null, "Warnings do not open a dialog automatically")
+	var inspect := InputEventMouseButton.new()
+	inspect.button_index = MOUSE_BUTTON_LEFT
+	inspect.pressed = true
+	toast.gui_input.emit(inspect)
+	test.check(presenter._warning_dialog.visible and presenter._warning_report.text.contains("Compatibility issue 19"),
+		"Opening warning details provides the complete grouped report")
+	presenter._warning_dialog.hide()
+	presenter.notify("One error\nMore details", StatusPresenter.Severity.ERROR)
+	test.check(toast.text == "One error" and toast.tooltip_text == "One error\nMore details", "Multiline errors stay on one footer line")
 	root.content_scale_factor = 1.0
 	root.size = Vector2i(1366, 768)
 	await process_frame
 	await process_frame
 	test.check(app._dmx_controller.start_dmx(), "Art-Net starts from the existing production controller")
-	var receiver_button: Button = shell._row.get_node("ArtNetToggle")
+	var receiver_button: Button = shell._receiver_button
+	var workspace: Node = shell._left_button.get_parent()
+	test.check(workspace.get_children() == [shell._left_button, shell._right_button, shell._tools_button, shell._fullscreen_button],
+		"Workspace controls keep panel toggles adjacent")
+	test.check(receiver_button.get_parent() == app._status_presenter._badge_row.get_parent(),
+		"Art-Net toggle and receiver status stay in one group")
+	test.check(shell._toolbar_menus.get_children().map(func(control: MenuButton) -> String: return control.text)
+		== ["File", "Edit", "View", "Tools"], "Menus keep document and view order")
 	test.check(receiver_button.button_pressed, "Toolbar reflects running receiver")
 	app._on_dmx_status_changed(true, false)
 	test.check(app._status_presenter._badge_labels["DMX"].text.contains("Listening") and app._status_presenter._badge_labels["DMX"].modulate == preload("res://scripts/ui/ui_palette.gd").AMBER, "Running without packets is amber Listening")
@@ -104,10 +176,14 @@ func _run() -> void:
 	app._node_index["fixture-uuid"] = fixture
 	app._scene_registry.register_fixture("fixture-uuid", fixture)
 	shell.publish_scene()
+	shell.explorer.set_mode(1)
 	test.check(shell.explorer._items["fixture-uuid"].get_parent() == shell.explorer._items["group-uuid"], "Explorer preserves imported hierarchy")
 	shell.selection.select(PackedStringArray(["fixture-uuid"]))
 	test.check(shell.explorer._items["fixture-uuid"].is_selected(0), "Application selection synchronizes explorer")
-	test.check(shell.inspector._details.text.contains("DMX Mode") and shell.inspector._details.text.contains("Unavailable in this preview"), "Inspector supports missing/unbound fixtures and never invents inversion")
+	test.check(shell.inspector._mode_field.visible and shell.inspector._mode_field._choice.disabled
+		and not shell.inspector._mode_field._hint.text.is_empty()
+		and shell.inspector._details.text.contains("Unavailable in this preview"),
+		"Inspector diagnoses unavailable modes and never invents inversion")
 	test.check(not shell.inspector._details.text.contains("UUID:") and not shell.explorer._items["fixture-uuid"].get_tooltip_text(0).contains("fixture-uuid"), "Normal identification hides internal UUIDs")
 	shell.inspector.show_object_uuids = true
 	shell.inspector.refresh([])
@@ -120,7 +196,7 @@ func _run() -> void:
 	shell.explorer.tree.deselect_all()
 	shell.explorer._items["group-uuid"].select(0)
 	shell.explorer._picked(shell.explorer._items["group-uuid"], 0, true)
-	test.check(shell.selection.ids == PackedStringArray(["group-uuid"]) and not shell.inspector._details.text.contains("DMX Mode"), "Explorer selects different object types with applicable inspector properties")
+	test.check(shell.selection.ids == PackedStringArray(["group-uuid"]) and not shell.inspector._mode_field.visible, "Explorer selects different object types with applicable inspector properties")
 	shell.selection.select(PackedStringArray(["fixture-uuid", "group-uuid"]))
 	test.check(shell.inspector._details.text.contains("2 objects selected"), "Multiple selection has a read-only inspector state")
 	shell.selection.clear()
@@ -143,32 +219,35 @@ func _run() -> void:
 	test.check(shell.selection.ids == PackedStringArray(["fixture-uuid"]), "Viewport mouse click selects fixture through normal unhandled input")
 	test.check(not app.camera._is_dragging() and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "Selection clicks never capture mouse for orbit")
 	var select_button: Button = shell._toolbar.get_node("Select")
-	_click(select_button.get_global_rect().get_center())
-	test.check(not select_button.button_pressed and not app.camera.selection_enabled, "Select toggles off through real GUI input")
 	var selected_before: PackedStringArray = shell.selection.ids.duplicate()
-	for shift_pan in [false,true]:
-		var yaw_before: float = app.camera.target_yaw
-		var position_before: Vector3 = app.camera.target_position
-		var navigation_press := InputEventMouseButton.new()
-		navigation_press.button_index = MOUSE_BUTTON_LEFT
-		navigation_press.pressed = true
-		navigation_press.position = clicked_pixel
-		navigation_press.shift_pressed = shift_pan
-		root.push_input(navigation_press,true)
-		var navigation_motion := InputEventMouseMotion.new()
-		navigation_motion.position = clicked_pixel+Vector2(24,10)
-		navigation_motion.relative = Vector2(24,10)
-		navigation_motion.shift_pressed = shift_pan
-		root.push_input(navigation_motion,true)
-		if shift_pan:
-			test.check(app.camera.target_position != position_before and app.camera.target_yaw == yaw_before, "Select off permits direct Shift+left pan without orbit")
-		else:
-			test.check(app.camera.target_yaw != yaw_before, "Select off permits direct left-drag orbit")
-		navigation_press.pressed = false
-		navigation_press.position = Vector2(20,120)
-		root.push_input(navigation_press,true)
-		test.check(not app.camera._is_dragging() and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "Left navigation release over a dock frees the mouse")
-		test.check(shell.selection.ids == selected_before and not shell._left_pressed, "Navigation never changes or starts a scene selection")
+	for select_enabled in [true, false]:
+		if not select_enabled:
+			_click(select_button.get_global_rect().get_center())
+			test.check(not select_button.button_pressed and not app.camera.selection_enabled, "Select toggles off through real GUI input")
+		for shift_pan in [false,true]:
+			var yaw_before: float = app.camera.target_yaw
+			var position_before: Vector3 = app.camera.target_position
+			var navigation_press := InputEventMouseButton.new()
+			navigation_press.button_index = MOUSE_BUTTON_LEFT
+			navigation_press.pressed = true
+			navigation_press.position = clicked_pixel
+			navigation_press.shift_pressed = shift_pan
+			root.push_input(navigation_press,true)
+			var navigation_motion := InputEventMouseMotion.new()
+			navigation_motion.position = clicked_pixel+Vector2(24,10)
+			navigation_motion.relative = Vector2(24,10)
+			navigation_motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+			navigation_motion.shift_pressed = shift_pan
+			root.push_input(navigation_motion,true)
+			if shift_pan:
+				test.check(app.camera.target_position != position_before and app.camera.target_yaw == yaw_before, "Shift+left drag pans in either selection mode")
+			else:
+				test.check(app.camera.target_yaw != yaw_before, "Left drag orbits in either selection mode")
+			navigation_press.pressed = false
+			navigation_press.position = Vector2(20,120) if shift_pan else clicked_pixel
+			root.push_input(navigation_press,true)
+			test.check(not app.camera._is_dragging() and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "Releasing over the press point or a dock frees the mouse")
+			test.check(shell.selection.ids == selected_before and not app.camera._pending_left_click, "Navigation never changes or starts a scene selection")
 	var navigation_key := InputEventKey.new()
 	navigation_key.keycode = KEY_RIGHT
 	navigation_key.pressed = true
@@ -263,6 +342,17 @@ func _run() -> void:
 	test.check(not shell._modes.active and root.size == old_size and root.position == old_position and root.mode == old_mode, "Escape restores window geometry and mode")
 	test.check(shell._windows[0].visible and shell._fps.is_visible_in_tree() and app._user_preferences.show_fps, "Exit restores auxiliary windows and the FPS preference")
 	shell._windows[0].hide()
+	var alt_enter := InputEventKey.new()
+	alt_enter.keycode = KEY_ENTER
+	alt_enter.alt_pressed = true
+	alt_enter.pressed = true
+	root.push_input(alt_enter, true)
+	await process_frame
+	var native_fullscreen := DisplayServer.get_name() == "headless" or root.mode == Window.MODE_FULLSCREEN
+	test.check(shell._modes.active and native_fullscreen and not root.always_on_top, "Alt+Enter enters non-exclusive fullscreen without raising the window above other apps")
+	root.push_input(alt_enter, true)
+	await process_frame
+	test.check(not shell._modes.active and root.mode == old_mode and not root.always_on_top, "Alt+Enter restores the normal window and its stacking")
 	shell.toggle_tools()
 	shell.toggle_fullscreen()
 	await process_frame

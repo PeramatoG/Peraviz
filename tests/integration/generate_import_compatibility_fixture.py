@@ -41,6 +41,12 @@ def generate(path: Path, case='supported'):
     modes += mode('BreakTwo','Base',direct.replace('Offset="4"','DMXBreak="2" Offset="4"'))
     modes += mode('Overwrite','Panel',channel(1,'Dimmer','Pixel',extra='DMXBreak="Overwrite"'))
     modes += mode('AmbiguousReference','Panel',channel(1,'Dimmer','Pixel'))
+    if case == 'virtual_offsets':
+        virtual = ''.join(channel(1, 'Dimmer', 'Base').replace(' Offset="1"', offset)
+                          for offset in ['', ' Offset="None"', ' Offset=""', ' Offset="  "'])
+        modes += mode('VirtualOffsets', 'Base', direct + virtual)
+    if case == 'invalid_offset':
+        modes += mode('InvalidOffset', 'Base', direct.replace('Offset="1,2"', 'Offset="1,0"'))
     # Referenced source geometry remains unchanged; this variant demonstrates remapping deferral.
     if case == 'reference_offset': geometries = geometries.replace('{-0.2,0,0}"/>','{-0.2,0,0}"><Break DMXBreak="1" DMXOffset="9"/></GeometryReference>')
     wheels = '<Wheels><Wheel Name="Pattern"><Slot Name="Open"/><Slot Name="Mask" MediaFileName="pattern"/></Wheel></Wheels>'
@@ -57,6 +63,8 @@ def generate(path: Path, case='supported'):
     if case == 'duplicate_break': addresses[1] += '<Address break="0">5.101</Address>'
     if case == 'nonprimary_break': addresses[1] = '<Address break="7">1067</Address>'
     if case == 'gdtf_break': selected[1] = 'BreakTwo'
+    if case == 'virtual_offsets': selected[1] = 'VirtualOffsets'
+    if case == 'invalid_offset': selected[1] = 'InvalidOffset'
     if case == 'overwrite': selected[2] = 'Overwrite'
     if case == 'ambiguous_reference': selected[2] = 'AmbiguousReference'
     if case == 'copatched': addresses[1] = addresses[0]
@@ -98,6 +106,6 @@ def generate(path: Path, case='supported'):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('path',type=Path)
-    parser.add_argument('--case',default='supported',choices=['supported','multiple_breaks','duplicate_break','nonprimary_break','gdtf_break','overwrite','ambiguous_reference','reference_offset','copatched','multibreak','numbered_references','multibreak_async'])
+    parser.add_argument('--case',default='supported',choices=['supported','multiple_breaks','duplicate_break','nonprimary_break','gdtf_break','overwrite','ambiguous_reference','reference_offset','copatched','multibreak','numbered_references','multibreak_async','virtual_offsets','invalid_offset'])
     args = parser.parse_args()
     generate(args.path,args.case)

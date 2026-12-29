@@ -1,6 +1,6 @@
 extends RefCounted
 
-const LIMITS := [30, 60, 120, 0]
+const LIMITS = preload("res://scripts/runtime/performance_parameters.gd").FPS_LIMITS
 
 # Godot consumes engine FPS flags before exposing OS.get_cmdline_args().
 static func has_command_line_override() -> bool:
@@ -9,9 +9,12 @@ static func has_command_line_override() -> bool:
 	# A nonzero engine cap must also survive startup without the native extension.
 	return Engine.max_fps != int(ProjectSettings.get_setting("application/run/max_fps", 0))
 
-static func install(popup: PopupMenu, preferences: UserPreferences) -> void:
+static func apply_cap(limit: int, overridden: bool) -> void:
+	if not overridden and Engine.max_fps != limit: Engine.max_fps = limit
+
+static func install(popup: PopupMenu, preferences: UserPreferences, performance: RefCounted = null) -> void:
 	var overridden := has_command_line_override()
-	if not overridden: Engine.max_fps = preferences.fps_limit
+	if performance == null: apply_cap(preferences.fps_limit, overridden)
 	var limits := PopupMenu.new()
 	limits.name = "FrameRateLimit"
 	popup.add_child(limits)
@@ -22,10 +25,17 @@ static func install(popup: PopupMenu, preferences: UserPreferences) -> void:
 	if overridden:
 		popup.set_item_disabled(popup.item_count - 1, true)
 		popup.set_item_tooltip(popup.item_count - 1, "FPS controlled by Godot command-line options")
+	var sync := func() -> void:
+		for index in limits.item_count:
+			limits.set_item_checked(index, limits.get_item_id(index) == Engine.max_fps)
+	sync.call()
+	if performance != null: performance.snapshot_changed.connect(sync)
 	limits.id_pressed.connect(func(limit: int) -> void:
 		if overridden or limit not in LIMITS: return
-		preferences.fps_limit = limit
-		Engine.max_fps = limit
-		for index in range(limits.item_count):
-			limits.set_item_checked(index, limits.get_item_id(index) == limit)
-		preferences.save_to_disk())
+		if performance != null:
+			performance.set_menu_cap(limit)
+		else:
+			preferences.fps_limit = limit
+			apply_cap(limit, overridden)
+			sync.call()
+			preferences.save_to_disk())

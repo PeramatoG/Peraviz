@@ -125,8 +125,8 @@ func _label(text_value: String, color: Color, font_size_value: int) -> Label3D:
 	label.shaded = false
 	return label
 
-func orient(basis: Basis) -> void:
-	view_camera.global_transform = Transform3D(basis, basis.z * 6.0)
+func orient(camera_basis: Basis) -> void:
+	view_camera.global_transform = Transform3D(camera_basis, camera_basis.z * 6.0)
 
 func hover(direction: Vector3, compass: bool = false) -> void:
 	for patch in patches:

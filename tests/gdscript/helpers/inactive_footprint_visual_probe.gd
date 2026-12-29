@@ -23,7 +23,7 @@ static func run(probe: RefCounted, tree: SceneTree, test: RefCounted, viewport: 
 			camera.position += Vector3(0.3,0.1,0)
 			viewport.get_node("FootprintStage").get_child(2).position += Vector3(0,0.02,0)
 		var reference_stats: Dictionary = await probe._capture(tree, viewport, directory.path_join(mode + "-reference.png"))
-		var reference: Image = viewport.get_texture().get_image()
+		var baseline_image: Image = viewport.get_texture().get_image()
 		var before: Dictionary = adapter.diagnostics()
 		var camera_final: Transform3D = camera.transform
 		var receiver: MeshInstance3D = viewport.get_node("FootprintStage").get_child(2)
@@ -56,7 +56,7 @@ static func run(probe: RefCounted, tree: SceneTree, test: RefCounted, viewport: 
 			var inverse: Transform3D = volume.material_override.get_shader_parameter("world_to_projector")
 			test.check((inverse * volume.get_parent().global_transform).is_equal_approx(Transform3D.IDENTITY), "Projection is current synchronously before first reactivated draw")
 		var actual_stats: Dictionary = await probe._capture(tree, viewport, directory.path_join(mode + "-restored.png"), Callable(), 0, 1)
-		var error: Dictionary = probe._difference(reference, viewport.get_texture().get_image())
+		var error: Dictionary = probe._difference(baseline_image, viewport.get_texture().get_image())
 		test.check(error.max_pixel_error == 0.0, "Reactivation is pixel identical: " + mode)
 		test.check(actual_stats.draw_calls == reference_stats.draw_calls, "Reactivation preserves exact draw/resource counts")
 		var after: Dictionary = adapter.diagnostics()

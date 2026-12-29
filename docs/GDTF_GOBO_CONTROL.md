@@ -1,6 +1,6 @@
 # GDTF gobo control
 
-This document defines the authoritative production gobo contract: static seated selection and indexed selected-gobo position within the boundary below.
+This document defines the authoritative production gobo contract: static seated selection, bounded static multi-wheel composition, indexed selected-gobo position and continuous selected-gobo rotation within the boundary below.
 
 ## Supported static contract
 

@@ -7,6 +7,9 @@ namespace peranet {
 using SourceId = uint64_t;
 
 struct DmxFrame {
+    // Identifies the publication independently of adapter sequence wrap and receive time.
+    uint64_t accepted_order = 0;
+    uint64_t accepted_session = 0;
     uint16_t universe_id = 0;
     uint16_t length = 0;
     std::array<uint8_t, 512> data {};

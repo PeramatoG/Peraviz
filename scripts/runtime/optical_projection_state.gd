@@ -67,9 +67,9 @@ func configure(params: Dictionary, texture: Texture2D) -> bool:
 	if profile_changed: profile_revision += 1
 	footprint_softness = clampf(float(params.get("footprint_softness", 0.04)), 0.0, 0.25)
 	var angle := clampf(float(params.get("beam_angle", 25.0)), 0.1, 178.0)
-	var radius := maxf(float(params.get("lens_radius", 0.03)), 0.005)
+	var radius := maxf(float(params.get("render_near_radius_m", params.get("lens_radius", 0.03))), 0.001)
 	var length_m := Geometry.clamp_visual_length(float(params.get("beam_visual_length_m", params.get("beam_range", 75.0))))
-	var scale_value := maxf(float(params.get("gobo_scale", 1.0)), 0.05)
+	var scale_value := maxf(float(params.get("gobo_scale", 1.0)), 0.05) if texture != null else 1.0
 	var alignment := float(params.get("beam_gobo_alignment_rotation_deg", 0.0))
 	var mx := bool(params.get("beam_gobo_mirror_x", true))
 	var mz := bool(params.get("beam_gobo_mirror_z", false))
@@ -86,7 +86,7 @@ func configure(params: Dictionary, texture: Texture2D) -> bool:
 	resolved_field_angle_deg = radial_profile.dynamic_field_angle(angle, float(params.get("profile_beam_angle", angle)))
 	# Visual artwork scale expands the same cone for both consumers.
 	half_angle_deg = rad_to_deg(atan(tan(deg_to_rad(angle * 0.5)) * scale_value * (radial_profile.support_scale if smooth_profile_enabled else 1.0)))
-	var guarded_tangent := maxf(Geometry.RESOURCE_GUARD_RADIUS_M - radius * scale_value, 0.0) / length_m
+	var guarded_tangent := maxf(Geometry.RESOURCE_GUARD_RADIUS_M - radius, 0.0) / length_m
 	half_angle_deg = minf(half_angle_deg, minf(89.0, rad_to_deg(atan(guarded_tangent))))
 	full_angle_deg = half_angle_deg * 2.0
 	native_angle_attenuation = radial_profile.native_angular_attenuation(rad_to_deg(atan(tan(deg_to_rad(angle * 0.5)) * scale_value)), half_angle_deg)
@@ -98,7 +98,7 @@ func configure(params: Dictionary, texture: Texture2D) -> bool:
 	mirror_z = mz
 	lens_offset = offset
 	texture_id = next_texture
-	far_radius = float(Geometry.far_radius_for_full_angle(radius * scale_value, full_angle_deg, length_m)["far_radius_m"])
+	far_radius = float(Geometry.far_radius_for_full_angle(radius, full_angle_deg, length_m)["far_radius_m"])
 	configured = true
 	revision += 1
 	geometry_revision += 1
@@ -154,6 +154,12 @@ func apply_footprint(light: SpotLight3D) -> void:
 	footprint_revision = revision
 	if light.has_meta(&"peraviz_custom_footprint"):
 		light.get_meta(&"peraviz_custom_footprint").sync()
+
+func release_footprint(light: SpotLight3D) -> void:
+	if footprint_applied and light.transform.is_equal_approx(last_projector_transform):
+		light.transform = base_transform
+	base_transform = light.transform
+	footprint_applied = false
 
 func apply_shaft(beam: MeshInstance3D) -> void:
 	# Raw topology runs along Y. Preserve source-artwork X/right, Y/down and

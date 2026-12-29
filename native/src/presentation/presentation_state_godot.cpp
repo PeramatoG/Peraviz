@@ -1,4 +1,7 @@
+#include "peraviz_dmx_receiver.h"
 #include "presentation/presentation_state_godot.h"
+#include "peraviz_loader.h"
+#include "document/mvr_document_godot.h"
 #include <godot_cpp/classes/os.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <chrono>
@@ -14,6 +17,13 @@ int64_t now_us() {
 }
 // Exposes setup-only physical/resource binding and a single renderer-oriented snapshot contract.
 void PeravizPresentationState::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("resume_mode_layout", "runtime"), &PeravizPresentationState::resume_mode_layout);
+    ClassDB::bind_method(D_METHOD("restore_mode_physical", "excluded"), &PeravizPresentationState::restore_mode_physical);
+    ClassDB::bind_method(D_METHOD("pause_for_mode_edit"), &PeravizPresentationState::pause_for_mode_edit);
+    ClassDB::bind_method(D_METHOD("apply_document_mode", "runtime", "generation", "loader", "document", "command_token", "suspended"),
+                         &PeravizPresentationState::apply_document_mode,DEFVAL(false));
+    ClassDB::bind_method(D_METHOD("apply_document_patch", "runtime", "generation", "loader"), &PeravizPresentationState::apply_document_patch);
+    ClassDB::bind_method(D_METHOD("apply_fixture_activation","runtime","receiver","generation","changes","outputs"),&PeravizPresentationState::apply_fixture_activation);
     ClassDB::bind_method(D_METHOD("set_fixture_inversions","runtime","generation","triples"),&PeravizPresentationState::set_fixture_inversions);
     ClassDB::bind_method(D_METHOD("install", "ids", "scales", "routes"), &PeravizPresentationState::install);
     ClassDB::bind_method(D_METHOD("replay_presentation_gains", "shafts", "surfaces", "surface_gain", "trace"), &PeravizPresentationState::replay_presentation_gains);
@@ -41,6 +51,7 @@ void PeravizPresentationState::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_beam_policy", "enabled", "multiplier"), &PeravizPresentationState::set_beam_policy);
     ClassDB::bind_method(D_METHOD("clear"), &PeravizPresentationState::clear);
     ClassDB::bind_method(D_METHOD("compose", "generation", "descriptors", "integers", "values", "trace"), &PeravizPresentationState::compose);
+    ClassDB::bind_method(D_METHOD("diagnostic_input_drained"), &PeravizPresentationState::diagnostic_input_drained);
     ClassDB::bind_method(D_METHOD("consume_runtime", "runtime", "generation", "schema_generation", "trace", "poll_only"), &PeravizPresentationState::consume_runtime,DEFVAL(false));
     ClassDB::bind_method(D_METHOD("install_shutter_resources","generation","beams","thresholds","group_materials","lights","owners"),&PeravizPresentationState::install_shutter_resources);
     ClassDB::bind_method(D_METHOD("advance_shutters","generation","test_now"),&PeravizPresentationState::advance_shutters,DEFVAL(-1.0));
@@ -205,15 +216,18 @@ Dictionary PeravizPresentationState::consume_runtime(const Ref<PeravizVisualRunt
     if (!runtime->async_available()) { result["valid"]=false; return result; }
     if (poll_only && !resume_pending_ && deferred_domains_.descriptors.empty()) { result["valid"]=true; result["pending"]=true; return result; }
     resume_pending_=false;
+    const bool synchronous = synchronous_mode_replay_;
+    synchronous_mode_replay_ = false;
     peraviz::presentation::AsyncEvaluationOptions options;
     options.trace=trace;
     options.force=async_forced_; if (options.force) options.workers=2;
-    if (!async_disabled_ && runtime->async_available() && AsyncPresentationPipeline::eligible(runtime->native_core(),options)) {
+    if (!synchronous && !async_disabled_ && runtime->async_available() && AsyncPresentationPipeline::eligible(runtime->native_core(),options)) {
         begin_snapshot(trace);
         displayed_physical_.resize(state_.bindings().size());
         for (size_t i=0;i<displayed_physical_.size();++i) displayed_physical_[i]=state_.render_values(uint32_t(i));
         try {
-            async_=std::make_shared<AsyncPresentationPipeline>(runtime->native_core_handle(),std::move(state_),std::move(projection_),options);
+            if (!reusable_workers_) reusable_workers_=std::make_unique<peraviz::runtime::NativeWorkerPool>(options.workers,options.force);
+            async_=std::make_shared<AsyncPresentationPipeline>(runtime->native_core_handle(),std::move(state_),std::move(projection_),options,reusable_workers_.get());
         } catch (...) {
             // Construction restores moved physical ownership; resource-starved environments remain serial.
             async_disabled_=true;

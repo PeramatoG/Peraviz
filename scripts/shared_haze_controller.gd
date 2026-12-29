@@ -4,11 +4,13 @@ class_name SharedHazeController
 const NODE_NAME: String = "PeravizSharedHaze"
 
 var _volume: FogVolume
+var _available := false
 
 func update(owner: Node3D, scene_bounds: AABB, enabled: bool, settings: Dictionary) -> void:
 	if owner == null or not is_instance_valid(owner):
 		return
-	if not enabled or scene_bounds.size == Vector3.ZERO:
+	_available = enabled and scene_bounds.size != Vector3.ZERO
+	if not _available:
 		if _volume != null and is_instance_valid(_volume):
 			_volume.visible = false
 		return
@@ -22,11 +24,18 @@ func update(owner: Node3D, scene_bounds: AABB, enabled: bool, settings: Dictiona
 	_volume.global_position = scene_bounds.get_center()
 	_volume.size = scene_bounds.size + Vector3.ONE * margin * 2.0
 	var material: FogMaterial = _volume.material as FogMaterial
-	material.density = clamp(float(settings.get("shared_haze_density", 0.015)), 0.0, 0.08)
 	material.albedo = Color(0.92, 0.94, 1.0)
 	material.emission = Color.BLACK
 	material.height_falloff = 0.0
-	_volume.visible = material.density > 0.0
+	set_density(float(settings.get("shared_haze_density", 0.015)))
+
+func set_density(value: float) -> void:
+	var volume := get_volume()
+	if not _available or volume == null: return
+	var material := volume.material as FogMaterial
+	var density := clampf(value, 0.0, 0.08)
+	if not is_equal_approx(material.density, density): material.density = density
+	if volume.visible != (density > 0.0): volume.visible = density > 0.0
 
 func clear() -> void:
 	if _volume != null and is_instance_valid(_volume):

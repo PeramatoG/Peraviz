@@ -8,6 +8,9 @@
 
 This document records presentation and performance decisions that complement the active [runtime architecture](architecture.md). The runtime architecture remains authoritative for the implemented data path; proposed grouping and batching work in this document is not current capability unless stated otherwise.
 
+
+[Scene object activation](scene-activation-and-runtime-suspension.md) keeps compiled resources cached and removes suspended consumers from steady-state work.
+
 ## Temporal presentation audit
 
 The [PR #123 baseline/candidate audit](temporal-presentation-performance-audit.md)
@@ -478,12 +481,19 @@ Those phases now have distinct captions and inspector/preferences/resource marke
 Compared with main, renderer binding had gained yields between individual material
 creation, Control Group sharing, aggregate binding and final native RID installation.
 Those intermediate configurations can reach graphics preparation before replacement.
-Binding now runs in one main-thread transaction as on main, preserving the same
-resources and groups. The one-fixture graphical probe completed that transaction
+Binding was initially consolidated into one main-thread transaction to preserve
+resource publication order. The one-fixture graphical probe completed that transaction
 in about 63–90 ms; this is not a Windows prediction. Larger transactions remain a
 responsiveness tradeoff, recorded as `renderer_binding_transaction_ms`; no hard
 8 ms cap is claimed. Hidden inspectors allocate zero row Labels (rather than 656
 for 82 fixtures); visible tables build eight rows per turn and retire stale rebuilds.
+The import now passes its frame budget through the hidden-scene preparation
+path. Lighting target setup, gobo vectorization and texture creation yield
+between work items. The final renderer installation remains synchronous.
+For a 2,875-node MVR on Linux, the longest event-loop gap decreased from 4,683
+ms to 279 ms in a headless comparison. Total import time was 7.77 s before
+and 8.33 s after. A single asset and the final native install can still take
+more than one frame.
 The owner subsequently confirmed that direct MVR import succeeds while PVZ opening
 of the same scene stalls after the summary (6.60 s import, 0.148 s inspector,
 2.675 s resource transaction). PVZ restored saved visual settings after readiness;
@@ -1137,3 +1147,19 @@ Use the tested Quantum Wash scene as the first end-to-end acceptance case for `R
 - live DMX latency and FPS improve measurably.
 
 Then generalize with fixtures whose emitters are spatially distributed and must remain `INSTANCED` rather than `AGGREGATED`.
+
+### Aperture continuity
+
+Emitter discovery samples Beam-owned mesh geometry on light creation. The
+native optical manifest resolves the source/default/measurement choice once
+per light. Installation uses the same cached aperture for individual and
+shared Vector Prism paths. Native groups that disagree with a member's
+resolved radius use the existing individual fallback before publishing the
+render rows. Dimmer/Color do not invoke measurement, regroup render rows, or
+create a new normalized mesh. Zoom still changes only parametric support.
+
+Open Wash, PC and Fresnel at nonzero intersection width use one opaque depth
+sample. A vertex varying projects the reconstructed depth difference onto
+the optical axis. The near-aperture branch limits its fragment work to a
+short region. Optional aperture inspection is scoped to an explicit fixture
+UUID and can leave native admission enabled.

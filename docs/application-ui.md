@@ -1,4 +1,4 @@
-# Application UI and editing handoff
+# Application UI and scene editing
 
 ## Layout and interaction
 
@@ -22,19 +22,25 @@ and their default widths. Below 1200 logical pixels the Inspector temporarily
 collapses; its preference and width remain available when the window expands.
 View offers 100%, 125% and 150% UI scale, stored in UserPreferences.
 
+The main toolbar groups the project name, Open and Save, File/Edit/View/Tools,
+Art-Net and its receiver status, Visual Settings, and the workspace controls.
+Scene Explorer and Inspector are adjacent, followed by Hide Tools and Fullscreen.
+Groups wrap together at narrow widths. The project name can truncate while its
+unsaved-changes marker remains visible.
+
 | Action | Shortcut / gesture |
 | --- | --- |
 | Open MVR or PVZ | Ctrl+O |
 | Save PVZ | Ctrl+S |
 | Hide / restore tools | Tab, or toolbar icon |
-| Nonexclusive fullscreen | F11, or toolbar icon |
+| Nonexclusive fullscreen | F11, Alt+Enter, or toolbar icon |
 | Leave fullscreen, then hidden tools; otherwise clear selection | Escape |
 | Toggle Select mode | Select icon in the viewport toolbar (enabled by default) |
 | Select (mode enabled) | Left click; Ctrl-click adds/removes |
 | Frame selection, or fit scene if empty | F |
 | Fit entire scene | Shift+F; double middle-click; default cube Home |
-| Orbit | Left drag with Select off; right drag; Shift+middle drag; drag the navigation cube; arrow keys |
-| Pan | Shift+left drag with Select off; cube pan icon; middle drag, Shift+right drag; Shift+arrows |
+| Orbit | Left drag; right drag; Shift+middle drag; drag the navigation cube; arrow keys |
+| Pan | Shift+left drag; cube pan icon; middle drag, Shift+right drag; Shift+arrows |
 | Zoom | Wheel; Alt+arrows |
 | Front, side, top view | Keypad 1, 3, 7; navigation cube faces |
 | Reset orbit / restore Home | Keypad 5 resets orbit; cube Home restores its saved/default view |
@@ -70,16 +76,32 @@ for the source references, precise behavior and ownership constraints.
 Text editors and search inputs shield application/camera shortcuts. Child
 windows and popups receive Escape before the main shell. Fullscreen hides the
 entire application UI, FPS and auxiliary windows, leaving only a small exit icon
-at the top right. Escape, F11 or that icon restores the prior window mode,
+at the top right. Escape, F11, Alt+Enter or that icon restores the prior window mode,
 position, size, panel choices and visible tool windows. Transient menus stay
-closed. Camera navigation remains available; hidden UI shortcuts stay inactive.
+closed. Peraviz uses ordinary application window stacking in both modes. Camera
+navigation remains available and hidden UI shortcuts stay inactive.
 The viewport action strip uses matching outlined icons and descriptive tooltips.
-Move and Rotate remain disabled with future-editing tooltips.
+Move and Rotate activate the viewport gizmos. Use Q, W and E to choose Select, Move or Rotate. World or Local axes, pivot and snapping are available on the same toolbar. See [Interactive transform gizmos](interactive-transform-gizmos.md).
 
 Names and Fixture IDs identify objects in normal use. UUIDs are hidden in the
 Inspector and explorer tooltips by default. Tools > Show object UUIDs exposes
 them for technical work and remembers that explicit preference. UUID search
 remains supported without exposing identifiers in the ordinary interface.
+
+The Scene Explorer opens **By Type**, with counts for Fixtures, Trusses,
+Supports, Scene Objects and Groups. Switch to **Hierarchy** for authored Layers,
+groups and their descendants. Both views remember expansion during the current
+scene. The application remembers organization and fixture sorting. Name sorting
+uses natural numeric order. **Fixture ID** shows the ID and sorts usable values
+naturally, with missing IDs last among fixtures.
+
+Search matches names, Fixture IDs, object types, Layer names and UUIDs.
+Hierarchy keeps ancestors of matching rows. Clearing search restores the
+previous expansion and selection context. Authored Layers can be activated
+without a 3D selection. Category eyes apply one batch to their eligible
+members. Amber indicates a mixed category. Each eye explains inherited
+disablement or an unavailable identity in its tooltip.
+[Scene object activation](scene-activation-and-runtime-suspension.md)
 
 Art-Net start/stop is always in the main toolbar, beside the receiver state.
 Stopped, listening and receiving are distinct. Tools offers DMX connection
@@ -93,18 +115,23 @@ and disable this submenu for that run. Existing V-Sync is unchanged. Visual Sett
 Environment, Fake Smoke, Geometry and explicit advanced diagnostics/DMX policy;
 serialized settings and Reset still use their existing project ownership.
 
+DMX mode and patch warnings use one line in the status bar. When an edit
+produces several warnings, choose **View details** to open the grouped report.
+Repeated messages show an occurrence count.
+
+The Transform section accepts numerical MVR position and rotation for published canonical objects. Select World or Parent Local, enter a value and press Enter to apply. Arrow buttons or Up and Down adjust the draft by 1 cm, 1°, or one DMX slot or universe. Escape or focus loss discards the draft for confirmed fields. Mixed selections are edited atomically at their selected roots. See [Scene editing architecture](scene-editing-architecture.md).
+
 ## Selection and viewport contract
 
 `SceneSelection` is the sole application selection state. Its `ids` contain
 stable imported IDs, normally canonical MVR UUIDs. It borrows the application's
 published node index and derives reverse node identity at scene publication.
-`SceneRegistry` remains the fixture/anchor authority. Explorer TreeItems are a
-presentation of the actual reconstructed node parents, not a second editable
-MVR graph. Internal GDTF/geometry shells are omitted from the explorer. Source
-layers are not emitted as nodes by the current native parser; the explorer
-preserves the hierarchy exposed by that parser, including GroupObjects.
+`SceneRegistry` remains the fixture/anchor authority. Explorer TreeItems present the authored scene projection or type categories,
+not a second editable MVR graph. Internal GDTF/geometry shells are omitted.
+Authored Layers and GroupObjects are represented in Hierarchy, including Layers
+without a Node3D. See [Scene object activation](scene-activation-and-runtime-suspension.md).
 
-`changed` updates the explorer, the one contextual inspector (only MVR inversion is editable) and a
+`changed` updates the explorer, the one contextual inspector (supported inversion, Patch, Mode, Transform and project-local activation controls) and a
 bright amber geometry overlay with a yellow/orange silhouette. Manual fixture diagnostics read/write the same
 selection and only apply manual values when the user enables manual testing.
 Scene retirement clears selection before target destruction. The inspector
@@ -188,13 +215,13 @@ The shell remains presentation and interaction code. The native document and
 runtime own the editing semantics described below. Import performance
 investigations remain out of scope.
 
-## MVR document editing · phase 1
+## MVR document editing
 
 The Inspector exposes **Invert Pan** and **Invert Tilt** for validated canonical
 source fixtures. A single OFF/ON toggle per property applies to the whole
 selection; mixed values show an explicit **Mixed → ON** action. Missing/duplicated identities, malformed inversion
-metadata and unsafe document structures disable editing with a reason. Other
-Inspector fields, Move/Rotate, Patch, GDTF Mode and Transform remain read-only.
+metadata and unsafe document structures disable editing with a reason. Identity fields remain read-only. Transform, Patch and Mode have their own
+validated editing contracts; project-local activation is documented separately.
 
 `AppShell.selection.ids` supplies the existing UUID selection. The scene-owned
 native document retains original XML ranges and archive resources; Godot only
@@ -202,8 +229,8 @@ coordinates validated commands. A successful native runtime transaction precedes
 document publication. No scene reconstruction, camera reset or source-material
 replacement is needed for an inversion toggle operation.
 
-Edit > Undo/Redo and Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z operate on MVR commands;
-text editors keep their own shortcuts. The title's `*` marks document changes
+Edit > Undo/Redo and Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z operate on canonical MVR and project-local activation commands;
+text editors keep their own shortcuts. The title's `*` marks pending canonical or project activation changes
 since the last successful PVZ save. Opening another scene or closing with pending
 edits asks whether to discard them. Cancel and failed saves preserve the session.
 
@@ -221,7 +248,7 @@ visualizer-only override.
 
 ## Windows manual release checklist
 
-Run with Godot 4.7.1 and the matching extension. Repeat at 1366×768, 1920×1080
+Run with the pinned Godot editor and the matching extension. Repeat at 1366×768, 1920×1080
 and 2560×1440, with Windows DPI 100%, 125%, 150% and both monitors if available.
 
 1. Start with a clean preference file; check debug tools/FPS are absent. Open a
@@ -248,3 +275,48 @@ and 2560×1440, with Windows DPI 100%, 125%, 150% and both monitors if available
 Linux headless assertions do not establish Windows DPI, window-manager behavior,
 real network discovery/hardware reception, GPU equivalence or large-MVR timings.
 See validation evidence for the commands actually executed.
+
+## Authored MVR Patch editor
+
+For one canonical fixture, **Patch** displays the footprint and 1-based
+Universe/Address fields. Multi-break rows identify the corresponding zero-based
+MVR break and show whether the assignment is required or unused. Enter submits
+the edited field. Leaving the field without Enter restores the saved value.
+Invalid or failed submissions also restore the saved value and display the
+reason. Multiple selection shows the shared or mixed patch for inspection.
+
+The rows show authored addresses. Auto Span diagnostics describe effective
+runtime continuations separately. Use **Remove** on an unused assignment.
+When the current mode is unbound because it needs additional breaks, the
+Inspector can collect and apply the missing addresses together. See
+[the editing contract](mvr-document-editing.md#canonical-patch-editing-editor-pr2).
+
+## GDTF DMX Mode
+
+Select one canonical fixture and choose a mode from **DMX Mode**. The selector
+shows exact names in source order. Item tooltips include the authored description
+and routed DMX footprint when available. The preview shows required MVR breaks.
+**Apply** validates the proposed mode and any explicitly entered breaks, then
+updates the live fixture. **Cancel** restores the current selection. Choosing another
+fixture abandons an unconfirmed choice.
+
+A failed Apply retains the authored mode and displays the blocker beside the draft. A successful
+Apply refreshes Patch and the document's dirty, Undo and Redo states. Multiple
+selection stays read-only. A fixture with an absent or unavailable authored mode
+can choose a usable mode when its previous presentation can be restored.
+
+### Multi-break editing and feedback
+
+The Patch Inspector keeps the compact Universe and Address controls for a
+standard single-break fixture. Multi-break rows show the actual zero-based MVR
+break number, footprint, and whether the current mode requires the assignment.
+Use **Remove** on an unused assignment. A mode that requires more breaks adds
+inline Universe and Address inputs under the mode selector. Fill each required
+row and select **Apply** to publish both fields as one edit. **Cancel** discards
+the draft. Existing assignments that the new mode leaves unused remain authored.
+
+The footer displays information for 2.6 seconds, warnings for 5.2 seconds, and
+errors for 7.8 seconds. A lower-priority notice cannot replace a visible
+higher-priority notice. Hover over a notice for its full diagnostic. Patch and
+mode validation messages also stay in the Inspector until the draft changes.
+A critical renderer recovery failure remains visible until a scene is reopened.

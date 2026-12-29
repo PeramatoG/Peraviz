@@ -10,6 +10,8 @@
 namespace peraviz::dmx {
 // Gates the legacy single-universe metadata API only; native compiled routing is authoritative.
 inline std::string unsupported_gdtf_patch(tinyxml2::XMLElement *root, tinyxml2::XMLElement *mode) {
+    const auto address_issue = validate_channel_addresses(mode);
+    if (!address_issue.empty()) return address_issue;
     for (auto *channel : collect_elements_by_name(mode,"dmxchannel")) {
         if (!parse_offsets(patch_attribute(channel,"Offset","offset") ? patch_attribute(channel,"Offset","offset") : "").empty() &&
             !patch_integer_is(patch_attribute(channel,"DMXBreak","dmxbreak"),1))

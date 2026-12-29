@@ -478,12 +478,12 @@ func _load_3d_asset(asset_path: String, loader: PeravizLoader, asset_cache: Pera
 			mesh_cache_key = "%s#flipped" % asset_path
 		var cached_mesh: Mesh = asset_cache.get_mesh(mesh_cache_key)
 		if cached_mesh != null:
-			var instance_started: int = Time.get_ticks_usec() if _profile_setup else 0
+			var cached_instance_started: int = Time.get_ticks_usec() if _profile_setup else 0
 			var cached_mesh_instance := MeshInstance3D.new()
-			_record_setup("mesh_instance_creation_ms",instance_started)
-			instance_started = Time.get_ticks_usec() if _profile_setup else 0
+			_record_setup("mesh_instance_creation_ms",cached_instance_started)
+			cached_instance_started = Time.get_ticks_usec() if _profile_setup else 0
 			cached_mesh_instance.mesh = cached_mesh
-			_record_setup("mesh_instance_assignment_ms",instance_started)
+			_record_setup("mesh_instance_assignment_ms",cached_instance_started)
 			cached_mesh_instance.set_meta("peraviz_asset_path", asset_path)
 			cached_mesh_instance.set_meta("peraviz_asset_kind", "mesh")
 			cached_mesh_instance.set_meta("peraviz_flip_orientation_applied", flip_orientation)

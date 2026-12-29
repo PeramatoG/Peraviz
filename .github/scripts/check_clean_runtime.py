@@ -12,6 +12,7 @@ from pathlib import Path
 
 from run_gdscript_tests import classify_result
 from check_application_diagnostics import check_modes
+from validate_godot_compatibility import read_contract, verify_engine
 
 
 def run_stage(command: list[str], log: Path, timeout: int, environment: dict[str, str]) -> str:
@@ -67,8 +68,7 @@ def main() -> int:
     for key, folder in [('XDG_DATA_HOME','data'), ('XDG_CONFIG_HOME','config'), ('XDG_CACHE_HOME','cache')]:
         environment[key] = str(output / 'user' / folder)
     version = run_stage([args.godot, '--version'], output / 'version.log', 15, environment).strip()
-    if not version.startswith('4.7.1.stable.'):
-        raise RuntimeError(f'Requires pinned Godot 4.7.1 stable, got {version}')
+    verify_engine(version, read_contract()['PERAVIZ_GODOT_RUNTIME_VERSION'])
     cache = project / '.godot'
     if cache.is_symlink():
         raise RuntimeError('Refusing to remove a symlinked .godot cache')

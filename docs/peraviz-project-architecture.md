@@ -16,8 +16,9 @@ MVR owns scene-level fixture data:
 - References to GDTF files.
 
 The scene-owned native MVR document is authoritative for standard MVR properties.
-Phase 1 supports source-preserving `DMXInvertPan` and `DMXInvertTilt` commands,
-Undo/Redo and export. It never regenerates an MVR from the partial runtime
+Current supported commands include source-preserving `DMXInvertPan`,
+`DMXInvertTilt`, authored Address entries, selected `GDTFMode` and supported
+object Matrix edits, with Undo/Redo and export. It never regenerates an MVR from the partial runtime
 SceneModel. The importer reads the same immutable document snapshot used by the
 editor. See [MVR editing foundation](mvr-document-editing.md).
 
@@ -41,7 +42,8 @@ Format details are documented in `docs/pvz-project-format.md`. Project archives 
 - Camera state.
 - Art-Net / DMX settings.
 - UI and application state.
-- Visual-only fixture overrides.
+- Reserved visual-only fixture override data (not an implemented editing workflow).
+- Explicit scene activation by canonical UUID, including eligible Layers and groups.
 - Explicitly distinguished visual-only corrections; standard MVR DMX inversion
   is stored exclusively in the embedded canonical MVR.
 - Debug or advanced visualizer options.
@@ -79,3 +81,79 @@ contents. Reopening a project imports its embedded edited MVR. `fixture_override
 remains distinct visual-only data and cannot impersonate MVR inversion flags.
 Only successful PVZ publication advances the document save point; export, camera,
 rendering and user-preference changes do not clear pending document edits.
+
+## Authored Patch commands
+
+The native document's typed patch states extend the existing inversion history.
+The loader stages parser-validated routing from those canonical entries using
+cached selected modes, then the exclusive presentation boundary installs numeric
+plans before document publication. Same-topology edits retain renderer resources,
+held DMX and temporal state; unsupported additions/retirements fail atomically.
+The SceneModel and provider remain projections, not parallel patch authorities.
+Auto Span stays a runtime policy in project DMX settings, never an MVR mutation.
+See [MVR document editing](mvr-document-editing.md) for source preservation,
+mixed selections and supported insert/remove operations.
+
+### Native fixture mode transaction
+
+The loader caches the mode catalog for the leased GDTF revision. Apply stages
+the canonical command, validates authored addresses, compiles the prospective
+runtime and builds a renderer manifest. Existing geometry is the default.
+Changing a root prepares a fixture-local subtree with the shared model cache.
+
+The presentation boundary reclaims the worker before changing dense bindings.
+Compatible physical outputs, lens resources and unaffected group resources are
+reused. Dense indices are regenerated from canonical target IDs. The new core
+inherits the runtime epoch and compatible unrelated temporal state, then
+evaluates actual held universe frames. The changed fixture releases prior
+authority and resets obsolete effects. A rejected installation restores the
+previous target bindings and held presentation values. Publication commits
+the MVR command and updates the SceneModel projection through the native loader.
+The patch-only transaction still handles address changes.
+
+The Transform editor uses canonical UUIDs and the shared document history to
+stage supported Matrix edits. Numerical editing and interactive Move/Rotate
+publish placement changes through the existing presentation owners. See
+[Scene editing architecture](scene-editing-architecture.md) and
+[Interactive transform gizmos](interactive-transform-gizmos.md).
+
+## Project-local activation
+
+Explicit object disablements are project-owned state stored in PVZ, not in MVR
+or GDTF. Activation commands share the native chronological Undo/Redo cursor
+without advancing the MVR revision. Effective activation follows authored
+ancestors and excludes disabled fixture consumers from runtime evaluation.
+See [Scene object activation](scene-activation-and-runtime-suspension.md).
+
+
+### Configuration ownership and combined commands
+
+`project.godot` owns version-controlled application and engine defaults.
+Godot 4.7.1 reserializes keys and omits properties equal to its defaults. Peraviz
+uses runtime APIs for session changes and `user://user_preferences.cfg` for
+personal preferences, including layout, navigation, recent files and global
+quality. PVZ still owns project visual, camera, environment and DMX settings.
+The ignored `.godot/` directory owns generated cache data. Resource `.uid` and
+`.import` sidecars remain tracked and retain their existing UIDs.
+
+A mode plus new break assignments uses one typed document history entry, one
+prospective semantic compilation and one renderer installation. The loader
+checks document revision and staged-command identity before exchanging the
+runtime core. A diagnosed rollback failure triggers a controlled rebuild of the
+previous canonical presentation. An unrecoverable rebuild failure stops playback
+and leaves the canonical document available for save, export, or scene reopen.
+
+## Visual appearance
+
+User preferences own four persistent, explicitly saved Custom templates.
+A PVZ owns its selected profile identity, an independent Custom snapshot
+when applicable, the working overrides and the underlying visual settings.
+Opening a project never synchronizes its snapshot to the global templates.
+
+The appearance state composes the active snapshot and working overrides
+over project base settings. Presentation consumers continue to use one
+effective settings dictionary and the existing classified update path.
+Only style transitions traverse existing scene surfaces. Import and fixture
+mode replacement apply the active surface style as new geometry is installed.
+The native document retains ownership of canonical MVR content and edits.
+See [Visual Appearance Profiles](visual-appearance-profiles.md).

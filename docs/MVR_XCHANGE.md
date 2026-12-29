@@ -43,14 +43,18 @@ No real network is required for the native unit tests; they cover service-name p
 
 ## Not implemented in this phase
 
-Peraviz remains a viewer/runtime client. This MVR-xchange layer does not add:
+The MVR-xchange transport remains a manual receive/update client. Peraviz now
+supports local canonical MVR editing independently of this transport; see
+[MVR document editing](mvr-document-editing.md) and
+[Scene editing architecture](scene-editing-architecture.md). This exchange layer
+does not add:
 
 - Perastage automatic `Connect to Peraviz` workflows.
 - Aggressive auto-accept or always-on auto-load behavior.
 - Peraviz Live Link.
 - Incremental table/object synchronization.
 - Private MVR-xchange messages.
-- Peraviz-side editing, rewriting, or mutation of MVR source data.
+- Publishing local MVR edits back to the remote station or bidirectional conflict resolution.
 - Automatic Perastage launching.
 
 If a protocol detail is ambiguous in the public specification, Peraviz keeps the behavior conservative and interoperable rather than inventing application-specific extensions.

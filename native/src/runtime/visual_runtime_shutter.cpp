@@ -132,7 +132,7 @@ void PeravizVisualRuntimeCore::evaluate_shutters(UniverseState &universe,Section
 // Rehydrates persistent parameters after renderer retirement without changing activation or phase.
 void PeravizVisualRuntimeCore::replay_shutters(SectionedVisualFrame &frame) const {
     const double now=runtime_now_seconds();
-    for (const auto &[id,state]:shutter_authorities_) if (state.parameters.revision)
+    for (const auto &[id,state]:shutter_authorities_) if (state.parameters.revision && fixture_ready(state.fixture_id))
         for (int32_t target:state.targets) append_shutter_row(frame,state.fixture_id,target,state.index,state.parameters,now,id);
 }
 // Reads only cached evaluated state for a selected fixture/output, capped at 64 rows and never per flash.

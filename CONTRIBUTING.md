@@ -21,6 +21,12 @@ Before changing runtime behavior, read:
 - Explain user-visible changes first, then internal changes.
 - Mention any tests that could not run and why.
 
+## Licensing and planned NDI support
+
+Contributions remain under the project's GPLv3 terms unless an authorized separate notice applies. The [prepared NDI linking exception](LICENSE-NDI-EXCEPTION.txt) applies only where expressly granted by the relevant copyright holders. For code intended to be covered, contributors who have the necessary rights may grant the permission explicitly in the PR and include the source-file notice described in [NDI compliance](docs/NDI_COMPLIANCE.md). Maintainers record that grant and its scope. A pull request alone does not transfer copyright or grant an exception. Preserve existing third-party notices and do not add an exception to code you are not authorized to license. GPL-only contributions and builds remain permitted under GPLv3.
+
+Do not submit proprietary NDI SDK binaries, confidential sample code or private documentation to the repository, CI artifacts or external tools. Only expressly redistributable files may be considered after the [NDI compliance gates](docs/NDI_COMPLIANCE.md) are satisfied. Record source provenance and license for imported code, including shared Perastage code.
+
 ## Runtime boundaries
 
 When contributing code, preserve these boundaries:
@@ -86,7 +92,7 @@ python3 .github/scripts/run_gdscript_tests.py --godot "$GODOT_BIN" --project . -
 git diff --check
 ```
 
-`project.godot` currently declares Godot 4.7 compatibility, so use the pinned runtime documented in `README.md` and `.github/workflows/ci-tests.yml`.
+Use the official stable editor selected by the [engine contract](docs/GODOT_ENGINE.md).
 
 Maintainers can manually run **CI Debug Tests** with the `cache_warm` input enabled to prepare vcpkg download/binary, sccache, and immutable Godot distribution caches. Cache warming always resolves and verifies the repository's current default-branch commit; it cannot publish shared caches from a requested pull-request ref. Normal pull-request runs never use this shortcut and always execute the complete test suite.
 

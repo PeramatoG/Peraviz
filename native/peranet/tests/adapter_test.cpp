@@ -49,9 +49,27 @@ int main() {
     const auto frames = mailbox.consume_dirty_frames();
     if (frames.size() != 2 || frames[0].universe_id != 63999 || frames[0].source != 42 ||
         frames[0].data[0] || frames[1].data[0] != 3 || mailbox.stats().allocated_slots != 2) return 3;
-    adapter.sample(63999, 4);
+    // A continuous subscriber keeps its dirty token. A removed one must lose it.
+    if (!adapter.sample(63999, 4) || !adapter.sample(32768, 5)) return 5;
+    const auto boundary = mailbox.set_activation_subscription(
+        RealtimeSubscription::build({{63999, {0, 1}}}), {63999, 32768});
+    const auto retained = mailbox.consume_dirty_frames();
+    if (retained.size() != 1 || retained[0].universe_id != 63999 ||
+        retained[0].data[0] != 4 || retained[0].accepted_order > boundary ||
+        mailbox.stats().allocated_slots != 1 || adapter.sample(32768, 6)) return 6;
+
+    // Only the first unchanged payload after reactivation proves freshness.
+    if (!adapter.sample(63999, 4) || adapter.sample(63999, 4)) return 7;
+    const auto fresh = mailbox.consume_dirty_frames();
+    if (fresh.size() != 1 || fresh[0].accepted_order <= boundary ||
+        fresh[0].accepted_session != retained[0].accepted_session) return 8;
+    const uint8_t full[] = {4, 0};
+    if (!mailbox.publish(63999, full, 2, 0, 124) || !adapter.sample(63999, 4)) return 9;
     input.stop();
     if (adapter.sample(63999, 5) || !input.start({}) || !mailbox.consume_dirty_frames().empty() ||
         !mailbox.held_states().empty() || !adapter.sample(63999, 0)) return 4;
+    const auto restarted = mailbox.consume_dirty_frames();
+    if (restarted.size() != 1 || restarted[0].accepted_session == fresh[0].accepted_session ||
+        restarted[0].accepted_order <= fresh[0].accepted_order) return 10;
     return 0;
 }

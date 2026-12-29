@@ -11,6 +11,37 @@ RealtimeUniverseMailbox::RealtimeUniverseMailbox() = default;
 // Atomically replaces the subscription and retires every queued token from the previous generation.
 void RealtimeUniverseMailbox::set_subscription(std::shared_ptr<const RealtimeSubscription> subscription) {
     std::lock_guard<std::mutex> lock(state_mutex_);
+    replace_subscription_locked(std::move(subscription),false);
+}
+
+// Preserve the complete latest slot for continuously active consumers across a mask expansion.
+uint64_t RealtimeUniverseMailbox::set_activation_subscription(std::shared_ptr<const RealtimeSubscription> subscription,const std::vector<uint16_t> &watch) {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    replace_subscription_locked(std::move(subscription),true);
+    watched_.reset();
+    for (uint16_t universe:watch)
+        if (auto it = slots_.find(universe); it != slots_.end()) {
+            watched_.set(universe);
+            it->second.watch_observed = false;
+        }
+    return accepted_order_;
+}
+
+// Serialize freshness boundaries with accepted packet publication.
+uint64_t RealtimeUniverseMailbox::accepted_order() const {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    return accepted_order_;
+}
+
+// Temporarily request complete payloads for universes with reactivation in progress.
+void RealtimeUniverseMailbox::watch_fresh(const std::vector<uint16_t> &universes) {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    watched_.reset();
+    for (uint16_t universe:universes) watched_.set(universe);
+}
+
+// Rebuild dirty tokens only for still-valid continuously subscribed states.
+void RealtimeUniverseMailbox::replace_subscription_locked(std::shared_ptr<const RealtimeSubscription> subscription,bool preserve) {
     const auto previous = subscription_;
     ++subscription_generation_;
     dirty_head_ = 0;
@@ -24,10 +55,13 @@ void RealtimeUniverseMailbox::set_subscription(std::shared_ptr<const RealtimeSub
         for (uint16_t universe : subscription->universes()) {
             auto &slot = slots_[universe];
             slot.mask = &subscription->offsets(universe);
-            if (!previous || (*slot.mask & ~previous->offsets(universe)).any())
+            const bool retained = previous && previous->contains(universe);
+            if (!retained || (!preserve && (*slot.mask & ~previous->offsets(universe)).any()))
                 slot.initialized = false;
-            slot.dirty = slot.queued = false;
+            slot.dirty = preserve && slot.initialized && slot.dirty;
+            slot.queued = false;
             slot.generation = subscription_generation_;
+            if (slot.dirty) enqueue_dirty_locked(universe, slot);
         }
     }
     subscription_ = std::move(subscription);
@@ -39,6 +73,7 @@ void RealtimeUniverseMailbox::reset_session() {
     dirty_head_ = 0;
     dirty_count_ = 0;
     ++subscription_generation_;
+    ++receive_session_;
     for (auto &entry : slots_) {
         auto *slot = &entry.second;
         slot->initialized = false;
@@ -75,7 +110,11 @@ bool RealtimeUniverseMailbox::publish(uint16_t universe_id, const uint8_t *data,
     Slot *slot = &slots_.at(universe_id);
     if (slot->generation != subscription_generation_) return false;
     const uint16_t safe_length = std::min<uint16_t>(length, kDmxSlotCount);
-    bool changed = !slot->initialized;
+    const uint64_t order = ++accepted_order_;
+    const bool watch = watched_.test(universe_id);
+    bool changed = !slot->initialized ||
+        (watch && (!slot->watch_observed || safe_length != slot->held.length));
+    if (watch) slot->watch_observed = true;
     if (!changed) {
         const auto &mask = *slot->mask;
         for (size_t offset = 0; offset < mask.size(); ++offset) {
@@ -97,6 +136,8 @@ bool RealtimeUniverseMailbox::publish(uint16_t universe_id, const uint8_t *data,
     if (safe_length < slot->held.length)
         std::fill(slot->held.data.begin() + safe_length, slot->held.data.begin() + slot->held.length, 0);
     slot->held.length = safe_length;
+    slot->held.accepted_order = order;
+    slot->held.accepted_session = receive_session_;
     std::memcpy(slot->held.data.data(), data, safe_length);
     ++slot->held.counter;
     slot->initialized = true;

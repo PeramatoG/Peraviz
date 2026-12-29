@@ -12,6 +12,8 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <optional>
+#include <map>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -57,10 +59,24 @@ public:
     SectionedVisualFrame held_domain_replay() const;
     struct HeldUniverse { int id=0; std::vector<uint8_t> values; };
     std::vector<HeldUniverse> held_universes() const;
+    void inherit_mode_input(const PeravizVisualRuntimeCore &old, int edited_fixture,
+                            const CompiledRuntimeScene &scene, bool same_geometry = false);
+    // Inspect the staged scene before publishing any renderer resources.
+    bool has_fixture_controls(int fixture_id) const {
+        const auto found = installed_visual_mask_by_fixture_.find(fixture_id);
+        return found != installed_visual_mask_by_fixture_.end() && found->second != 0;
+    }
     void clear();
     void install_compiled_scene(const CompiledRuntimeScene &scene);
+    bool replace_routes(const CompiledRuntimeScene &scene, uint64_t activation_boundary = 0);
     bool set_fixture_inversions(const std::vector<int32_t> &triples);
-    void submit_universe_frame(int universe_id, const uint8_t *data, int length);
+    void submit_universe_frame(int universe_id, const uint8_t *data, int length, uint64_t accepted_order = 0, uint64_t accepted_session = 0);
+    bool set_fixture_activation(const std::vector<std::pair<int32_t,bool>> &changes, uint64_t boundary);
+    bool knows_fixture(int32_t id) const { return render_params_by_fixture_.count(id); }
+    bool fixture_ready(int32_t id) const { return !disabled_fixtures_.count(id) && !awaiting_fixtures_.count(id); }
+    std::vector<std::pair<int32_t,bool>> activation_overrides() const;
+    std::vector<uint16_t> awaiting_universes() const;
+    void rebase_freshness(const std::vector<std::pair<int32_t,bool>> &changed,uint64_t boundary);
     SectionedVisualFrame consume_latest_visual_frame();
     void consume_latest_visual_frame(SectionedVisualFrame &frame);
     const VisualFrameSchema &schema() const;
@@ -170,10 +186,11 @@ private:
     struct InputInterest {
         int key=0, address=0;
         const std::vector<uint8_t> *frame=nullptr;
-        uint8_t previous=0;
+        int previous=-1;
     };
     struct UniverseState {
         std::vector<InputInterest> input_interests;
+        std::vector<uint32_t> active_inputs;
         std::vector<UniverseState *> evaluation_dependents;
         CompiledEvaluationPlan plan;
         std::vector<InstalledSourceProgram *> source_bindings;
@@ -243,7 +260,7 @@ private:
     static SemanticParameter semantic_parameter_for_compiled(CompiledSemantic semantic);
     static bool is_color_semantic(CompiledSemantic semantic);
     static uint32_t max_raw_value_for_source_count(size_t source_count);
-    static uint32_t read_raw_value(const std::vector<uint8_t> &frame, const InstalledSourceProgram &program, std::vector<CompiledRuntimeDiagnostic> *diagnostics, uint8_t *warnings = nullptr);
+    static std::optional<uint32_t> read_raw_value(const std::vector<uint8_t> &frame, const InstalledSourceProgram &program, std::vector<CompiledRuntimeDiagnostic> *diagnostics, uint8_t *warnings = nullptr);
     static EvaluationResult evaluate_source_program(const std::vector<uint8_t> &frame, const InstalledSourceProgram &program, std::vector<CompiledRuntimeDiagnostic> *diagnostics, uint8_t *warnings = nullptr);
     void install_source_mappings(const CompiledRuntimeScene &scene);
     void compile_evaluation_plans();
@@ -254,7 +271,7 @@ private:
     EvaluationResult evaluate_property_value(UniverseState &universe, const CompiledPropertyProgram &property);
     bool mechanical_active(UniverseState &universe,uint32_t source,uint32_t own_raw,size_t depth=0);
     EvaluationResult mechanical_value(UniverseState &universe,uint32_t source,bool inverted);
-    void fill_gobo_context(UniverseState &universe, GoboEvaluationContext &context);
+    bool fill_gobo_context(UniverseState &universe, GoboEvaluationContext &context);
     bool evaluate_cached_activation(UniverseState &universe, GoboEvaluationContext &context,size_t dependency=0);
     static uint32_t visual_mask_for_parameter(SemanticParameter parameter);
     static void apply_semantic_value(ComponentState &state, SemanticParameter parameter, float value);
@@ -270,7 +287,25 @@ private:
     FixtureChangeResult merge_transform_state(int fixture_id, const ComponentState &next_state);
     FixtureChangeResult merge_property_state(int32_t property_id, const ComponentState &next_state, uint32_t installed_mask);
 
+    struct PendingActivation {
+        uint64_t boundary = 0;
+        std::unordered_set<int> fresh;
+    };
+    void index_fixture_dependencies();
+    void refresh_active_plans();
+    void observe_fresh_input(int universe, int length, uint64_t order, uint64_t session);
+    void reset_fixture_values(int32_t id);
+    void complete_fresh_activations();
+    std::unordered_map<int32_t,std::map<int,int>> fixture_input_lengths_;
+    std::unordered_map<int32_t,std::vector<UniverseState *>> fixture_plans_;
+    std::unordered_map<int32_t,std::vector<std::pair<UniverseState *,uint32_t>>> fixture_consumers_;
+    std::unordered_set<int32_t> disabled_fixtures_;
+    std::unordered_map<int32_t,PendingActivation> awaiting_fixtures_;
+    std::unordered_map<int,std::unordered_set<int32_t>> awaiting_by_universe_;
+    std::unordered_set<int32_t> fresh_fixtures_;
+    uint64_t input_session_ = 0;
     std::vector<CompiledDmxByteSource> replay_sources_;
+    std::vector<int32_t> replay_owners_;
     std::unordered_map<int, UniverseState> universes_;
     std::unordered_map<int, FixtureRenderParams> render_params_by_fixture_;
     std::vector<CompiledRuntimeDiagnostic> diagnostics_;
@@ -284,6 +319,7 @@ private:
     size_t mapping_definitions_ = 0, fixture_mode_definitions_ = 0;
     std::unordered_map<int64_t, GoboSelectionState> gobo_selection_state_by_layer_;
     std::unordered_map<int64_t, GoboRotationState> gobo_rotation_state_by_layer_;
+    std::unordered_set<int64_t> mode_gobo_motion_replay_;
     std::unordered_set<int64_t> diagnosed_ambiguous_gobo_selection_layers_;
     std::unordered_set<int64_t> diagnosed_ambiguous_gobo_pos_layers_;
     std::unordered_set<int64_t> diagnosed_ambiguous_gobo_posrotate_layers_;

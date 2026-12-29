@@ -24,7 +24,7 @@ func _refresh() -> void:
 	var wanted: Dictionary = {}
 	for id in _selection.ids:
 		var node := _selection.node_for(id)
-		if node != null: _collect(node, wanted)
+		if node != null and node.is_visible_in_tree(): _collect(node, wanted)
 	for key in _overlays.keys():
 		if not wanted.has(key): _remove(key)
 	for key in wanted:
@@ -93,6 +93,7 @@ func _sync_visibility(key: int) -> void:
 	if is_instance_valid(overlay): overlay.visible = is_instance_valid(source) and source.is_visible_in_tree()
 
 func _collect(node: Node, wanted: Dictionary) -> void:
+	if node is Node3D and not node.visible: return
 	if node is Light3D or node.has_meta(OVERLAY_META): return
 	if node is MeshInstance3D and node.mesh != null:
 		wanted[node.get_instance_id()] = node

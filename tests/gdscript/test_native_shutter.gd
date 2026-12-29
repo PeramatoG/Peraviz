@@ -111,6 +111,20 @@ func run() -> void:
 	Probe.check(self,baseline,4,1.0)
 	for now in [3.01,3.08,3.11,4.08,8.08]: adapter._native.advance_shutters(adapter._generation,now)
 	Probe.resources(self,baseline)
+	var fixture_uuid := "50000000-0000-0000-0000-000000000001"
+	var selected: PackedStringArray = PackedStringArray([fixture_uuid])
+	var placement: Node3D = app._scene_registry.get_fixture(fixture_uuid)
+	var shaft: MeshInstance3D = baseline[cell_index(0)].beam
+	var shaft_before := shaft.global_transform
+	var local_shaft := placement.global_transform.affine_inverse() * shaft_before
+	var held_shutters: PackedFloat32Array = adapter._native.shutter_values()
+	test.check(await app.app_shell.document.apply_transform_component(selected, true, false, 0, 0.5),
+		"World placement commits while gobo, shutter, reference beams and surfaces are installed")
+	await process_frame
+	test.check(shaft.global_transform != shaft_before and (placement.global_transform.affine_inverse() * shaft.global_transform).is_equal_approx(local_shaft),
+		"Moving a fixture translates the existing beam and optic hierarchy")
+	test.check(held_shutters == adapter._native.shutter_values(), "Placement leaves current shutter presentation held")
+	Probe.resources(self,baseline)
 	test.check(app._active_beam_renderer._resource_revision == revision,"No flash recreates beam/gobo resources")
 	var registry: RefCounted = app._native_target_registry._gobo_resources
 	var target: int = adapter._outputs[cell_index(0)].canonical_id
@@ -138,6 +152,17 @@ func run() -> void:
 	app._fixture_light_apply_service.set_render_diagnostic_mode("full")
 	adapter._native.advance_shutters(adapter._generation,2.125)
 	test.check_close(adapter._native.shutter_values()[cell_index(2)],0.75,0.00001,"Suppression/resume retains the logical phase")
+	test.check(app.app_shell.document.apply_activation(selected, false), "Disable a fixture with live shutter and gobo playback")
+	var suspended: Dictionary = adapter._native.get_sizes()
+	test.check(not placement.visible and suspended.shutter_active_authorities == 0 and suspended.shutter_layers == 0
+		and registry._active_continuous_layers.is_empty(), "Activation removes shutter and gobo temporal memberships")
+	var phase_evaluations: int = suspended.shutter_waveform_evaluations
+	for now in [9.0, 9.25, 9.50]: adapter._native.advance_shutters(adapter._generation, now)
+	test.check(adapter._native.get_sizes().shutter_waveform_evaluations == phase_evaluations
+		and adapter._native.physical_values(cell_index(2))[5] == 0.0, "Disabled output performs no shutter evaluation and retains zero projection energy")
+	test.check(app.app_shell.document.apply_activation(selected, true) and placement.visible, "Reactivation reveals housing")
+	test.check(adapter._native.get_sizes().shutter_layers == 0 and registry._active_continuous_layers.is_empty(),
+		"Reactivation cannot restart effects from held native state")
 	var retired_native: RefCounted = adapter._native
 	await app._load_mvr_scene(source,"mvr",false)
 	adapter = app._fixture_light_apply_service._dense_adapter

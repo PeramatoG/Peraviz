@@ -4,6 +4,8 @@ const VisualSettingsMigration = preload("res://scripts/visual_settings_migration
 
 # Only listed value domains bypass the controlled structural lifecycle. Unknown
 # optical/experimental settings retain the established replacement fallback.
+const EXTINCTION = preload("res://scripts/runtime/atmospheric_extinction.gd")
+const LOCAL = preload("res://scripts/runtime/local_atmosphere_settings.gd")
 const ATMOSPHERE = preload("res://scripts/runtime/shared_fake_smoke.gd")
 
 const GAINS := ["lens_emission_multiplier", "beam_multiplier", "footprint_multiplier", "spot_multiplier"]
@@ -18,18 +20,59 @@ static func changed(previous: Dictionary, current: Dictionary) -> Dictionary:
 
 static func environment_changed(changes: Dictionary) -> bool:
 	for key in changes:
-		if str(key).begins_with("environment_") or key in ENVIRONMENT or key == "beam_presentation": return true
+		if str(key).begins_with("environment_") or key in ENVIRONMENT or key == LOCAL.KEY or key in EXTINCTION.DEFAULTS or key in ["beam_render_mode", "beam_presentation"]: return true
 	return false
+
+static func apply_environment(loader: Node, changes: Dictionary, initialize: bool) -> void:
+	var settings: Dictionary = loader._visual_settings
+	var defaults: Dictionary = loader._visual_environment_baseline
+	var world: WorldEnvironment = loader.world_environment
+	if world != null and world.environment != null:
+		var environment: Environment = world.environment
+		if initialize or changes.has("bloom_multiplier"):
+			var bloom: float = settings.bloom_multiplier
+			environment.glow_enabled = bloom > 0.001
+			environment.glow_bloom = defaults.glow_bloom * bloom
+			environment.glow_intensity = defaults.glow_intensity * bloom
+			environment.glow_strength = defaults.glow_strength * bloom
+		var had_extinction: bool = loader._extinction.is_active()
+		var had_local: bool = loader._extinction.is_local()
+		var extinction_active: bool = loader._extinction.apply(environment, settings, loader)
+		var restore_legacy := had_extinction and not extinction_active
+		if not extinction_active:
+			if initialize or restore_legacy or changes.has("ambient_fog_density"):
+				environment.fog_enabled = settings.ambient_fog_density > 0.0001
+				if environment.fog_enabled: environment.fog_density = settings.ambient_fog_density
+			if initialize or restore_legacy or changes.has("beam_presentation") or changes.has("volumetric_fog_density"):
+				environment.volumetric_fog_enabled = settings.volumetric_fog_density > 0.0001 or int(settings.beam_presentation) in [0, 2]
+		var local_active: bool = loader._extinction.is_local()
+		if not local_active and (initialize or had_local or changes.has("volumetric_fog_density")):
+			environment.volumetric_fog_density = maxf(settings.volumetric_fog_density, 0.0)
+		if not local_active and (initialize or had_local or changes.has("volumetric_fog_length")):
+			environment.volumetric_fog_length = clampf(settings.volumetric_fog_length, 1.0, 500.0)
+	var clock: DayNightEnvironmentController = loader.day_night_environment_controller
+	if clock != null:
+		if initialize or changes.has("background_color"): clock.set_project_background(settings.background_color)
+		if initialize or changes.keys().any(func(key: String) -> bool: return key.begins_with("environment_")):
+			clock.apply_project_settings(settings, changes, initialize)
+	if loader._shared_haze_controller == null: loader._shared_haze_controller = SharedHazeController.new()
+	if initialize or changes.has("beam_presentation") or changes.has("shared_haze_density") or changes.has("shared_haze_margin"):
+		update_shared_haze(loader)
+
+static func update_shared_haze(loader: Node) -> void:
+	var settings: Dictionary = loader._visual_settings
+	loader._shared_haze_controller.update(loader, loader._loaded_bounds, loader._has_loaded_bounds and int(settings.beam_presentation) in [0, 2], settings)
+	loader._appearance.apply_haze()
 
 static func structural(changes: Dictionary) -> bool:
 	for key in changes:
-		if key not in ATMOSPHERE.KEYS and key not in GAINS and key not in PROFILES and key not in ENVIRONMENT and not str(key).begins_with("environment_"): return true
+		if key != LOCAL.KEY and key not in EXTINCTION.DEFAULTS and key not in ATMOSPHERE.KEYS and key not in GAINS and key not in PROFILES and key not in ENVIRONMENT and not str(key).begins_with("environment_"): return true
 	return false
 
 static func refresh_shaft_optics(changes: Dictionary) -> bool:
 	for key in changes:
 		if key in ["lens_emission_multiplier", "footprint_backend", "enable_realtime_spotlights", "footprint_multiplier", "spot_multiplier", "light_volumetric_fog_energy"]: continue
-		if key in ATMOSPHERE.KEYS or key in ENVIRONMENT or str(key).begins_with("environment_"): continue
+		if key == LOCAL.KEY or key in EXTINCTION.DEFAULTS or key in ATMOSPHERE.KEYS or key in ENVIRONMENT or str(key).begins_with("environment_"): continue
 		return true
 	return false
 
@@ -77,6 +120,8 @@ static func apply_values(loader: Node, changes: Dictionary) -> void:
 			for key in ["gain_replay_us", "native_beam_parameter_writes", "native_beam_visibility_writes", "surface_gain_writes"]:
 				loader._live_settings_trace[key] = replay.get(key, 0)
 	elif adapter == null:
+		if lenses: service.replay_fallback_lenses(float(loader._visual_settings.get("lens_emission_multiplier", 1.0)))
+		if not shafts and not surfaces: return
 		for lights in loader._fixture_emitter_light_cache.values():
 			for light in lights:
 				if shafts:

@@ -11,6 +11,7 @@ const RenderDiagnosticPolicyScript = preload("res://scripts/runtime/render_diagn
 const AutoSpanPolicy = preload("res://scripts/project/dmx_auto_span_policy.gd")
 var _auto_span_policy: String = AutoSpanPolicy.DEFAULT
 var _auto_span_panel: Control
+var _rebuild_active := false
 var _policy_changing: bool = false
 var _policy_pending: bool = false
 
@@ -56,6 +57,19 @@ var _perf_previous_renderer_counters: Dictionary = {}
 var _perf_previous_native_counters: Dictionary = {}
 var _perf_interval: Dictionary = {}
 var _perf_snapshot: RefCounted
+var diagnostic_owner := ""
+var diagnostic_transport := ""
+var _diagnostic_target := ""
+var diagnostic_receiver_epoch := 0
+var diagnostic_resumed_us := 0
+var diagnostic_first_packet_us := 0
+var _diagnostic_stopped_us := 0
+var diagnostic_downtime_us := 0
+var diagnostic_restart_failed := false
+var diagnostic_apply_calls := 0
+var diagnostic_count_apply := false
+var _diagnostic_user_intent: Variant
+var _diagnostic_restart_packet_count := 0
 
 func configure(owner: Node, get_controls_host_callback: Callable, apply_dmx_controls_callback: Callable) -> void:
 	_owner = owner
@@ -83,6 +97,9 @@ func get_auto_span_policy() -> String:
 
 # Policy changes use the existing exclusive rebuild/renderer install boundary, never packet filtering.
 func set_auto_span_policy(value: String, rebuild: bool = true) -> void:
+	if _document_busy():
+		if _auto_span_panel != null: _auto_span_panel.set_policy(_auto_span_policy)
+		return
 	var policy: String = AutoSpanPolicy.normalize(value)
 	var changed: bool = policy != _auto_span_policy
 	_auto_span_policy = policy
@@ -102,6 +119,7 @@ func set_auto_span_policy(value: String, rebuild: bool = true) -> void:
 			_dmx_fixture_runtime._receiver_subscription_generation = _dmx_fixture_runtime._runtime_generation
 			_dmx_fixture_runtime.apply_visual_frame(_dmx_receiver, _owner, _owner._fixture_light_apply_service, 0.0)
 	_policy_changing = false
+	_owner._refresh_fixture_inspection_panel()
 
 func get_render_diagnostic_mode() -> String:
 	return _render_diagnostic_mode
@@ -223,14 +241,29 @@ func start_dmx() -> bool:
 func stop_dmx() -> void:
 	_set_dmx_enabled(false)
 
-func refresh_fixture_bindings(rebuild_reason: String = "explicit_fixture_binding_refresh", budget: SceneLoadBudget = null) -> Dictionary:
+func _document_busy() -> bool:
+	return _owner.app_shell != null and _owner.app_shell._configured and _owner.app_shell.document.is_busy()
+
+func is_rebuilding() -> bool:
+	return _rebuild_active or _policy_changing
+
+func refresh_fixture_bindings(rebuild_reason: String = "explicit_fixture_binding_refresh", budget: SceneLoadBudget = null, recover_edit: bool = false) -> Dictionary:
+	if _rebuild_active or (_document_busy() and not recover_edit): return {}
 	if _dmx_fixture_runtime == null or _dmx_universe_offset_input == null:
 		return {}
-	var summary: Dictionary = await _dmx_fixture_runtime.rebuild(int(_dmx_universe_offset_input.value), rebuild_reason, budget)
+	_rebuild_active = true
+	var preserve_activation: bool = _owner.app_shell != null and _owner.app_shell._configured and not _owner._scene_loading
+	var summary: Dictionary = await _dmx_fixture_runtime.rebuild(int(_dmx_universe_offset_input.value), rebuild_reason, budget, preserve_activation)
 	_fixture_binding_summary = summary
+	if preserve_activation and not _owner.app_shell.document.reinstall_runtime_activation():
+		_owner._scene_load_failed = true
+		stop_dmx()
+		_rebuild_active = false
+		return {}
 	await _prewarm_bound_fixture_lighting(budget)
 	_refresh_dmx_unbound_details()
 	_refresh_dmx_quick_panel(false, false, PackedInt32Array(), -1)
+	_rebuild_active = false
 	return summary
 
 func _prewarm_bound_fixture_lighting(budget: SceneLoadBudget = null) -> void:
@@ -240,6 +273,7 @@ func _prewarm_bound_fixture_lighting(budget: SceneLoadBudget = null) -> void:
 		await budget.checkpoint(true)
 		budget.phase = "fixture_prewarm"
 	for fixture_uuid in _dmx_fixture_runtime.get_bound_fixture_ids():
+		if _owner.app_shell != null and _owner.app_shell._configured and not _owner.app_shell.document.activation.state.effective_enabled(fixture_uuid): continue
 		if budget != null and not await budget.checkpoint(): return
 		_apply_dmx_controls_callback.call(str(fixture_uuid), {"prewarm_only": true})
 
@@ -259,11 +293,16 @@ func resolve_controls_host() -> Control:
 	return _get_controls_host_callback.call() as Control
 
 func exit_tree() -> void:
+	if _perf_snapshot != null: _perf_snapshot.configure(null)
 	if _dmx_receiver != null:
 		_dmx_receiver.stop()
 
 func _on_dmx_universe_offset_changed(_value: float) -> void:
+	if _document_busy():
+		_dmx_universe_offset_input.set_value_no_signal(_dmx_fixture_runtime._runtime_universe_offset)
+		return
 	await refresh_fixture_bindings("universe_offset_changed")
+	_owner._refresh_fixture_inspection_panel()
 
 func _on_dmx_unbound_details_toggled(_button_pressed: bool) -> void:
 	_refresh_dmx_unbound_details()
@@ -271,7 +310,13 @@ func _on_dmx_unbound_details_toggled(_button_pressed: bool) -> void:
 func _on_dmx_toggle_pressed() -> void:
 	_set_dmx_enabled(_dmx_toggle_button != null and _dmx_toggle_button.button_pressed)
 
-func _set_dmx_enabled(enabled: bool) -> bool:
+func _set_dmx_enabled(enabled: bool, diagnostic: bool = false) -> bool:
+	if not diagnostic and not diagnostic_owner.is_empty():
+		# User intent supersedes the session, including an explicit stop during receiver-off.
+		_diagnostic_user_intent = enabled
+		_owner.app_shell._performance_tools.benchmark.abort("Art-Net was changed by the user.")
+		_diagnostic_user_intent = null
+		if enabled == is_dmx_enabled(): return true
 	if _dmx_receiver == null:
 		_reset_stopped_dmx_state()
 		return false
@@ -279,6 +324,7 @@ func _set_dmx_enabled(enabled: bool) -> bool:
 		_stopped_state_established = false
 		_dmx_receiver.stop()
 		var started: bool = _dmx_receiver.start("0.0.0.0", 6454)
+		if started: diagnostic_receiver_epoch += 1
 		if not started:
 			_reset_stopped_dmx_state()
 			var startup_error: String = ""
@@ -305,6 +351,7 @@ func _set_dmx_enabled(enabled: bool) -> bool:
 		_emit_dmx_status(true, false)
 		return true
 
+	if _dmx_receiver.is_running(): diagnostic_receiver_epoch += 1
 	_dmx_receiver.stop()
 	_reset_stopped_dmx_state()
 	return true
@@ -328,11 +375,56 @@ func _on_dmx_monitor_closed() -> void:
 	if _dmx_monitor_window != null and is_instance_valid(_dmx_monitor_window):
 		_dmx_monitor_window.hide()
 
+func begin_diagnostic_transport(owner: String, target: String) -> bool:
+	if owner.is_empty() or target not in ["hold", "off"] or not diagnostic_owner.is_empty() or not is_dmx_enabled() or is_rebuilding(): return false
+	var adapter: RefCounted = _owner._fixture_light_apply_service._dense_adapter
+	if adapter == null or not adapter.is_installed() or not adapter._native.has_method("diagnostic_input_drained"): return false
+	diagnostic_owner = owner
+	diagnostic_transport = "draining"
+	_diagnostic_target = target
+	diagnostic_restart_failed = false
+	return true
+
+func diagnostic_ready(owner: String) -> bool:
+	if diagnostic_owner != owner: return false
+	if diagnostic_transport != "draining": return true
+	var adapter: RefCounted = _owner._fixture_light_apply_service._dense_adapter
+	if adapter == null or not adapter.is_installed(): return false
+	if not adapter._native.diagnostic_input_drained(): return false
+	diagnostic_transport = _diagnostic_target
+	_dmx_receiver.record_godot_apply_completion()
+	if diagnostic_transport == "off":
+		_diagnostic_stopped_us = Time.get_ticks_usec()
+		diagnostic_first_packet_us = 0
+		diagnostic_resumed_us = 0
+		_set_dmx_enabled(false, true)
+	return true
+
+func release_diagnostic_transport(owner: String) -> bool:
+	if diagnostic_owner != owner: return false
+	var restart := diagnostic_transport == "off"
+	diagnostic_transport = ""
+	diagnostic_owner = ""
+	_diagnostic_target = ""
+	_last_dmx_tick_msec = Time.get_ticks_msec()
+	if not restart or _diagnostic_user_intent == false: return true
+	diagnostic_restart_failed = not _set_dmx_enabled(true, true)
+	diagnostic_resumed_us = Time.get_ticks_usec() if not diagnostic_restart_failed else 0
+	_diagnostic_restart_packet_count = int(_dmx_receiver.get_stats().get("valid_artdmx_accepted", 0))
+	diagnostic_downtime_us = Time.get_ticks_usec() - _diagnostic_stopped_us
+	return not diagnostic_restart_failed
+
 func process_dmx(_delta: float) -> void:
 	if _dmx_receiver == null or not _dmx_receiver.is_running():
 		_reset_stopped_dmx_state()
 		return
 	_stopped_state_established = false
+	if not diagnostic_transport.is_empty():
+		if diagnostic_transport == "draining":
+			# Poll the last submitted generations without taking a new receiver frame.
+			_owner._apply_dmx_visual_frame(_dmx_fixture_runtime, null, 0.0)
+		_refresh_dmx_status_if_needed(Time.get_ticks_msec())
+		return
 	_production_pump_calls += 1
 
 	var delta_sec: float = _consume_dmx_delta_sec()
@@ -412,6 +504,7 @@ func _poll_and_apply_latest_dmx_controls(delta_sec: float) -> void:
 		push_error("PeravizVisualRuntime apply hook is required for live DMX visualization.")
 		_apply_fixture_time_tick(delta_sec)
 		return
+	if diagnostic_count_apply: diagnostic_apply_calls += 1
 	apply_stats = _owner._apply_dmx_visual_frame(_dmx_fixture_runtime, _dmx_receiver, delta_sec)
 	var tick_usec: int = max(Time.get_ticks_usec() - decode_phase_start, 0)
 	_apply_collected_dmx_controls(apply_stats, tick_usec, delta_sec)
@@ -483,6 +576,8 @@ func _refresh_dmx_status_if_needed(now_msec: int) -> void:
 	var stats_active_universes: Variant = stats.get("active_universes", PackedInt32Array())
 	_last_active_universes = stats_active_universes if stats_active_universes is PackedInt32Array else PackedInt32Array()
 	_last_packet_ms = int(stats.get("last_packet_ms_ago", -1))
+	if diagnostic_resumed_us > 0 and diagnostic_first_packet_us == 0 and _last_packet_ms >= 0 and int(stats.get("valid_artdmx_accepted", 0)) > _diagnostic_restart_packet_count:
+		diagnostic_first_packet_us = maxi(1, Time.get_ticks_usec() - diagnostic_resumed_us - _last_packet_ms * 1000)
 	_last_receiving_signal = _last_active_universes.size() > 0 and _last_packet_ms >= 0 and _last_packet_ms <= 2000
 	_update_dmx_toggle_color(true, _last_receiving_signal)
 	_refresh_dmx_monitor_window(true)

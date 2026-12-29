@@ -1129,6 +1129,8 @@ bool test_malformed_wheel_slot_preserves_indices() {
 <DMXChannel Offset="1" Geometry="Beam"><LogicalChannel Attribute="Color1"><ChannelFunction Name="Color Select" Attribute="Color1" Wheel="ColorWheelBad" DMXFrom="0" DMXTo="255">
   <ChannelSet Name="Green" DMXFrom="0/1" WheelSlotIndex="1" />
   <ChannelSet Name="Malformed" DMXFrom="85/1" WheelSlotIndex="2" />
+  <ChannelSet Name="No slot" DMXFrom="110/1" WheelSlotIndex="0" />
+  <ChannelSet Name="Malformed index" DMXFrom="140/1" WheelSlotIndex="2x" />
   <ChannelSet Name="Blue" DMXFrom="170/1" WheelSlotIndex="3" />
 </ChannelFunction></LogicalChannel></DMXChannel></DMXChannels></DMXMode></DMXModes></FixtureType></GDTF>)XML";
     if (!write_gdtf_archive(gdtf_path, xml)) return fail("Expected malformed slot GDTF archive to be written") == 0;
@@ -1152,8 +1154,17 @@ bool test_malformed_wheel_slot_preserves_indices() {
     if (scene.wheel_palettes.empty() || scene.wheel_palettes[0].slots.size() != 3) return fail("Expected malformed slot to remain in palette") == 0;
     if (scene.wheel_palettes[0].slots[1].slot_index != 2 || scene.wheel_palettes[0].slots[2].slot_index != 3) return fail("Expected malformed middle slot not to shift later slot indices") == 0;
     bool saw_malformed = false;
-    for (const auto &diagnostic : scene.diagnostics) if (diagnostic.code == "PVZ-GDTF-WHEEL-SLOT-COLOR-INVALID") saw_malformed = true;
+    int invalid_slot_links = 0;
+    for (const auto &diagnostic : scene.diagnostics) {
+        if (diagnostic.code == "PVZ-GDTF-WHEEL-SLOT-COLOR-INVALID") saw_malformed = true;
+        if (diagnostic.code == "PVZ-GDTF-WHEEL-SLOT-INVALID") ++invalid_slot_links;
+    }
     if (!saw_malformed) return fail("Expected malformed ColorCIE diagnostic") == 0;
+    if (invalid_slot_links != 2 || scene.wheel_bindings.size() != 1)
+        return fail("Expected diagnostics for zero and malformed wheel slot links") == 0;
+    const auto &sets = scene.wheel_bindings.front().channel_sets;
+    if (sets.size() != 3 || sets[1].dmx_to != 109 || sets[2].dmx_from != 170)
+        return fail("Invalid wheel slot links must not extend neighboring DMX ranges") == 0;
     peraviz::runtime::PeravizVisualRuntimeCore runtime;
     runtime.install_compiled_scene(scene);
     std::vector<uint8_t> dmx(512, 0);
@@ -1272,6 +1283,8 @@ bool test_physical_gobo_selection_clear_reapply_cycles();
 
 bool test_gobo_motion_setup_contract();
 bool test_realtime_dmx_coordinator_path();
+bool test_realtime_fixture_activation();
+bool run_fixture_activation_benchmark();
 bool test_realtime_stability();
 int run_realtime_dmx_load_harness(int argc, char **argv);
 int run_realtime_dmx_udp_load_harness(int argc, char **argv);
@@ -1290,11 +1303,14 @@ bool test_parallel_presentation();
 // Runs the full native semantic and presentation-compiler regression suite.
 bool test_auto_span();
 bool test_automatic_auto_span();
+bool test_fixture_mode_preparation();
 
 // Dispatches DMX loads before unrelated regressions so process CPU and peak RSS measure the harness.
 int main(int argc, char **argv) {
     if (argc > 1 && std::string(argv[1]) == "--benchmark") return run_realtime_dmx_load_harness(argc, argv);
     if (argc > 1 && std::string(argv[1]) == "--udp-benchmark") return run_realtime_dmx_udp_load_harness(argc, argv);
+    if (argc>1 && std::string(argv[1])=="--activation-bench") return run_fixture_activation_benchmark()?0:1;
+    if (argc > 1 && std::string(argv[1]) == "--fixture-mode") return test_fixture_mode_preparation() ? 0 : 1;
     if (argc>1 && std::string(argv[1])=="--automatic-auto-span") return test_automatic_auto_span()?0:1;
     if (argc>1 && std::string(argv[1])=="--auto-span") return test_auto_span()?0:1;
     if (!test_mvr_inversion_runtime()) return 1;
@@ -1342,6 +1358,7 @@ int main(int argc, char **argv) {
     if (!test_physical_gobo_selection_clear_reapply_cycles()) return 1;
     if (!test_gobo_motion_setup_contract()) return 1;
     if (!test_realtime_dmx_coordinator_path()) return 1;
+    if (!test_realtime_fixture_activation()) { std::cerr << "Fixture activation or freshness failed\n"; return 1; }
     if (!test_realtime_stability()) return 1;
     return 0;
 }

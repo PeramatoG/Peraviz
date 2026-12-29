@@ -2,7 +2,7 @@
 extends Node3D
 
 @onready var proxies_root: Node3D = $Proxies
-@onready var status_label: Label = $UIRoot/RootVBox/TopBar/TopBarMargin/TopBarRow/StatusLabel
+@onready var status_label: Label = $UIRoot/RootVBox/StatusBar/StatusRow/StatusLabel
 @onready var picker: FileDialog = $UIRoot/FileDialog
 @onready var camera: Camera3D = $Camera3D
 @onready var world_environment: WorldEnvironment = $WorldEnvironment
@@ -38,7 +38,7 @@ extends Node3D
 @onready var load_button: Button = $UIRoot/RootVBox/TopBar/TopBarMargin/TopBarRow/LoadButton
 @onready var save_project_button: Button = $UIRoot/RootVBox/TopBar/TopBarMargin/TopBarRow/SaveProjectButton
 @onready var dmx_controls_mount: VBoxContainer = $UIRoot/RootVBox/ContentRow/SidePanel/SidePanelMargin/ModulesVBox/User/DMXControlsMount
-@onready var topbar_row: HBoxContainer = $UIRoot/RootVBox/TopBar/TopBarMargin/TopBarRow
+@onready var topbar_row: HFlowContainer = $UIRoot/RootVBox/TopBar/TopBarMargin/TopBarRow
 
 var _scale_reference_controller
 
@@ -48,6 +48,8 @@ var _loaded_bounds: AABB
 var _has_loaded_bounds: bool = false
 var _node_index: Dictionary = {}
 var _asset_cache := PeravizRuntimeAssetCache.new()
+const LOCAL_ATMOSPHERE = preload("res://scripts/runtime/local_atmosphere_settings.gd")
+var _extinction = preload("res://scripts/runtime/atmospheric_extinction.gd").new()
 var _fake_smoke = preload("res://scripts/runtime/shared_fake_smoke.gd").new()
 var _debug_coords_enabled: bool = false
 var _debug_asset_cache_enabled: bool = false
@@ -69,8 +71,6 @@ var _fixture_inspection_panel: FixtureInspectionPanel
 var _loaded_mvr_path: String = ""
 var last_loaded_file_type: String = ""
 var _visual_environment_baseline := {
-	"ambient_light_energy": 0.2,
-	"ambient_light_sky_contribution": 0.0,
 	"glow_bloom": 0.05,
 	"glow_intensity": 0.55,
 	"glow_strength": 0.55,
@@ -112,8 +112,8 @@ var _visual_settings := {
 	"beam_gobo_alignment_rotation_deg": 0.0,
 	"beam_gobo_mirror_x": true,
 	"beam_gobo_mirror_z": false,
-	"lens_offset_m": 0.015,
-	"near_offset": 0.015,
+	"lens_offset_m": 0.0,
+	"near_offset": 0.0,
 	"lens_shift_x": 0.0,
 	"lens_shift_y": 0.0,
 	"beam_debug_optics": false,
@@ -148,7 +148,7 @@ var _visual_settings := {
 	"gobo_debug_shake_amplitude_deg": 1.0,
 	"gobo_debug_shake_frequency_hz": 1.0,
 	"gobo_debug_shake_waveform": 0,
-}.merged(preload("res://scripts/runtime/shared_fake_smoke.gd").DEFAULTS)
+}.merged({LOCAL_ATMOSPHERE.KEY: LOCAL_ATMOSPHERE.DEFAULTS.duplicate(true)}).merged(preload("res://scripts/runtime/shared_fake_smoke.gd").DEFAULTS).merged(preload("res://scripts/runtime/atmospheric_extinction.gd").DEFAULTS)
 
 
 var _beam_renderers: Dictionary = {}
@@ -158,6 +158,8 @@ var _active_beam_renderer: BeamRendererBase
 var _active_beam_mode: int = -1
 var _active_beam_presentation: int = 1
 var _shared_haze_controller: SharedHazeController
+var _project_visual_settings := {}
+var _appearance := preload("res://scripts/runtime/visual_appearance.gd").new()
 
 const BeamRendererBaseScript = preload("res://scripts/beam_renderers/beam_renderer_base.gd")
 const LegacyConeBeamRendererScript = preload("res://scripts/beam_renderers/legacy_cone_beam_renderer.gd")
@@ -165,7 +167,6 @@ const VolumetricBeamRendererScript = preload("res://scripts/beam_renderers/volum
 const SurfaceFootprintPresentation = preload("res://scripts/beam_renderers/surface_footprint_presentation.gd")
 const VisualSettingsMigration = preload("res://scripts/visual_settings_migration.gd")
 const FixtureGoboProjectorScript = preload("res://scripts/fixture_gobo_projector.gd")
-const SharedHazeControllerScript = preload("res://scripts/shared_haze_controller.gd")
 const BeamOpticsControllerScript = preload("res://scripts/beam_optics_controller.gd")
 const BeamApertureMeasurementServiceScript = preload("res://scripts/beam_aperture_measurement_service.gd")
 const BeamGeometryCalculatorScript = preload("res://scripts/beam_geometry_calculator.gd")
@@ -284,9 +285,32 @@ const ENVIRONMENT_QUALITY_PRESETS := {
 	},
 }
 
+# The splash owns native startup sequencing. Direct loads remain synchronous.
+var startup_managed: bool = false
+var startup_initialized: bool = false
+var _startup_file_scheduled: bool = false
+var _startup_stage_started: int = 0
+
 func _ready() -> void:
-	# Editor previews keep the authored skeleton; application services mount only at runtime.
-	if Engine.is_editor_hint(): return
+	if Engine.is_editor_hint() or startup_managed: return
+	_initialize_runtime(Callable())
+
+func initialize_for_startup(progress: Callable) -> void:
+	if not startup_managed or startup_initialized:
+		return
+	await _initialize_runtime(progress)
+
+func _startup_checkpoint(progress: Callable, completed: String, next: String) -> void:
+	print("[PeravizStartup] Stage %s: %d ms" % [completed, Time.get_ticks_msec() - _startup_stage_started])
+	if progress.is_valid():
+		progress.call(next)
+	# Yield to the main loop; all SceneTree work stays on its owner thread.
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_startup_stage_started = Time.get_ticks_msec()
+
+func _initialize_runtime(progress: Callable) -> void:
+	_startup_stage_started = Time.get_ticks_msec()
 	_cached_beam_defaults = BeamOpticsControllerScript.BuildDefaultMasterOptics()
 	_beam_params_template_cache.clear()
 	_apply_imported_content_scale()
@@ -344,6 +368,8 @@ func _ready() -> void:
 		Callable(self, "_apply_fixture_controls_from_debug"),
 		app_shell.selection
 	)
+	if startup_managed:
+		await _startup_checkpoint(progress, "scene services", "Preparing controls...")
 	_dmx_controller = DmxControllerScript.new()
 	_dmx_controller.configure(
 		self,
@@ -356,7 +382,10 @@ func _ready() -> void:
 		Callable(self, "_on_dmx_start_failed")
 	)
 	_status_presenter = StatusPresenterScript.new()
-	_status_presenter.configure(self, status_label, topbar_row, load_button, show_advanced_controls_toggle)
+	_status_presenter.configure(
+		self, status_label, $UIRoot/RootVBox/StatusBar/StatusRow/Notifications/ToastLabel,
+		topbar_row, load_button, show_advanced_controls_toggle
+	)
 	picker.access = FileDialog.ACCESS_FILESYSTEM
 	picker.filters = PackedStringArray(["*.mvr, *.pvz ; MVR or Peraviz Project", "*.mvr ; MVR", "*.pvz ; Peraviz Project"])
 	_debug_coords_enabled = bool(ProjectSettings.get_setting("peraviz_debug_coords", false))
@@ -364,8 +393,12 @@ func _ready() -> void:
 	var manual_fixture_test_enabled: bool = _read_manual_fixture_test_setting()
 	_fixture_debug_controller.set_manual_fixture_test_enabled(manual_fixture_test_enabled)
 	_load_user_preferences()
+	_performance.configure(_user_preferences, get_viewport())
+	_performance.requested_changed.connect(func() -> void: _apply_visual_settings({}))
+	if startup_managed:
+		await _startup_checkpoint(progress, "controls and preferences", "Preparing interface...")
 	preload("res://scripts/ui/geometry_quality_controls.gd").install(visual_settings_window._tabs,_user_preferences,_asset_cache.derived_lods,get_viewport())
-	preload("res://scripts/ui/fps_overlay.gd").install(topbar_row, $UIRoot/RootVBox/ContentRow/MainViewportArea, _user_preferences)
+	preload("res://scripts/ui/fps_overlay.gd").install(topbar_row, $UIRoot/RootVBox/StatusBar/StatusRow/Diagnostics, _user_preferences, _performance)
 	_refresh_ui_module_visibility()
 	_asset_cache.configure_debug_logging(_debug_asset_cache_enabled, 100)
 	_ensure_debug_gizmo_root()
@@ -375,12 +408,18 @@ func _ready() -> void:
 	_refresh_fixture_debug_panel()
 	_setup_dmx_controls()
 	_setup_mvr_xchange_panel()
+	if startup_managed:
+		await _startup_checkpoint(progress, "interface services", "Preparing renderers...")
 	_fixture_light_apply_service = FixtureLightApplyServiceScript.new()
 	_setup_dmx_fixture_runtime()
 	_apply_environment_quality_preset()
 	_capture_visual_environment_baseline()
-	_load_visual_settings_from_project()
+	if day_night_environment_controller != null:
+		day_night_environment_controller.ambient_changed.connect(_extinction.refresh_ambient)
+	_appearance.configure(self)
 	_initialize_beam_renderers()
+	if startup_managed:
+		await _startup_checkpoint(progress, "renderer setup", "Applying visual settings...")
 	_fixture_gobo_projector = FixtureGoboProjectorScript.new()
 	if visual_settings_window != null and visual_settings_window.has_method("configure"):
 		visual_settings_window.call("configure", _visual_settings)
@@ -390,10 +429,28 @@ func _ready() -> void:
 	else:
 		push_warning("VisualSettingsWindow is not ready for configure(); initial visual settings not pushed.")
 	_apply_visual_settings(_visual_settings, true)
-	_refresh_day_night_environment_controller()
+	if visual_settings_window != null:
+		visual_settings_window.bind_appearance(_appearance, day_night_environment_controller)
+		visual_settings_window.bind_performance(_performance)
+	if startup_managed:
+		await _startup_checkpoint(progress, "visual settings", "Finishing interface...")
 	app_shell.configure(self, _user_preferences, _fixture_inspection_panel)
+	startup_initialized = true
+	if startup_managed:
+		print("[PeravizStartup] Stage application shell: %d ms" % (Time.get_ticks_msec() - _startup_stage_started))
+	else:
+		apply_startup_ui_scale()
+		release_startup_file()
+
+func apply_startup_ui_scale() -> void:
 	get_window().content_scale_factor = _user_preferences.ui_scale
-	call_deferred("_auto_load_last_file_from_preferences")
+
+# Explicit and remembered files are released once, after native handoff.
+func release_startup_file() -> void:
+	if not startup_initialized or _startup_file_scheduled:
+		return
+	_startup_file_scheduled = true
+	call_deferred("_open_startup_file")
 
 
 func _apply_imported_content_scale() -> void:
@@ -414,38 +471,39 @@ func _apply_environment_quality_preset() -> void:
 func _capture_visual_environment_baseline() -> void:
 	if world_environment == null or world_environment.environment == null:
 		return
-	_visual_environment_baseline["ambient_light_energy"] = float(world_environment.environment.ambient_light_energy)
-	if _environment_has_property(world_environment.environment, "ambient_light_sky_contribution"):
-		_visual_environment_baseline["ambient_light_sky_contribution"] = float(world_environment.environment.ambient_light_sky_contribution)
 	_visual_environment_baseline["glow_bloom"] = float(world_environment.environment.glow_bloom)
 	_visual_environment_baseline["glow_intensity"] = float(world_environment.environment.glow_intensity)
 	_visual_environment_baseline["glow_strength"] = float(world_environment.environment.glow_strength)
 	_visual_environment_baseline["background_color"] = world_environment.environment.background_color
 	_visual_settings["background_color"] = _visual_environment_baseline["background_color"]
 
-func _load_visual_settings_from_project() -> void:
-	# Debug workflow: keep visual settings ephemeral during runtime.
-	# Do not read prior persisted overrides from project settings.
-	return
-
-func _save_visual_settings_to_project() -> void:
-	# Debug workflow: avoid writing visual overrides to project.godot.
-	return
-
 func _initialize_beam_renderers() -> void:
 	_beam_renderers[BEAM_RENDER_MODE_LEGACY] = LegacyConeBeamRendererScript.new()
-	_beam_renderers[BEAM_RENDER_MODE_VOLUMETRIC] = VolumetricBeamRendererScript.new()
+	var renderer := VolumetricBeamRendererScript.new()
+	renderer.first_shaft = func() -> void: _fake_smoke.bind_shafts(_visual_settings)
+	_beam_renderers[BEAM_RENDER_MODE_VOLUMETRIC] = renderer
 	_update_beam_renderer_mode(true)
 
 var _live_settings_trace: Dictionary = {}
+var _performance := preload("res://scripts/runtime/performance_settings.gd").new()
 
-func _apply_visual_settings(settings: Dictionary, initialize_environment: bool = false) -> void:
-	if settings.has("spot_multiplier") and not settings.has("footprint_multiplier"):
-		settings = VisualSettingsMigration.migrate(settings)
-	var previous_settings: Dictionary = _visual_settings.duplicate(true)
-	for key in _visual_settings.keys():
-		if settings.has(key):
-			_visual_settings[key] = settings[key]
+
+func performance_snapshot() -> Dictionary:
+	var snapshot := _performance.snapshot()
+	snapshot["smoke"] = _fake_smoke.diagnostics()
+	snapshot["extinction"] = _extinction.diagnostics()
+	return snapshot
+
+func _apply_visual_settings(settings: Dictionary, initialize_environment: bool = false, notify_appearance: bool = true) -> void:
+	if not settings.is_empty() and is_instance_valid(app_shell) and is_instance_valid(app_shell._performance_tools):
+		app_shell._performance_tools.benchmark.cancel("The visual settings changed during the run.")
+	settings = VisualSettingsMigration.migrate(settings)
+	var previous_settings: Dictionary = _visual_settings.duplicate()
+	if _project_visual_settings.is_empty(): _project_visual_settings = _visual_settings.duplicate()
+	for key in _project_visual_settings:
+		if settings.has(key): _project_visual_settings[key] = settings[key]
+	_appearance.compose(_project_visual_settings, _visual_settings)
+	_performance.compose(_visual_settings)
 
 	var updates = preload("res://scripts/runtime/visual_settings_update.gd")
 	var changed: Dictionary = updates.changed(previous_settings, _visual_settings)
@@ -455,37 +513,9 @@ func _apply_visual_settings(settings: Dictionary, initialize_environment: bool =
 	var counters_before: Dictionary = updates.counters(self) if trace else {}
 	_live_settings_trace = {}
 	if initialize_environment or updates.environment_changed(changed):
-		if world_environment != null and world_environment.environment != null:
-			if _environment_has_property(world_environment.environment, "ambient_light_source"):
-				world_environment.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-			world_environment.environment.ambient_light_color = Color(1.0, 1.0, 1.0, 1.0)
-			var ambient_multiplier: float = float(_visual_settings.get("ambient_multiplier", 0.08))
-			world_environment.environment.ambient_light_energy = ambient_multiplier
-			if _environment_has_property(world_environment.environment, "ambient_light_sky_contribution"):
-				world_environment.environment.ambient_light_sky_contribution = 0.0
-			var bloom_multiplier: float = float(_visual_settings.get("bloom_multiplier", 0.0))
-			world_environment.environment.glow_enabled = bloom_multiplier > 0.001
-			world_environment.environment.glow_bloom = float(_visual_environment_baseline.get("glow_bloom", 0.05)) * bloom_multiplier
-			world_environment.environment.glow_intensity = float(_visual_environment_baseline.get("glow_intensity", 0.55)) * bloom_multiplier
-			world_environment.environment.glow_strength = float(_visual_environment_baseline.get("glow_strength", 0.55)) * bloom_multiplier
-			world_environment.environment.background_color = _visual_settings.get("background_color", _visual_environment_baseline.get("background_color", Color(0.129412, 0.137255, 0.156863, 1.0)))
-			var ambient_fog_density: float = max(float(_visual_settings.get("ambient_fog_density", 0.0)), 0.0)
-			world_environment.environment.fog_enabled = ambient_fog_density > 0.0001
-			if world_environment.environment.fog_enabled:
-				world_environment.environment.fog_density = ambient_fog_density
-			var volumetric_fog_density: float = max(float(_visual_settings.get("volumetric_fog_density", 0.0)), 0.0)
-			var presentation_uses_fog: bool = int(_visual_settings.get("beam_presentation", 1)) in [0, 2]
-			world_environment.environment.volumetric_fog_enabled = volumetric_fog_density > 0.0001 or presentation_uses_fog
-			world_environment.environment.volumetric_fog_density = volumetric_fog_density
-			if _environment_has_property(world_environment.environment, "volumetric_fog_length"):
-				world_environment.environment.volumetric_fog_length = clamp(float(_visual_settings.get("volumetric_fog_length", 110.0)), 1.0, 500.0)
-			if _environment_has_property(world_environment.environment, "volumetric_fog_fade"):
-				world_environment.environment.volumetric_fog_fade = max(float(_visual_settings.get("volumetric_fog_fade", 0.02)), 0.005)
-		if _shared_haze_controller == null:
-			_shared_haze_controller = SharedHazeControllerScript.new()
-		_shared_haze_controller.update(self, _loaded_bounds, _has_loaded_bounds and int(_visual_settings.get("beam_presentation", 1)) in [0, 2], _visual_settings)
-		_refresh_day_night_environment_controller()
-	_fake_smoke.apply_changed(_visual_settings, changed, initialize_environment)
+		updates.apply_environment(self, changed, initialize_environment)
+	_appearance.apply_haze()
+	_fake_smoke.apply_changed(_visual_settings, changed, initialize_environment, trace)
 	if updates.structural(changed):
 		_beam_params_template_cache.clear()
 		_update_beam_renderer_mode(false)
@@ -494,46 +524,16 @@ func _apply_visual_settings(settings: Dictionary, initialize_environment: bool =
 		_fixture_light_apply_service.refresh_dense_renderer()
 	else:
 		updates.apply_values(self, changed)
-	_save_visual_settings_to_project()
+	if notify_appearance: _appearance.notify_settings_changed()
 	if trace:
 		_live_settings_trace["settings_apply_us"] = Time.get_ticks_usec() - started
 		_live_settings_trace["structural_refreshes"] = 1 if updates.structural(changed) else 0
 		var counters_after: Dictionary = updates.counters(self)
 		for key in counters_after: _live_settings_trace[key] = int(counters_after[key]) - int(counters_before.get(key, 0))
+		_live_settings_trace.merge(_extinction.diagnostics(), true)
 		print("[PeravizLiveSettings] ", JSON.stringify(_live_settings_trace))
 
 
-
-func _environment_has_property(environment: Environment, property_name: String) -> bool:
-	if environment == null:
-		return false
-	for entry in environment.get_property_list():
-		if str(entry.get("name", "")) == property_name:
-			return true
-	return false
-
-func _refresh_day_night_environment_controller() -> void:
-	if day_night_environment_controller == null:
-		return
-	_apply_day_night_settings_from_visual_controls()
-	day_night_environment_controller.apply_now()
-
-func _apply_day_night_settings_from_visual_controls() -> void:
-	day_night_environment_controller.enabled = bool(_visual_settings.get("environment_enabled", true))
-	day_night_environment_controller.use_continuous_cycle = bool(_visual_settings.get("environment_use_continuous_cycle", false))
-	day_night_environment_controller.current_preset = int(clamp(int(_visual_settings.get("environment_current_preset", 1)), 0, 4)) as DayNightEnvironmentController.EnvironmentPreset
-	day_night_environment_controller.time_of_day = clampf(float(_visual_settings.get("environment_time_of_day", 0.4)), 0.0, 1.0)
-	day_night_environment_controller.auto_advance = bool(_visual_settings.get("environment_auto_advance", false))
-	day_night_environment_controller.cycle_speed = max(float(_visual_settings.get("environment_cycle_speed", 0.02)), 0.0)
-	day_night_environment_controller.allow_blackout_night = bool(_visual_settings.get("environment_allow_blackout_night", true))
-	day_night_environment_controller.day_light_intensity = max(float(_visual_settings.get("environment_day_light_intensity", 0.7)), 0.0)
-	day_night_environment_controller.dusk_light_intensity = max(float(_visual_settings.get("environment_dusk_light_intensity", 0.18)), 0.0)
-	day_night_environment_controller.night_light_intensity = max(float(_visual_settings.get("environment_night_light_intensity", 0.02)), 0.0)
-	day_night_environment_controller.moon_light_intensity = max(float(_visual_settings.get("environment_moon_light_intensity", 0.012)), 0.0)
-	day_night_environment_controller.ambient_energy_day = max(float(_visual_settings.get("environment_ambient_energy_day", 0.08)), 0.0)
-	day_night_environment_controller.ambient_energy_night = max(float(_visual_settings.get("environment_ambient_energy_night", 0.008)), 0.0)
-	day_night_environment_controller.horizon_warmth = clampf(float(_visual_settings.get("environment_horizon_warmth", 0.6)), 0.0, 1.0)
-	day_night_environment_controller.horizon_intensity = clampf(float(_visual_settings.get("environment_horizon_intensity", 1.0)), 0.0, 2.0)
 
 func _update_beam_renderer_mode(force_refresh: bool) -> void:
 	var requested_mode: int = int(clamp(int(_visual_settings.get("beam_render_mode", BEAM_RENDER_MODE_VOLUMETRIC)), BEAM_RENDER_MODE_VOLUMETRIC, BEAM_RENDER_MODE_LEGACY))
@@ -573,6 +573,9 @@ func _cleanup_light_beam_renderers(light: SpotLight3D) -> void:
 	for renderer in _beam_renderers.values():
 		if renderer is BeamRendererBase:
 			renderer.cleanup_beam(light)
+	if light.has_meta(&"peraviz_optical_projection_state"):
+		var projection: RefCounted = light.get_meta(&"peraviz_optical_projection_state")
+		projection.release_footprint(light)
 
 func _refresh_emitter_light_scalars(budget: SceneLoadBudget = null) -> bool:
 	for fixture_uuid in _fixture_emitter_light_cache.keys():
@@ -689,6 +692,9 @@ func _open_visual_settings_window() -> void:
 		push_warning("VisualSettingsWindow is not ready for popup_settings().")
 
 func _on_visual_settings_changed(settings: Dictionary) -> void:
+	if settings.has(LOCAL_ATMOSPHERE.KEY) and app_shell != null and app_shell._configured:
+		app_shell.document.set_local_atmosphere(settings[LOCAL_ATMOSPHERE.KEY])
+		settings.erase(LOCAL_ATMOSPHERE.KEY)
 	_apply_visual_settings(settings)
 
 func _on_file_selected(path: String) -> void:
@@ -707,10 +713,12 @@ func _is_scene_load_current(generation: int) -> bool:
 	return is_inside_tree() and _scene_load_generation == generation
 
 func _load_mvr_scene(path: String, loaded_file_type: String = "mvr", remember_loaded_file: bool = true, project_context: Dictionary = {}) -> Dictionary:
+	if is_instance_valid(app_shell._performance_tools): app_shell._performance_tools.benchmark.abort("Scene replacement started.")
 	return await preload("res://scripts/scene_loading/scene_import_coordinator.gd").load_scene(self, path, loaded_file_type, remember_loaded_file, null, project_context)
 
 
 func _on_save_project_selected(path: String) -> void:
+	if _scene_loading or app_shell.document.is_busy() or _dmx_controller.is_rebuilding(): return
 	if _loaded_mvr_path.is_empty():
 		if _status_presenter != null:
 			_status_presenter.show_toast("Load an MVR before saving a Peraviz project.")
@@ -719,11 +727,11 @@ func _on_save_project_selected(path: String) -> void:
 		path,
 		_loaded_mvr_path,
 		_read_peraviz_version(),
-		_visual_settings,
+		_appearance.with_saved_appearance(_project_visual_settings),
 		_collect_dmx_project_settings(),
 		_collect_app_state("pvz"),
 		app_shell.document.native,
-		app_shell.document.context
+		app_shell.document.project_context_for_save()
 	)
 	if bool(save_result.get("ok", false)):
 		app_shell.document.mark_saved()
@@ -733,9 +741,10 @@ func _on_save_project_selected(path: String) -> void:
 			_status_presenter.show_toast("Saved Peraviz project: %s" % saved_project_path)
 	else:
 		if _status_presenter != null:
-			_status_presenter.show_toast("Project save failed: %s" % str(save_result.get("error", "unknown error")))
+			_status_presenter.notify("Project save failed: %s" % str(save_result.get("error", "unknown error")), StatusPresenter.Severity.ERROR)
 
 func _open_project(path: String) -> void:
+	if _scene_loading or app_shell.document.is_busy() or _dmx_controller.is_rebuilding(): return
 	if _status_presenter != null:
 		_status_presenter.set_scene_state_loading(path)
 	var project_result: Dictionary = _project_archive.open_project(path)
@@ -762,23 +771,23 @@ func _collect_dmx_project_settings() -> Dictionary:
 func _restore_dmx_project_settings(settings: Dictionary) -> void:
 	if _dmx_controller == null:
 		if _status_presenter != null:
-			_status_presenter.show_toast("DMX settings could not be restored because DMX controls are unavailable.")
+			_status_presenter.notify("DMX settings could not be restored because DMX controls are unavailable.", StatusPresenter.Severity.WARNING)
 		return
 	if settings.has("universe_offset"):
 		_dmx_controller.set_universe_offset(int(settings.get("universe_offset", -1)))
 	var should_auto_start: bool = bool(settings.get("auto_start_dmx", false)) and bool(settings.get("dmx_enabled_when_saved", false))
 	if should_auto_start and not _dmx_controller.start_dmx():
 		if _status_presenter != null:
-			_status_presenter.show_toast("Project opened, but DMX could not be auto-started.")
+			_status_presenter.notify("Project opened, but DMX could not be auto-started.", StatusPresenter.Severity.WARNING)
 
 func _restore_visual_project_settings(settings: Variant) -> void:
-	if settings is not Dictionary:
-		return
+	if settings is not Dictionary: settings = {}
 	var visual_settings: Dictionary = VisualSettingsWindow.DEFAULT_SETTINGS.duplicate(true)
 	visual_settings.merge(VisualSettingsMigration.migrate_saved(settings as Dictionary), true)
-	_apply_visual_settings(visual_settings)
+	_appearance.restore(settings.get("appearance"), false)
+	_apply_visual_settings(visual_settings, true)
 	if visual_settings_window != null and visual_settings_window.has_method("configure"):
-		visual_settings_window.call("configure", _visual_settings)
+		visual_settings_window.call("configure", _project_visual_settings)
 
 func _collect_app_state(file_type_for_state: String) -> Dictionary:
 	return {
@@ -796,6 +805,20 @@ func _remember_loaded_file(path: String, file_type: String) -> void:
 	_user_preferences.last_file_type = normalized_file_type
 	_user_preferences.save_to_disk()
 	_sync_session_preference_toggles()
+
+# Explorer and CLI use the same project-open pipeline as the file picker.
+func _open_startup_file() -> void:
+	var request: Dictionary = preload("res://scripts/runtime/application_arguments.gd").startup_project_request(OS.get_cmdline_user_args())
+	if not bool(request.get("requested", false)):
+		_auto_load_last_file_from_preferences()
+		return
+	var path: String = str(request.get("path", ""))
+	if path.is_empty() or not FileAccess.file_exists(path):
+		if _status_presenter != null:
+			_status_presenter.notify("Unable to open the requested Peraviz project: %s" % path, StatusPresenter.Severity.ERROR)
+		push_warning("[PeravizStartup] Requested PVZ is missing or invalid.")
+		return
+	await _open_project(path)
 
 func _auto_load_last_file_from_preferences() -> void:
 	if _user_preferences == null or not _user_preferences.auto_load_last_file:
@@ -987,6 +1010,7 @@ func _refresh_ui_module_visibility() -> void:
 		show_advanced_controls_toggle.button_pressed = UiVisibilityPolicyScript.is_advanced_controls_enabled()
 
 func _unhandled_input(event: InputEvent) -> void:
+	if not startup_initialized: return
 	var focus := get_viewport().gui_get_focus_owner()
 	if focus is LineEdit or focus is TextEdit: return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == DEBUG_TOGGLE_KEY and UiVisibilityPolicyScript.is_module_visible(UiVisibilityPolicyScript.MODULE_DEBUG):
@@ -1197,7 +1221,7 @@ func _rebuild_loaded_bounds() -> void:
 			_expand_loaded_bounds_from_node(child)
 	preload("res://scripts/rendering/ambient_ground.gd").fit($Ground, _loaded_bounds, _has_loaded_bounds)
 	if _shared_haze_controller != null:
-		_shared_haze_controller.update(self, _loaded_bounds, _has_loaded_bounds and int(_visual_settings.get("beam_presentation", 1)) in [0, 2], _visual_settings)
+		preload("res://scripts/runtime/visual_settings_update.gd").update_shared_haze(self)
 
 func _create_scene_node(data: Dictionary) -> Node3D:
 	return _node_factory.create_scene_node(data, _loader, _asset_cache)
@@ -1573,6 +1597,10 @@ func _classify_gdtf_primitive_shape(primitive_type: String) -> String:
 	return "box"
 
 func _clear_scene() -> void:
+	if app_shell != null and app_shell._performance_tools != null:
+		app_shell._performance_tools.benchmark.abort("Scene retired.")
+	if _extinction.is_local(): _extinction.release()
+	_appearance.clear_scene_surfaces()
 	_scene_load_generation += 1
 	if app_shell != null and app_shell._configured: app_shell.retire_scene()
 	if _fixture_light_apply_service != null:
@@ -1691,6 +1719,7 @@ func _configure_native_target_registry() -> void:
 			"prepare_deferred_shaft": Callable(self, "_prepare_deferred_shaft"),
 			"get_beam_resource": Callable(self, "_get_beam_resource_for_light"),
 			"apply_beam_optics": Callable(self, "_apply_beam_optics_for_light"),
+			"initial_aperture_params": Callable(self, "_initial_aperture_params"),
 			"present_native_gobo": Callable(self, "_present_native_gobo"),
 		},
 	})
@@ -1729,7 +1758,7 @@ func _register_native_runtime_targets(renderer_manifest: Array, budget: SceneLoa
 	if _dmx_controller != null:
 		_fixture_light_apply_service.set_render_diagnostic_mode(_dmx_controller.get_render_diagnostic_mode())
 	if budget != null:
-		await budget.checkpoint(true)
+		if not await budget.checkpoint(true): return false
 		budget.phase = "godot_targets"
 	var resources_start := Time.get_ticks_usec()
 	await _native_target_registry.install_manifest(renderer_manifest, budget)
@@ -1737,14 +1766,14 @@ func _register_native_runtime_targets(renderer_manifest: Array, budget: SceneLoa
 	resources_start = Time.get_ticks_usec()
 	if budget != null and not budget.valid(): return false
 	if budget != null:
-		await budget.checkpoint(true)
+		if not await budget.checkpoint(true): return false
 		budget.phase = "dense_binding"
 	var installed: bool = await _fixture_light_apply_service.install_dense_presentation(self, _native_target_registry, budget)
 	_scene_setup_resource_metrics["aggregate_material_binding_ms"] = (Time.get_ticks_usec() - resources_start) / 1000.0
 	return installed
 
-func _install_native_gobo_assets(asset_rows: Array) -> void:
-	_native_target_registry.install_gobo_assets(asset_rows)
+func _install_native_gobo_assets(asset_rows: Array, budget: SceneLoadBudget = null) -> void:
+	await _native_target_registry.install_gobo_assets(asset_rows, budget)
 
 func _apply_native_gobo_selection(beam_target_id: int, wheel_id: int, wheel_instance_index: int, slot_index: int, asset_id: int, selection_mode: int) -> Dictionary:
 	var result: Dictionary = _native_target_registry.apply_gobo_selection(beam_target_id, wheel_id, wheel_instance_index, slot_index, asset_id, selection_mode)
@@ -1797,6 +1826,9 @@ func _get_native_target_failure(target_id: int) -> Variant:
 
 func _get_native_target_registry_summary() -> Dictionary:
 	return _native_target_registry.get_summary()
+
+func _initial_aperture_params(light: SpotLight3D, beam_angle: float, aperture: float) -> Dictionary:
+	return _build_cached_beam_params(light, beam_angle, Color.WHITE, 0.0, 0.0, aperture, _cached_beam_defaults)
 
 func _apply_beam_optics_for_light(light: SpotLight3D, beam_params: Dictionary) -> Dictionary:
 	if _fixture_light_apply_service._render_diagnostic_mode != "full": return {"applied": false, "diagnostic_suppressed": true}
@@ -2024,7 +2056,6 @@ func _resolve_fixture_beam_color(emitter_photometrics: Array, controls: Dictiona
 	return Color(accumulated_color.r * inverse_samples, accumulated_color.g * inverse_samples, accumulated_color.b * inverse_samples, 1.0)
 
 func _find_or_create_emitter_light(emitter_node: Node3D) -> SpotLight3D:
-	var lens_radius: float = _estimate_emitter_lens_radius(emitter_node)
 	for child in emitter_node.get_children():
 		if child is SpotLight3D and child.name == "PeravizEmitterLight":
 			# Discovery preserves a live dense-bound light, including projector roll.
@@ -2045,40 +2076,13 @@ func _find_or_create_emitter_light(emitter_node: Node3D) -> SpotLight3D:
 	light.spot_range = 60.0
 	light.spot_angle = 25.0
 	light.spot_attenuation = 2.0
-	light.set_meta("peraviz_lens_radius", lens_radius)
-	emitter_node.add_child(light)
-	return light
-
-func _estimate_emitter_lens_radius(emitter_node: Node3D) -> float:
-	var default_radius: float = 0.03
-	if emitter_node == null:
-		return default_radius
-
-	var hinted_radius: float = _estimate_emitter_lens_radius_from_root(emitter_node, true)
-	if hinted_radius > 0.0:
-		return hinted_radius
-
-	# Some fixtures do not name the lens geometry explicitly; fallback to nearest
-	# mesh around the emitter origin so we still keep beam base and lens width aligned.
-	var fallback_radius: float = _estimate_emitter_lens_radius_from_root(emitter_node, false)
-	if fallback_radius > 0.0:
-		return fallback_radius
-
-	if emitter_node.get_parent() is Node3D:
-		var parent_node: Node3D = emitter_node.get_parent() as Node3D
-		var parent_hinted_radius: float = _estimate_emitter_lens_radius_from_root(parent_node, true)
-		if parent_hinted_radius > 0.0:
-			return parent_hinted_radius
-		var parent_fallback_radius: float = _estimate_emitter_lens_radius_from_root(parent_node, false)
-		if parent_fallback_radius > 0.0:
-			return parent_fallback_radius
-	return default_radius
-
-func _estimate_emitter_lens_radius_from_root(root: Node3D, require_name_hints: bool) -> float:
 	if _beam_aperture_measurement_service == null:
 		_beam_aperture_measurement_service = BeamApertureMeasurementServiceScript.new()
-	var measurement: Dictionary = _beam_aperture_measurement_service.measure_circular_aperture(root, require_name_hints)
-	return float(measurement.get("measured_model_aperture_radius_m", -1.0))
+	var measurement: Dictionary = _beam_aperture_measurement_service.measure_circular_aperture(emitter_node)
+	light.set_meta("peraviz_aperture_measurement", measurement)
+	light.set_meta("peraviz_lens_radius", measurement.get("measured_model_aperture_radius_m", 0.0))
+	emitter_node.add_child(light)
+	return light
 
 func _get_fixture_emitter_photometrics(fixture_uuid: String) -> Array:
 	if _fixture_emitter_photometrics.has(fixture_uuid):
@@ -2109,6 +2113,9 @@ func _extract_emitter_photometrics(item: Dictionary) -> Dictionary:
 		data["official_beam_radius_m"] = data["beam_radius"]
 		data["beam_radius_from_gdtf"] = true
 		data["beam_radius_source"] = "explicit"
+	elif bool(item.get("beam_radius_authored", false)):
+		data["beam_radius_source"] = "malformed"
+	data["beam_radius_raw"] = item.get("beam_radius_raw", "")
 	if bool(item.get("has_beam_type", false)):
 		data["beam_type"] = str(item.get("beam_type", "Spot"))
 	if bool(item.get("has_throw_ratio", false)):
@@ -2161,9 +2168,6 @@ func _build_cached_beam_params(light: SpotLight3D, beam_angle: float, beam_color
 	params["beam_intensity"] = scaled_intensity
 	return params
 
-func _select_render_near_radius(photometric: Dictionary, measured_lens_radius: float) -> Dictionary:
-	return BeamGeometryCalculatorScript.select_render_near_radius(photometric, measured_lens_radius)
-
 func _apply_emitter_light_state(light: SpotLight3D, photometric: Dictionary, normalized_dimmer: float, controls: Dictionary = {}) -> void:
 	var last_state: Dictionary = _get_or_create_emitter_last_state(light)
 	var render_ready_values: PackedFloat32Array = _get_render_ready_values(controls)
@@ -2195,10 +2199,8 @@ func _apply_emitter_light_state(light: SpotLight3D, photometric: Dictionary, nor
 	var light_color: Color = _render_ready_color(render_ready_values) if has_render_ready else _derive_emitter_color(photometric, controls)
 	_set_light_property_color(light, "light_color", light_color, last_state)
 	var beam_color: Color = light_color if has_render_ready else _derive_emitter_color(photometric, controls, BEAM_COLOR_TEMPERATURE_STRENGTH)
-	var measured_lens_radius: float = max(float(light.get_meta("peraviz_lens_radius", 0.03)), 0.005)
-	var radius_decision: Dictionary = _select_render_near_radius(photometric, measured_lens_radius)
-	var lens_radius: float = float(radius_decision.get("render_near_radius_m", measured_lens_radius))
-	light.set_meta("peraviz_beam_radius_diagnostics", radius_decision)
+	var radius_decision := BeamGeometryCalculatorScript.cache_aperture(light, photometric)
+	var lens_radius: float = radius_decision.render_near_radius_m
 	_set_light_meta_float(light, "peraviz_beam_base_intensity", clamp(normalized_dimmer, 0.0, 1.0), last_state)
 	_set_light_meta_variant(light, "peraviz_beam_angle_source", "gdtf_full_angle_deg", last_state)
 	var scaled_intensity: float = clamp(render_ready_values[7], 0.0, BEAM_INTENSITY_MAX) if has_render_ready else clamp(normalized_dimmer * float(_visual_settings.get("beam_multiplier", 20.0)), 0.0, BEAM_INTENSITY_MAX)
@@ -2579,9 +2581,9 @@ func _update_emitter_beam_cone(light: SpotLight3D, beam_angle: float, beam_range
 
 	var beam_multiplier: float = float(_visual_settings.get("beam_multiplier", 20.0))
 	var scaled_intensity: float = clamp(intensity * beam_multiplier, 0.0, BEAM_INTENSITY_MAX)
-	var lens_radius: float = max(float(light.get_meta("peraviz_lens_radius", 0.03)), 0.005)
-	if gdtf_beam_radius > 0.0:
-		lens_radius = max(gdtf_beam_radius, 0.005)
+	var radius := BeamGeometryCalculatorScript.cache_aperture(light,
+		{"beam_radius": gdtf_beam_radius, "beam_radius_from_gdtf": true} if gdtf_beam_radius > 0.0 else {})
+	var lens_radius: float = radius.render_near_radius_m
 	var bottom_radius: float = float(BeamGeometryCalculatorScript.far_radius_for_full_angle(lens_radius, beam_angle, beam_range).get("far_radius_m", lens_radius))
 
 	_update_beam_cone_geometry(cone, lens_radius, bottom_radius, beam_range, 1.0)
@@ -2805,6 +2807,7 @@ func _resolve_fixture_uuid(node_id: String, parent_lookup: Dictionary, type_look
 	return fixture_uuid
 
 func _expand_loaded_bounds_from_node(node: Node3D) -> void:
+	if not node.visible or node is Light3D or node.has_meta(&"peraviz_selection_overlay"): return
 	if node is MeshInstance3D:
 		_expand_loaded_bounds(node)
 
@@ -2865,21 +2868,25 @@ func _resolve_dmx_controls_host() -> Control:
 func _setup_dmx_fixture_runtime() -> void:
 	await _dmx_controller.setup_fixture_runtime(_loader, _scene_registry, self, _fixture_row_provider)
 
-func _refresh_dmx_fixture_bindings(budget: SceneLoadBudget = null) -> bool:
-	var summary: Dictionary = await _dmx_controller.refresh_fixture_bindings("scene_refresh", budget)
+func _refresh_dmx_fixture_bindings(budget: SceneLoadBudget = null, recover_edit: bool = false) -> bool:
+	var summary: Dictionary = await _dmx_controller.refresh_fixture_bindings("scene_refresh", budget, recover_edit)
 	_refresh_fixture_inspection_panel()
 	var unbound_count: int = int(summary.get("unbound", 0))
 	if _status_presenter != null and unbound_count > 0:
 		_status_presenter.set_scene_state_warning_unbound(unbound_count)
 	return _fixture_light_apply_service.is_dense_presentation_active()
 
+var diagnostic_temporal_owner := ""
+var diagnostic_gobo_hold := false
+var diagnostic_shutter_hold := false
+
 func _process(delta: float) -> void:
-	if _scene_loading or _scene_load_failed: return
-	if _native_target_registry != null:
+	if not startup_initialized or _scene_loading or _scene_load_failed or app_shell.document.is_busy(): return
+	if _native_target_registry != null and not diagnostic_gobo_hold:
 		_native_target_registry.advance_gobo_motion(delta)
 	if _dmx_controller != null:
 		_dmx_controller.process_dmx(delta)
-	if _fixture_light_apply_service != null: _fixture_light_apply_service.advance_temporal()
+	if _fixture_light_apply_service != null and not diagnostic_shutter_hold: _fixture_light_apply_service.advance_temporal()
 
 # PeravizLoader extends Object; release its scene model when this owner is destroyed.
 func _notification(what: int) -> void:
@@ -2887,6 +2894,8 @@ func _notification(what: int) -> void:
 		_loader.free()
 
 func _exit_tree() -> void:
+	if is_instance_valid(app_shell) and is_instance_valid(app_shell._performance_tools): app_shell._performance_tools.shutdown()
+	_extinction.release()
 	_fake_smoke.release()
 	_save_user_preferences()
 	if _dmx_controller != null:
@@ -2909,7 +2918,7 @@ func _on_dmx_status_changed(running: bool, receiving_signal: bool) -> void:
 	if _status_presenter == null:
 		return
 	_status_presenter.set_dmx_badge(running, receiving_signal)
-	var button := topbar_row.get_node_or_null("ArtNetToggle") as Button
+	var button := app_shell._receiver_button
 	if button != null: button.set_pressed_no_signal(running)
 
 func _on_dmx_start_failed(error_message: String) -> void:

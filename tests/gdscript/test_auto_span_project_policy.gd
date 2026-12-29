@@ -55,6 +55,7 @@ func _run() -> void:
 	# Establish the native subscription before sending; the test must not race the first presentation tick.
 	await process_frame
 	var runtime: RefCounted = controller._dmx_fixture_runtime
+	test.check(runtime.clipped_fixtures.has("strip"), "A blocked continuation should warn that the universe clips the strip")
 	test.check(controller._dmx_receiver.configure_visual_runtime(runtime._native_visual_runtime),"Native replay subscription installed before packets")
 	runtime._receiver_subscription_generation = runtime._runtime_generation
 	var peer := PacketPeerUDP.new()
@@ -74,6 +75,7 @@ func _run() -> void:
 	panel.selector.item_selected.emit(2)
 	await _settle()
 	test.check(controller.get_auto_span_policy() == "auto_overlap" and app._loader.get_dmx_auto_span_policy() == "auto_overlap","GUI policy reaches the native setup owner")
+	test.check(not runtime.clipped_fixtures.has("strip"), "An installed Auto Span continuation clears the clipping warning")
 	var inferred := _material("strip",3)
 	var other := _material("other",0)
 	test.check(inferred.size() == 4 and inferred[1] > 0.99 and inferred[0] < 0.01 and inferred[3] > 0,"Held shared byte becomes green on the inferred fixture")
@@ -86,6 +88,7 @@ func _run() -> void:
 	test.check(app._project_archive.get_default_dmx_settings().auto_span_policy == "auto_safe","Missing legacy project values use auto_safe")
 	await controller.set_auto_span_policy("off")
 	await _settle()
+	test.check(runtime.clipped_fixtures.has("strip"), "Disabling Auto Span restores the clipping warning")
 	test.check(_material("other",0) == other_before,"Strict mode preserves other fixtures during held DMX")
 	await controller.set_auto_span_policy("auto_overlap")
 	await _settle()

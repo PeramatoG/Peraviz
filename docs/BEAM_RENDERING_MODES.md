@@ -2,6 +2,16 @@
 
 Peraviz resolves GDTF/MVR and live DMX in the native runtime. The modes below consume the same resolved texture, color, dimmer, beam angle, range, index, and rotation state. They are Peraviz presentation choices and do not add or reinterpret GDTF semantics.
 
+## Atmospheric smoke
+
+Vector Gobo Prism accepts a shared world-space density modulation from
+Visual Settings → Atmospheric Smoke. Legacy supplies the original 32³
+field. Performance and Enhanced share a mipmapped 64³ field with one and
+two lookups respectively. Smoke starts disabled in new projects. Older
+PVZs missing a mode restore Legacy. [Density field and runtime costs](ATMOSPHERIC_DENSITY_FIELD.md)
+
+Sampling Quality can integrate density over an optical interval, with optional directional scattering. Both retain the same shaft optics. [Sampling and scattering](ATMOSPHERIC_SAMPLING_AND_SCATTERING.md)
+
 ## Production defaults and lens emission
 
 New sessions, new MVR imports and Reset use Vector Gobo Prism (serialized ID 1),
@@ -42,7 +52,7 @@ with native exact per-output fallback and material restoration on retirement.
 
 ## Independent surface projection
 
-With `footprint_backend="native"`, an active gobo selection assigns the cached composed texture to `SpotLight3D.light_projector`. With `footprint_backend="custom"`, a bounded GPU volume samples the original cached image instead, without a native projector. Godot 4.7 requires shadows for reliable projector output, so Peraviz enables them while a projector is present and restores the prior policy when it is cleared. Projector roll is composed into the saved local optical basis around local `-Z`; it does not rewrite Euler angles, the emitter origin, or the beam direction. The Vector Prism child receives an explicit inverse presentation roll around its documented longitudinal axis, preserving its recovered topology and centerline.
+With `footprint_backend="native"`, an active gobo selection assigns the cached composed texture to `SpotLight3D.light_projector`. With `footprint_backend="custom"`, a bounded GPU volume samples the original cached image instead, without a native projector. Godot requires shadows for projector output, so Peraviz enables them while a projector is present and restores the prior policy when it is cleared. Projector roll is composed into the saved local optical basis around local `-Z`; it does not rewrite Euler angles, the emitter origin, or the beam direction. The Vector Prism child receives an explicit inverse presentation roll around its documented longitudinal axis, preserving its recovered topology and centerline. [Godot Light3D projector contract](https://docs.godotengine.org/en/4.8/classes/class_light3d.html#class-light3d-property-light-projector)
 
 The shadows-only aperture mask is a separate native-reference resource. It exists only for an active gobo in Shared Haze + Gobo Shadow and shapes volumetric light through real shadows. It is not the crisp surface-projector path.
 
@@ -60,7 +70,7 @@ One scene-owned box `FogVolume` represents atmospheric haze. It is auto-sized fr
 
 This reuses the same shared haze and active real SpotLights. Each active gobo output additionally owns one reusable alpha-scissored, shadows-only aperture mask. Open beams have no mask and do not enable shadows unless another independent requirement exists. The mask and crisp projector use the same authoritative texture and physical rotation.
 
-Godot 4.7 does not apply `light_projector` textures directly to volumetric fog. Shadow maps and the fixed froxel grid can make the volumetric gobo softer than the surface footprint, particularly at distance.
+Peraviz uses native shadows to shape volumetric gobos. Shadow maps and the fixed froxel grid can make the volumetric gobo softer than the surface footprint, particularly at distance.
 
 ### Shader Beam Proxy
 
@@ -81,7 +91,7 @@ Presentation ownership is explicit:
 - Vector Prism owns only the vector shaft.
 - Shared haze owns one scene-level FogVolume.
 - A main realtime SpotLight contributes to haze only when its authoritative physical output is active and the selected haze mode requires it.
-- Custom surface projection owns bounded Forward+ meshes/materials; the Native reference owns the crisp projector and its existing Godot 4.7 shadow dependency.
+- Custom surface projection owns bounded Forward+ meshes/materials; the Native reference owns the crisp projector and the shadow dependency documented by Godot.
 - The physical mask belongs only to Shared Haze + Gobo Shadow.
 - Shader Beam Proxy owns one cached proxy instance per relevant emitter and requires neither shared haze nor a realtime SpotLight for its shaft.
 
@@ -114,3 +124,11 @@ Presentation ownership is explicit:
 5. Select Shader Beam Proxy and confirm open/gobo shafts use the same surface centerline at two Pan/Tilt orientations and four indexed angles.
 6. Switch all four modes repeatedly without a new DMX event; confirm no accumulated drift, stale white footprint, or missing gobo.
 7. Capture diagnostics and at least ten settled `--peraviz-perf-trace` lines per experimental mode.
+
+## Atmospheric Extinction
+
+[Atmospheric Extinction](ATMOSPHERIC_EXTINCTION.md) is available on Forward+ with Vector Prism. Spot and Wash use the same coefficients as the opaque scene, evaluated at their optical sample. See the composition table for footprints, native surface lights, lenses and legacy fallback.
+
+## Local Atmosphere
+
+[Local Atmosphere Volumes](LOCAL_ATMOSPHERE_VOLUMES.md) provide oriented stage haze and Ground Fog for Forward+ Vector Prism, with an experimental option for local scene extinction.
