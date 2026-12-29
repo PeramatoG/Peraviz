@@ -260,7 +260,7 @@ func bind_performance(service: RefCounted) -> void:
 		for key in state.get("parameters", {}):
 			var row: Dictionary = state.parameters[key]
 			if row.authored != row.effective and panel.Registry.PARAMETERS[key].has("key"):
-				restrictions.append("%s · %s (%s)" % [panel.Registry.PARAMETERS[key].label, panel._format(key, row.effective), panel.reason_label(row.source)])
+				restrictions.append("%s · %s (%s)" % [panel.Registry.PARAMETERS[key].label, panel._format(key, row.effective), preload("res://scripts/ui/visual/performance_panel.gd").reason_label(row.source)])
 		indication.visible = not restrictions.is_empty()
 		indication.text = tr("Local restrictions apply. See effective values in Performance.")
 		indication.tooltip_text = "\n".join(restrictions)
@@ -278,6 +278,10 @@ func _sync_appearance() -> void:
 	_displayed_haze = key
 	for gain_key in AppearanceProfiles.GAINS: values[gain_key] = _appearance.gain(gain_key)
 	_renderer_panel.sync_sliders(values)
+
+func sync_local_atmosphere(settings: Dictionary) -> void:
+	_settings[LOCAL_ATMOSPHERE.KEY] = settings
+	if is_node_ready(): _fake_smoke_panel.sync_local_atmosphere(settings)
 
 func configure(initial_settings: Dictionary) -> void:
 	initial_settings = VisualSettingsMigration.migrate(initial_settings)
@@ -494,10 +498,12 @@ func _on_reset_pressed() -> void:
 	project_dmx_reset.emit()
 	_settings = DEFAULT_SETTINGS.duplicate(true)
 	_apply_settings_to_controls()
-	_emit_settings_changed()
+	_emit_settings_changed(true)
 
-func _emit_settings_changed() -> void:
-	settings_changed.emit(_settings.duplicate(true))
+func _emit_settings_changed(reset_project := false) -> void:
+	var changes := _settings.duplicate(true)
+	if not reset_project: changes.erase(LOCAL_ATMOSPHERE.KEY)
+	settings_changed.emit(changes)
 
 func _is_debug_visible() -> bool:
 	return _ui_visibility_policy != null and _ui_visibility_policy.is_module_visible(_ui_visibility_policy.MODULE_DEBUG)

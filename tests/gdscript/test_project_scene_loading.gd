@@ -178,19 +178,50 @@ func _check_atmosphere(app: Node, source: String) -> void:
 	panel._presets.select(2)
 	panel._add_region()
 	var ground: String = panel._selected
-	panel._fields.name.text = "Deck haze"
-	panel._fields.position_m[2].input.text = "1,25"
-	panel._fields.size_m[2].input.text = "bad"
-	panel._apply_region()
-	test.check(doc.local_atmosphere().regions[1].name != "Deck haze" and panel._fields.name.text == "Deck haze",
-		"Invalid size rejects the transaction and preserves other pending fields")
-	panel._fields.size_m[2].input.text = "3.271"
-	panel._fields.variation.input.text = "0,738"
-	panel._fields.extinction_coefficient.value = 0.0
-	panel._apply_region()
+	app.app_shell._show_atmosphere()
+	await process_frame
+	test.check(doc.local_atmosphere().enabled and not doc.local_atmosphere().surface_extinction
+		and doc.local_atmosphere().regions[1].ground_layer, "Add enables visible Ground Fog without native fog")
+	_type(panel._fields.bank_margin_m.input, "2,5")
+	_type(panel._fields.bank_density.input, "4,5")
+	_type(panel._fields.light_pickup.input, "0")
+	var bank: Dictionary = doc.local_atmosphere().regions[1]
+	test.check(bank.bank_margin_m == 2.5 and bank.bank_density == 4.5 and bank.light_pickup == 0.0, "Immediate independent bank controls")
+	panel._fields.ground_layer.button_pressed = false
+	test.check(not panel._fields.bank_density.get_parent().visible, "Shaft-only hides bank controls")
+	panel._fields.ground_layer.button_pressed = true
+	test.check(panel._fields.light_pickup.get_parent().visible, "Lightweight layer exposes bank controls")
+	panel._fields.enabled.button_pressed = false
+	test.check(not doc.local_atmosphere().regions[1].enabled and panel._status.text.contains("Disabled"), "Immediate region toggle")
+	panel._fields.enabled.button_pressed = true
+	panel._fields.shape.select(0)
+	panel._fields.shape.item_selected.emit(0)
+	test.check(doc.local_atmosphere().regions[1].shape == "box", "Immediate shape edit")
+	panel._fields.shape.select(1)
+	panel._fields.shape.item_selected.emit(1)
+	_type(panel._fields.name, "Deck haze")
+	_type(panel._fields.position_m[2].input, "1,25")
+	var height: Control = panel._fields.size_m[2]
+	height.input.grab_focus()
+	for invalid in ["bad", "1,", "-", "1e", "1e999", "0", "999"]:
+		_type(height.input, invalid)
+		test.check(doc.local_atmosphere().regions[1].size_m[2] == 1.5, "Invalid height does not publish: " + invalid)
+	_type(height.input, "3")
+	_type(height.input, "3,271")
+	test.check(height.input.has_focus() and height.input.text == "3,271" and height.input.caret_column == 2,
+		"Live updates preserve focus, text and caret")
+	test.check(await doc.history(false) and doc.local_atmosphere().regions[1].size_m[2] == 1.5, "One Undo for continuous typing")
+	test.check(await doc.history(true) and height.value == 3.271, "Redo restores exact height")
+	_type(panel._fields.variation.input, "0,738")
+	_type(panel._fields.extinction_coefficient.input, "0")
+	panel._fields.shaft_density._increment(1)
 	var edited: Dictionary = doc.local_atmosphere().regions[1]
-	test.check(edited.id == ground and edited.size_m[2] == 3.271 and edited.position_m[2] == 1.25
-		and edited.variation == 0.738, "Apply reads pending decimal text without arrow step rounding")
+	test.check(edited.id == ground and edited.name == "Deck haze" and edited.size_m[2] == 3.271 and edited.position_m[2] == 1.25
+		and edited.variation == 0.738 and edited.extinction_coefficient == 0.0 and is_equal_approx(edited.shaft_density, 2.61),
+		"Live values preserve decimal precision, zeros and immediate steps")
+	app.visual_settings_window._settings[Local.KEY] = Local.DEFAULTS
+	app.visual_settings_window._emit_settings_changed()
+	test.check(doc.local_atmosphere().regions.size() == 2, "Visual settings cannot publish stale regions")
 	await _drag_atmosphere(app, panel, doc)
 	panel._duplicate_region()
 	var duplicate: String = panel._selected
@@ -199,7 +230,8 @@ func _check_atmosphere(app: Node, source: String) -> void:
 	test.check(await doc.history(false) and doc.local_atmosphere().regions[2].id == duplicate, "Undo restores deletion and original identity")
 	test.check(await doc.history(true) and doc.local_atmosphere().regions.size() == 2, "Redo removes the same authored region")
 	panel._set_setting("enabled", true)
-	panel._set_setting("background_shaft", 0.0)
+	_type(panel._background.input, "0")
+	test.check(doc.local_atmosphere().background_shaft == 0.0, "Immediate background edit")
 	var stored: Dictionary = doc.local_atmosphere().duplicate(true)
 	test.check(doc.state().dirty and not doc.native.state().dirty, "Presentation edits dirty only the PVZ state")
 	var mvr := ProjectSettings.globalize_path("user://local_unchanged-%d.mvr" % OS.get_process_id())
@@ -228,6 +260,8 @@ func _drag_atmosphere(app: Node, panel: VBoxContainer, doc: RefCounted) -> void:
 	test.check(shaft.size() == 2, "Atmosphere Move projects the selected local X axis")
 	if shaft.size() != 2: return
 	var initial: Dictionary = doc.local_atmosphere().duplicate(true)
+	var local: RefCounted = app._extinction._local
+	var published: Dictionary = local._published_rows.duplicate(true)
 	var start := shaft[0].lerp(shaft[1], 0.75)
 	var motion := InputEventMouseMotion.new()
 	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
@@ -236,7 +270,13 @@ func _drag_atmosphere(app: Node, panel: VBoxContainer, doc: RefCounted) -> void:
 	gizmo._input(motion)
 	test.check(doc.local_atmosphere() == initial and panel._fields.position_m[0].value != initial.regions[1].position_m[0],
 		"Drag updates the draft while leaving the authored region unchanged")
-	gizmo.cancel()
+	if local.active_count > 0:
+		test.check(local._published_rows != published, "Drag publishes the live shader transform")
+	var escape := InputEventKey.new()
+	escape.pressed = true
+	escape.keycode = KEY_ESCAPE
+	gizmo._input(escape)
+	test.check(local._published_rows == published, "Escape restores the shader transform")
 	test.check(panel._fields.position_m[0].value == initial.regions[1].position_m[0], "Cancel restores the authored transform")
 	test.check(gizmo.try_begin(start), "Start another drag after cancellation")
 	var release := InputEventMouseButton.new()
@@ -248,3 +288,8 @@ func _drag_atmosphere(app: Node, panel: VBoxContainer, doc: RefCounted) -> void:
 	test.check(await doc.history(false) and doc.local_atmosphere() == initial, "One Undo restores the whole drag")
 	test.check(await doc.history(true) and doc.local_atmosphere() == moved, "Redo restores the translated region")
 	panel._show_bounds.button_pressed = false
+
+func _type(field: LineEdit, token: String) -> void:
+	field.text = token
+	field.caret_column = mini(2, token.length())
+	field.text_changed.emit(token)

@@ -104,4 +104,4 @@ godot --rendering-method forward_plus --script res://tests/gdscript/test_custom_
 
 ## Local shape and shaft contrast
 
-Version 2 local regions use the same clipped three-point shape integral for shaft coverage and analytical optical depth. Forward+ fog boxes use the same lateral and upper weights at froxel sites. The bottom of a Ground Fog layer retains its authored density. The observer ray accumulates extinction coefficients independently of the shaft noise, flow and contrast controls. Enabling factory smoke leaves both extinction paths opt-in. See [local volumes](LOCAL_ATMOSPHERE_VOLUMES.md).
+Version 2 local regions use the same clipped three-point shape integral for shaft coverage and analytical optical depth. Forward+ fog boxes use the same lateral and upper weights at froxel sites. The bottom of a Ground Fog layer retains its authored density. Local transmission samples moving density at the weighted segment centroid. Native fog samples the same field per froxel. Global shaft noise remains independent. Enabling factory smoke leaves both extinction paths opt-in. See [local volumes](LOCAL_ATMOSPHERE_VOLUMES.md).

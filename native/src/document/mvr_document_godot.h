@@ -32,7 +32,7 @@ class PeravizMvrDocument : public RefCounted {
     bool pending_transform() const;
     Dictionary activation_hierarchy() const;
     Array scene_objects() const;
-    bool prepare_local_atmosphere(const String &before, const String &after);
+    bool prepare_local_atmosphere(const String &before, const String &after, int64_t group = 0);
     bool pending_local_atmosphere() const;
     bool prepare_activation(const Array &rows);
     bool pending_activation() const;

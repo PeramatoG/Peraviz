@@ -288,12 +288,12 @@ func _square_volume() -> ArrayMesh:
 	var mesh := ArrayMesh.new(); mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh
 
-func _difference(reference: Image, actual: Image) -> Dictionary:
+func _difference(baseline_image: Image, actual: Image) -> Dictionary:
 	var max_error := 0.0
 	var changed: int = 0
-	for y in range(reference.get_height()):
-		for x in range(reference.get_width()):
-			var a := reference.get_pixel(x,y); var b := actual.get_pixel(x,y)
+	for y in range(baseline_image.get_height()):
+		for x in range(baseline_image.get_width()):
+			var a := baseline_image.get_pixel(x,y); var b := actual.get_pixel(x,y)
 			var error := maxf(absf(a.r-b.r),maxf(absf(a.g-b.g),absf(a.b-b.b)))
 			if error > 0.0: changed += 1
 			max_error = maxf(max_error,error)

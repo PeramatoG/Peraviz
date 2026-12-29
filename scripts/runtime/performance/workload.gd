@@ -58,8 +58,8 @@ static func snapshot(viewer: Node, inventory: bool = false) -> Dictionary:
 		"native_color_composition_us_total": evaluation.get("color_composition_us") if controller._perf_trace_enabled else null,
 		"shutter_presentation_us_total": native.get("shutter_presentation_us") if controller._perf_trace_enabled else null,
 		"native_async_presentation": native.get("native_async_active"),
-		"native_fog": environment.volumetric_fog_enabled if environment != null else null,
-		"bloom": environment.glow_enabled if environment != null else null,
+		"native_fog": environment.get("volumetric_fog_enabled") if environment != null else null,
+		"bloom": environment.get("glow_enabled") if environment != null else null,
 	}
 	if inventory and dense != null and dense.is_installed():
 		var visible: Dictionary = dense._render_bindings.counts(dense)
@@ -139,7 +139,7 @@ static func display(viewer: Node) -> Dictionary:
 	return {"viewport_px": [int(size.x), int(size.y)], "internal_estimate_px": [roundi(size.x * scale), roundi(size.y * scale)],
 		"screen_px": _screen_size(), "scale": scale, "configured_viewport_aa": int(viewport.screen_space_aa),
 		"screen_space_aa": 0 if RenderingServer.get_current_rendering_method() == "gl_compatibility" else int(viewport.screen_space_aa),
-		"fps_cap": Engine.max_fps, "vsync": int(DisplayServer.window_get_vsync_mode()) if DisplayServer.get_name() != "headless" else null,
+		"fps_cap": Engine.max_fps, "vsync": _vsync(),
 		"projection": int(viewer.camera.projection), "refresh_hz": _refresh_rate()}
 
 static func _daylight_moving(sky: DayNightEnvironmentController) -> bool:
@@ -153,4 +153,9 @@ static func _screen_size() -> Variant:
 static func _refresh_rate() -> Variant:
 	if DisplayServer.get_name() == "headless": return null
 	var rate := DisplayServer.screen_get_refresh_rate()
-	return rate if rate > 0 else null
+	if rate > 0: return rate
+	return null
+
+static func _vsync() -> Variant:
+	if DisplayServer.get_name() == "headless": return null
+	return int(DisplayServer.window_get_vsync_mode())

@@ -19,7 +19,7 @@ static func run(owner: SceneTree, app: Node3D, stage: Node3D, camera: Camera3D, 
 	var prefix := directory.path_join(source + "-custom")
 	# The audit performs real persistence without touching the user's preset file.
 	state._prefs = UserPreferences.new(prefix + "-preferences.cfg")
-	var reference := await _capture(owner, prefix + "-working.png")
+	var baseline_image := await _capture(owner, prefix + "-working.png")
 	if state.save_custom(SLOT, "Audit " + source) != OK: return false
 	var saved := await _capture(owner, prefix + "-saved.png")
 	state.select_profile(alternate)
@@ -45,9 +45,9 @@ static func run(owner: SceneTree, app: Node3D, stage: Node3D, camera: Camera3D, 
 		if not receiver.start("127.0.0.1", 14654): return false
 		owner._send_dmx(0)
 	var reopened := await _capture(owner, prefix + "-reopened.png")
-	var result := {"factory": source, "viewport": str(reference.get_size()),
-		"saved": _changed_pixels(reference, saved), "recalled": _changed_pixels(reference, recalled),
-		"pvz_without_global_slot": _changed_pixels(reference, reopened)}
+	var result := {"factory": source, "viewport": str(baseline_image.get_size()),
+		"saved": _changed_pixels(baseline_image, saved), "recalled": _changed_pixels(baseline_image, recalled),
+		"pvz_without_global_slot": _changed_pixels(baseline_image, reopened)}
 	print("APPEARANCE_ROUND_TRIP ", JSON.stringify(result))
 	return result.saved == 0 and result.recalled == 0 and result.pvz_without_global_slot == 0
 
@@ -59,9 +59,9 @@ static func _capture(owner: SceneTree, path: String) -> Image:
 	image.save_png(path)
 	return image
 
-static func _changed_pixels(reference: Image, candidate: Image) -> int:
-	if reference.get_size() != candidate.get_size(): return -1
-	var old := reference.get_data()
+static func _changed_pixels(baseline_image: Image, candidate: Image) -> int:
+	if baseline_image.get_size() != candidate.get_size(): return -1
+	var old := baseline_image.get_data()
 	var fresh := candidate.get_data()
 	var changed := 0
 	for i in range(0, old.size(), 4):

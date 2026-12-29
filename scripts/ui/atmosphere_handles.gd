@@ -79,7 +79,7 @@ func try_begin(cursor: Vector2) -> bool:
 	_process(0.0)
 	var index := _hit_handle(cursor)
 	if index < 0 or not visible: return false
-	if not _panel.can_drag(): return true
+	_panel._finish_edit()
 	var row: Dictionary = _panel._snapshot.regions[_panel._selected_index()]
 	var frame := Settings.transform(row).basis * Settings.MVR_TO_WORLD
 	var pivot := Settings.MVR_TO_WORLD * Settings.vector(row.position_m)
@@ -143,13 +143,26 @@ func _input(event: InputEvent) -> void:
 		cancel()
 		_panel._document.set_local_atmosphere(draft)
 	else:
+		_render_preview(_preview)
 		_panel._display_transform(_preview)
 		_panel._draw_bounds(_preview)
+
+# Only the presentation sees intermediate transforms. The document remains authoritative.
+func _render_preview(row: Dictionary) -> void:
+	var app: Node3D = _panel._app
+	var settings: Dictionary = app._visual_settings.duplicate()
+	if not row.is_empty():
+		var local: Dictionary = settings[Settings.KEY].duplicate(true)
+		for index in local.regions.size():
+			if local.regions[index].id == row.id: local.regions[index] = row
+		settings[Settings.KEY] = local
+	app._extinction.apply(app.world_environment.environment, settings, app)
 
 func cancel() -> void:
 	if _drag == null: return
 	_drag = null
 	_camera.set_placement_navigation_locked(false)
+	if not _preview.is_empty(): _render_preview({})
 	_preview = {}
 	_panel._display_transform(_source)
 	_panel._draw_bounds()

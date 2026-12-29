@@ -4,6 +4,9 @@ const KEY := "local_atmosphere"
 const VERSION := 2
 # Label, minimum, maximum, arrow increment, historical fallback.
 const FIELD := {
+	"bank_margin_m": ["Side margin (m)", 0.0, 12.0, 0.1, 3.0],
+	"bank_density": ["Bank density", 0.1, 8.0, 0.1, 3.0],
+	"light_pickup": ["Light pickup", 0.0, 24.0, 0.1, 10.0],
 	"variation": ["Variation", 0.0, 1.0, 0.01, 0.0],
 	"scale_m": ["Scale (m)", 2.0, 40.0, 0.1, 12.0],
 	"turbulence": ["Turbulence", 0.0, 1.0, 0.01, 0.0],
@@ -48,6 +51,7 @@ static func _read_region(value: Variant) -> Dictionary:
 	var label: String = authored_name.strip_edges().left(64) if authored_name is String else ""
 	var row := {"id": id.to_lower(), "name": label if not label.is_empty() else "Atmosphere",
 		"enabled": value.get("enabled") is bool and value.enabled, "shape": shape,
+		"ground_layer": value.get("ground_layer") is bool and value.ground_layer,
 		"position_m": position, "rotation_deg": angles, "size_m": size,
 		"shaft_density": _number(value.get("shaft_density"), 1.0, 0.0, 4.0),
 		"extinction_coefficient": _number(value.get("extinction_coefficient"), 0.012, 0.0, 0.08),
@@ -98,16 +102,21 @@ static func create(preset: int, bounds: AABB) -> Dictionary:
 	var ground := preset == 2
 	var size := Vector3(20, 7, 5)
 	var origin := Vector3(0, 0, 0.0 if ground else 2.5)
-	if bounds.has_volume():
+	if bounds.size.x > 0.0 and bounds.size.z > 0.0:
 		size = Vector3(clampf(bounds.size.x, 3.0, 80.0), clampf(bounds.size.z, 3.0, 80.0), clampf(bounds.size.y, 3.0, 30.0))
 		origin = MVR_TO_WORLD.inverse() * bounds.get_center()
-		origin.z = bounds.position.y if ground else bounds.position.y + size.z * 0.5
-	if ground: size.z = 1.0
+		origin.z = bounds.position.y + size.z * 0.5
+		if ground:
+			# Straddling the datum often includes basements or substage structure.
+			origin.z = clampf(0.0, bounds.position.y, bounds.end.y)
+	if ground: size.z = 1.5
 	return {"id": new_id(), "name": ["Stage Haze", "Dense Smoke", "Ground Fog"][preset],
-		"enabled": true, "shape": "ground_fog" if ground else "box", "position_m": coordinates(origin),
+		"enabled": true, "ground_layer": ground, "shape": "ground_fog" if ground else "box", "position_m": coordinates(origin),
 		"rotation_deg": [0.0, 0.0, 0.0], "size_m": coordinates(size),
-		"shaft_density": [1.0, 2.0, 2.6][preset], "extinction_coefficient": [0.012, 0.035, 0.045][preset],
-		"edge_feather_m": [1.2, 0.7, 0.9][preset], "vertical_falloff": 2.0,
+		"bank_margin_m": FIELD.bank_margin_m[4],
+		"bank_density": FIELD.bank_density[4], "light_pickup": FIELD.light_pickup[4],
+		"shaft_density": [1.0, 2.0, 2.6][preset], "extinction_coefficient": [0.012, 0.05, 0.075][preset],
+		"edge_feather_m": [1.2, 0.7, 1.5][preset], "vertical_falloff": 1.15 if ground else 2.0,
 		"variation": [0.12, 1.0, 0.8][preset], "scale_m": [20.0, 8.0, 10.0][preset],
 		"turbulence": [0.1, 0.8, 0.35][preset], "wind_deg": 35.0,
 		"wind_speed": [0.12, 0.45, 0.28][preset], "rise_speed": [0.02, 0.18, 0.0][preset],
@@ -123,11 +132,15 @@ static func transform(row: Dictionary) -> Transform3D:
 static func world_size(row: Dictionary) -> Vector3:
 	return Vector3(row.size_m[0], row.size_m[2], row.size_m[1])
 
+static func visible_surface(settings: Dictionary, row: Dictionary) -> bool:
+	return row.extinction_coefficient > 0.0 and (settings.surface_extinction or
+		(row.shape == "ground_fog" and row.get("ground_layer", false)))
+
 static func effective_regions(settings: Dictionary) -> Array[Dictionary]:
 	var regions: Array[Dictionary] = []
 	if not settings.enabled: return regions
 	for row in settings.regions:
-		if row.enabled and (row.shaft_density > 0.0 or (settings.surface_extinction and row.extinction_coefficient > 0.0)):
+		if row.enabled and (row.shaft_density > 0.0 or visible_surface(settings, row)):
 			regions.append(row)
 	regions.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.id < b.id)
 	return regions

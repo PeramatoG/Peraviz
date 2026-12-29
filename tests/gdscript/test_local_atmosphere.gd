@@ -33,6 +33,15 @@ func _check_data() -> void:
 	var invalid := box.duplicate()
 	invalid.id = Settings.new_id()
 	invalid.size_m = [INF, 3.0, 0.0]
+	var historical := ground.duplicate()
+	historical.erase("bank_margin_m")
+	historical.erase("bank_density")
+	historical.erase("light_pickup")
+	var existing := Settings.read(_settings([historical])).regions[0] as Dictionary
+	test.check(existing.bank_margin_m == 3.0 and existing.bank_density == 3.0 and existing.light_pickup == 10.0, "Existing lightweight layers gain bank controls")
+	historical.erase("ground_layer")
+	var shafts := Settings.DEFAULTS.merged({"enabled": true, "regions": [historical]}, true)
+	test.check(not Settings.read(shafts).regions[0].ground_layer, "Historical PVZ ground layers stay opt-in")
 	var unknown := ground.duplicate()
 	unknown.id = Settings.new_id()
 	unknown.shape = "mesh"
@@ -43,7 +52,18 @@ func _check_data() -> void:
 	test.check(clean.regions[0].id == box.id and clean.regions[1].id == ground.id and box.id != ground.id, "Round trip preserves distinct stable identities")
 	test.check(clean.regions[0].shaft_density == 0.0 and clean.regions[0].extinction_coefficient == 0.0 and not clean.regions[0].enabled,
 		"Explicit zeros and disabled regions survive")
-	test.check_close(Settings.transform(ground).origin.y, 4.5, 0.0001, "Ground Fog uses a scene-aware base plus half its height")
+	test.check_close(Settings.transform(ground).origin.y, 4.75, 0.0001, "Ground Fog uses a scene-aware base plus half its height")
+	test.check(Settings.MVR_TO_WORLD * Vector3(1,2,3) == Vector3(1,3,-2), "Stage X/Y span the floor and Z points up")
+	var mapping := preload("res://scripts/runtime/local_atmosphere_rendering.gd")
+	test.check(mapping.bank_coordinates(Vector3.UP) == 3.0 * Vector3.UP
+		and mapping.bank_coordinates(Vector3.RIGHT).y > 0.3
+		and mapping.bank_coordinates(Vector3.FORWARD).y > 0.2, "Wind and rise follow the bank texture axes")
+	var deck := Settings.create(2, AABB(Vector3(10, 3, 5), Vector3(20, 0, 10)))
+	test.check(deck.position_m == [20.0, -10.0, 3.0], "Flat elevated off-origin deck retains elevation")
+	test.check(Settings.create(2, AABB(Vector3(-2,-8,-2), Vector3(4,12,4))).position_m[2] == 0.0,
+		"Substage structures do not lower the default base below stage zero")
+	test.check(Extinction.fallback_reason({}, "mobile") == "requires_forward_plus"
+		and Extinction.fallback_reason({"beam_presentation": 0}, "forward_plus") == "requires_vector_prism", "Unsupported backends")
 	var converted := Settings.transform(Settings.read(_settings([box.merged({"position_m": [1.0, 2.0, 3.0]}, true)])).regions[0])
 	test.check(converted.origin.is_equal_approx(Vector3(1.0, 3.0, -2.0)), "MVR Z elevation maps to Godot world Y")
 	test.check(Settings.effective_regions(clean).size() == 1, "Only nonzero enabled media consume slots")
@@ -58,8 +78,8 @@ func _check_handles() -> void:
 	session.delta = Vector3.UP * 0.25
 	var top := handles.candidate(row, session, 1)
 	var bottom := handles.candidate(row, session, -1)
-	test.check(top.position_m == row.position_m and top.size_m[2] == 1.25, "Upper face leaves base fixed")
-	test.check(bottom.position_m[2] == 0.25 and bottom.size_m[2] == 0.75, "Base face leaves top fixed")
+	test.check(top.position_m == row.position_m and top.size_m[2] == 1.75, "Upper face leaves base fixed")
+	test.check(bottom.position_m[2] == 0.25 and bottom.size_m[2] == 1.25, "Base face leaves top fixed")
 	session.delta = Vector3(2, 0, -3)
 	test.check(handles.candidate(row, session, 0).position_m == [2.0, 3.0, 0.0], "Plane movement maps to MVR")
 	session.rotating = true
@@ -109,6 +129,7 @@ func _check_graphics() -> void:
 	fog.size_m = [12.0, 5.0, 10.0]
 	fog.edge_feather_m = 0.0
 	fog.shaft_density = 1.0
+	fog.variation = 0.0
 	fog.extinction_coefficient = 0.02
 	var active := {Settings.KEY: _settings([fog]), "volumetric_fog_length": 28.0}
 	var reference := await _frame(viewport)
@@ -137,6 +158,7 @@ func _check_graphics() -> void:
 	controller.apply(environment, {}, stage)
 	test.check((await _frame(viewport)).get_data() == reference.get_data(), "Deactivation restores the exact clear reference")
 	await _ground_case(stage, viewport, camera, environment, controller, active, panel)
+	await _stage_case(stage, viewport, camera, environment, controller, panel)
 	await _shaft_cases(stage, viewport, camera, environment, controller, active, panel)
 	await _shader_math(viewport, controller, stage, environment, active)
 	controller.release()
@@ -153,6 +175,7 @@ func _ground_case(stage: Node3D, viewport: SubViewport, camera: Camera3D, enviro
 	ground.position_m = [0.0, 9.0, -2.0]
 	ground.size_m = [12.0, 5.0, 2.0]
 	ground.extinction_coefficient = 0.075
+	ground.variation = 0.0
 	var foggy := active.merged({Settings.KEY: _settings([ground])}, true)
 	controller.apply(environment, foggy, stage)
 	var fog := await _frame(viewport)
@@ -161,6 +184,7 @@ func _ground_case(stage: Node3D, viewport: SubViewport, camera: Camera3D, enviro
 	test.check(fog.get_pixelv(low).r < base.get_pixelv(low).r - 0.01
 		and absf(fog.get_pixelv(high).r - base.get_pixelv(high).r) < 0.008,
 		"Native Ground Fog attenuates only the low layer about its authored base")
+	await _visible_layer(stage, viewport, environment, controller, ground, base)
 	var excess := foggy.duplicate(true)
 	for index in Settings.MAX_ACTIVE:
 		var region := ground.duplicate()
@@ -171,6 +195,273 @@ func _ground_case(stage: Node3D, viewport: SubViewport, camera: Camera3D, enviro
 		"An oversized active set falls back without dropping authored volume definitions")
 	controller.apply(environment, {}, stage)
 	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+
+func _visible_layer(stage: Node3D, viewport: SubViewport, environment: Environment, controller: RefCounted,
+		ground: Dictionary, base: Image) -> void:
+	var smoke := preload("res://scripts/runtime/shared_fake_smoke.gd").new()
+	var row := ground.duplicate(true)
+	row.ground_layer = false
+	var local := _settings([row])
+	var settings := {Settings.KEY: local, "fake_smoke_enabled": false, "volumetric_fog_length": 64.0}
+	local.surface_extinction = false
+	controller.apply(environment, settings, stage)
+	test.check(not environment.volumetric_fog_enabled and (await _frame(viewport)).get_data() == base.get_data(),
+		"Shaft-only leaves unlit geometry unchanged")
+	local.surface_extinction = true
+	row.shaft_density = 0.0
+	row.variation = 0.8
+	smoke.set_diagnostic_motion_hold(true)
+	smoke.apply_changed(settings, {Settings.KEY: true})
+	controller.apply(environment, settings, stage)
+	var volume: FogVolume = controller._local._volumes[row.id]
+	var original := volume.material
+	var textured := await _frame(viewport)
+	test.check(smoke._bound_texture != null and textured.get_data() != base.get_data(), "Visible layer without any shaft")
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--local-atmosphere-output="):
+			var folder := arg.trim_prefix("--local-atmosphere-output=")
+			DirAccess.make_dir_recursive_absolute(folder)
+			base.save_png(folder.path_join("ground-off.png"))
+			textured.save_png(folder.path_join("ground-on.png"))
+	smoke.set_diagnostic_motion_hold(false)
+	test.check(smoke.diagnostics().atmosphere_animation_active, "Moving local fog is reported without global smoke")
+	test.check((await _frame(viewport)).get_data() != textured.get_data(), "Wind and turbulence animate visible fog")
+	row.variation = 0.0
+	controller.apply(environment, settings, stage)
+	var uniform_layer := await _frame(viewport)
+	test.check(uniform_layer.get_data() != textured.get_data(), "Variation changes the density field")
+	row.extinction_coefficient = 0.025
+	controller.apply(environment, settings, stage)
+	test.check((await _frame(viewport)).get_pixel(160,143).r > uniform_layer.get_pixel(160,143).r, "Lower density increases transmission")
+	row.position_m[0] = 50.0
+	controller.apply(environment, settings, stage)
+	test.check((await _frame(viewport)).get_data() == base.get_data(), "Moving beyond the frame clears the layer")
+	test.check(controller._local._volumes[row.id] == volume and volume.material == original
+		and volume.material.shader == original.shader, "Reuse volume, material and shader")
+	smoke.release()
+
+func _stage_case(stage: Node3D, viewport: SubViewport, camera: Camera3D, environment: Environment,
+		controller: RefCounted, panel: MeshInstance3D) -> void:
+	panel.hide()
+	var set_piece := Node3D.new()
+	stage.add_child(set_piece)
+	camera.position = Vector3(0, 1.65, 1)
+	camera.look_at(Vector3(0, 1.1, -9))
+	environment.ambient_light_color = Color.WHITE
+	environment.ambient_light_sky_contribution = 0.0
+	environment.ambient_light_energy = 0.08
+	for i in range(-4, 5):
+		var block := MeshInstance3D.new()
+		var mesh := BoxMesh.new()
+		mesh.size = Vector3(19, 0.2, 15) if i == 0 else Vector3(1, 3.5, 1)
+		block.mesh = mesh
+		block.position = Vector3(0, -0.1, -10) if i == 0 else Vector3(i * 1.8, 1.75, -14 + abs(i) * 1.6)
+		var paint := StandardMaterial3D.new()
+		paint.albedo_color = Color(0.14, 0.17, 0.23) if i == 0 else Color(0.36, 0.42, 0.55)
+		block.material_override = paint
+		set_piece.add_child(block)
+	var lamp := OmniLight3D.new()
+	lamp.light_color = Color(1.0, 0.48, 0.18)
+	lamp.position = Vector3(-3, 1.1, -8)
+	lamp.omni_range = 7.0
+	lamp.light_energy = 4.0
+	lamp.light_volumetric_fog_energy = 12.0
+	set_piece.add_child(lamp)
+	var smoke := preload("res://scripts/runtime/shared_fake_smoke.gd").new()
+	var row := Settings.create(2, AABB(Vector3(-9, 0, -17), Vector3(18, 4, 14)))
+	var local := _settings([row])
+	var settings := {Settings.KEY: local, "volumetric_fog_length": 110.0, "fake_smoke_enabled": false}
+	smoke.set_diagnostic_motion_hold(true)
+	var clear := await _frame(viewport)
+	smoke.apply_changed(settings, {Settings.KEY: true})
+	controller.apply(environment, settings, stage)
+	var visible_layer := await _frame(viewport)
+	test.check(visible_layer.get_data() != clear.get_data(), "Ground Fog preset affects the lit stage at 110 m range")
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--local-atmosphere-output="):
+			var folder := arg.trim_prefix("--local-atmosphere-output=")
+			clear.save_png(folder.path_join("stage-off.png"))
+			visible_layer.save_png(folder.path_join("stage-on.png"))
+	lamp.hide()
+	var ambient_only := await _frame(viewport)
+	test.check(ambient_only.get_data() != visible_layer.get_data(), "Native lighting affects the stage")
+	settings[Extinction.AMBIENT] = 0.0
+	controller.apply(environment, settings, stage)
+	test.check((await _frame(viewport)).get_data() != ambient_only.get_data(), "Local airlight responds with global extinction off")
+	settings[Extinction.AMBIENT] = 0.08
+	controller.apply(environment, settings, stage)
+	environment.ambient_light_energy = 0.0
+	controller.refresh_ambient()
+	var dark := await _frame(viewport)
+	test.check(dark.get_pixel(160, 130).r < 0.005, "Blackout has no residual airlight")
+	controller.apply(environment, {}, stage)
+	smoke.set_diagnostic_motion_hold(false)
+	smoke.release()
+	environment.ambient_light_energy = 0.08
+	await _lightweight_case(stage, viewport, camera, environment, controller, row)
+	environment.ambient_light_energy = 0.0
+	set_piece.free()
+	camera.transform = Transform3D.IDENTITY
+
+func _lightweight_case(stage: Node3D, viewport: SubViewport, camera: Camera3D, environment: Environment,
+		controller: RefCounted, row: Dictionary) -> void:
+	var smoke := preload("res://scripts/runtime/shared_fake_smoke.gd").new()
+	var settings := {Settings.KEY: Settings.DEFAULTS.merged({"enabled": true, "regions": [row]}, true),
+		"volumetric_fog_length": 110.0}
+	smoke.set_diagnostic_motion_hold(true)
+	smoke.apply_changed(settings, {Settings.KEY: true})
+	var clear := await _frame(viewport)
+	controller.apply(environment, settings, stage)
+	var ambient := await _frame(viewport)
+	test.check(not environment.volumetric_fog_enabled and controller._local.has_layer(row.id)
+		and not controller._local.has_fog(), "Ground Fog creates only the analytic layer by default")
+	test.check(ambient.get_pixel(160, 130).r > clear.get_pixel(160, 130).r + 0.05 and
+		ambient.get_pixel(160, 50) == clear.get_pixel(160, 50), "Layer is visible at floor level without lights")
+	environment.ambient_light_color = Color(0.2, 0.4, 1.0)
+	controller.refresh_ambient()
+	var tinted := (await _frame(viewport)).get_pixel(160, 130)
+	test.check(tinted.b > tinted.r + 0.04, "Bank follows ambient color")
+	environment.ambient_light_color = Color.WHITE
+	controller.refresh_ambient()
+	var original_view := camera.transform
+	camera.position = Vector3(0, 0.4, -6)
+	camera.rotation = Vector3.ZERO
+	test.check((await _frame(viewport)).get_pixel(160, 110).r > 0.05, "Ground layer remains visible inside the box")
+	camera.position.z = 1.0
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	test.check((await _frame(viewport)).get_pixel(160, 110).r > 0.05, "Orthographic rays traverse ground fog")
+	var blocker := MeshInstance3D.new()
+	blocker.mesh = BoxMesh.new()
+	var black := StandardMaterial3D.new()
+	black.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	black.albedo_color = Color.BLACK
+	blocker.material_override = black
+	camera.add_child(blocker)
+	blocker.position.z = -1.0
+	test.check((await _frame(viewport)).get_pixel(160, 110).r < 0.005, "Opaque foreground clips the ground layer")
+	blocker.free()
+	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+	camera.transform = original_view
+	var layer: MeshInstance3D = controller._local._layers[row.id]
+	var core := Settings.world_size(row)
+	test.check(core == Vector3(18, 1.5, 14) and layer.global_basis.get_scale().is_equal_approx(core + Vector3(6,0,6)),
+		"Default spill expands both horizontal axes while keeping authored size and height")
+	row.bank_margin_m = 0.0
+	controller.apply(environment, settings, stage)
+	test.check(layer.global_basis.get_scale().is_equal_approx(core), "Zero spill restores strict limits")
+	row.bank_margin_m = 3.0
+	controller.apply(environment, settings, stage)
+	var original := layer.material_override
+	row.wind_speed += 0.1
+	controller.apply(environment, settings, stage)
+	test.check(controller._local._layers[row.id] == layer and layer.material_override == original, "Live layer reuses resources")
+	smoke.set_diagnostic_motion_hold(false)
+	test.check((await _frame(viewport)).get_data() != ambient.get_data(), "Lightweight fog moves")
+	smoke.set_diagnostic_motion_hold(true)
+	environment.ambient_light_energy = 0.0
+	controller.refresh_ambient()
+	test.check((await _frame(viewport)).get_pixel(160, 130).r < 0.005, "Analytic layer respects blackout")
+	environment.ambient_light_energy = 0.08
+	controller.apply(environment, {}, stage)
+	var renderer := Renderer.new()
+	renderer.configure(camera, {"beam_presentation": 1})
+	var rig := Node3D.new()
+	stage.add_child(rig)
+	for side in [-1, 1]:
+		var light := SpotLight3D.new()
+		light.light_energy = 0.0
+		rig.add_child(light)
+		light.position = Vector3(side * 4.0, 5, -12)
+		light.look_at(Vector3(side * 1.8, 0, -7))
+		var tint := Color(0.1, 0.65, 1) if side > 0 else Color(1, 0.28, 0.06)
+		renderer.update_beam(light, {"beam_type": "Spot", "beam_angle": 27.0, "field_angle": 41.0, "beam_range": 10.0,
+			"beam_visual_length_m": 10.0, "lens_radius": 0.10, "scaled_intensity": 8.0, "beam_color": tint, "haze_density": 0.45})
+		var footprint := preload("res://scripts/beam_renderers/custom_footprint_volume.gd").new()
+		light.add_child(footprint)
+		footprint.configure(light.get_meta(&"peraviz_optical_projection_state"), 10.0)
+		footprint.material_override.set_shader_parameter("emission", Vector4(tint.r, tint.g, tint.b, 1))
+		footprint.material_override.set_shader_parameter("emission_energy", 18.0)
+	settings.fake_smoke_enabled = true
+	smoke.apply(settings)
+	var off := await _frame(viewport)
+	controller.apply(environment, settings, stage)
+	var on := await _frame(viewport)
+	test.check(on.get_data() != off.get_data() and off.get_data() != clear.get_data(), "Vector Prism with Custom Footprints and no native lights")
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--local-atmosphere-output="):
+			var folder := arg.trim_prefix("--local-atmosphere-output=")
+			clear.save_png(folder.path_join("ambient-off.png"))
+			ambient.save_png(folder.path_join("ambient-on.png"))
+			off.save_png(folder.path_join("prism-off.png"))
+			on.save_png(folder.path_join("prism-on.png"))
+	var pickup: float = row.light_pickup
+	row.light_pickup = 0.0
+	controller.apply(environment, settings, stage)
+	var unlit := await _frame(viewport)
+	test.check(on.get_pixel(108, 116).r > unlit.get_pixel(108, 116).r and
+		on.get_pixel(212, 116).b > unlit.get_pixel(212, 116).b, "Ground layer picks up both shaft colors with global smoke")
+	row.light_pickup = pickup
+	var bank_density: float = row.bank_density
+	row.bank_density = 1.0
+	controller.apply(environment, settings, stage)
+	test.check((await _frame(viewport)).get_data() != on.get_data(), "Bank density changes independently of shaft pickup")
+	row.bank_density = bank_density
+	controller.apply(environment, settings, stage)
+	var saved_size := viewport.size
+	viewport.size = Vector2i(800, 450)
+	camera.position = Vector3(0, 1.15, -1.5)
+	camera.look_at(Vector3(0, 1.0, -8))
+	var close := await _frame(viewport)
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--local-atmosphere-output="):
+			close.save_png(arg.trim_prefix("--local-atmosphere-output=").path_join("banks.png"))
+	var center := Settings.transform(row).origin
+	camera.position = center
+	camera.look_at(center + Vector3(1, -0.07, -1))
+	var inside := await _frame(viewport)
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = 32.0
+	camera.position = center + Vector3.UP * 20.0
+	camera.look_at(center, Vector3.FORWARD)
+	var overhead := await _frame(viewport)
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--local-atmosphere-output="):
+			var output := arg.trim_prefix("--local-atmosphere-output=")
+			inside.save_png(output.path_join("inside.png"))
+			overhead.save_png(output.path_join("overhead.png"))
+	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+	camera.transform = original_view
+	viewport.size = saved_size
+	settings[Settings.KEY].surface_extinction = true
+	controller.apply(environment, settings, stage)
+	test.check(environment.volumetric_fog_enabled and not controller._local.has_layer(row.id), "Native fog replaces the analytic layer")
+	if "--ground-layer-timing" in OS.get_cmdline_user_args():
+		await _layer_timing(viewport, controller, environment, stage, settings)
+	controller.apply(environment, {}, stage)
+	rig.free()
+	smoke.set_diagnostic_motion_hold(false)
+	smoke.release()
+
+# Compare the same two projected lights after warming each shader variant.
+func _layer_timing(viewport: SubViewport, controller: RefCounted, environment: Environment,
+		stage: Node3D, settings: Dictionary) -> void:
+	var rid := viewport.get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(rid, true)
+	var local: Dictionary = settings[Settings.KEY]
+	for mode in ["off", "shafts", "layer", "native", "native", "layer", "shafts", "off"]:
+		local.enabled = mode != "off"
+		local.surface_extinction = mode == "native"
+		local.regions[0].ground_layer = mode == "layer"
+		controller.apply(environment, settings, stage)
+		for frame in 12: await RenderingServer.frame_post_draw
+		var samples := PackedFloat64Array()
+		for frame in 24:
+			await RenderingServer.frame_post_draw
+			var measured := RenderingServer.viewport_get_measured_render_time_gpu(rid)
+			if measured > 0.0 and is_finite(measured): samples.append(measured)
+		samples.sort()
+		print("GROUND_TIMING ", mode, " ", samples)
+	RenderingServer.viewport_set_measure_render_time(rid, false)
 
 func _shaft_cases(stage: Node3D, viewport: SubViewport, camera: Camera3D, environment: Environment,
 		controller: RefCounted, active: Dictionary, panel: MeshInstance3D) -> void:
@@ -244,11 +535,20 @@ func _shader_math(viewport: SubViewport, controller: RefCounted, stage: Node3D, 
 shader_type canvas_item;
 #include "res://scripts/shaders/local_atmosphere.gdshaderinc"
 uniform int reference_case;
+float bank_probe(vec3 p) {
+	return bank_weight(p, vec4(1,1,1,0), vec2(1,0.2), vec4(0), vec3(0), 0.0, 0.0, peraviz_fake_smoke_noise);
+}
 void fragment() {
 	float path = local_optical_depth(vec3(0), vec3(0,0,-20));
 	vec2 moments = local_moments(vec3(0,-0.025,0), vec3(0,0.05,0), vec2(0,1), vec4(1,0.025,1,0), vec2(2,0));
 	bool ok = abs(moments.x - 1.0/3.0) < 0.00002 && abs(moments.y - 0.25) < 0.00002
 		&& local_atmosphere_weight(vec3(0,-1,0),vec3(1),0.2,2.0,0.4) == 1.0
+		&& bank_probe(vec3(0,-1,0)) == 1.0 && bank_probe(vec3(0,-1.01,0)) == 0.0
+		&& bank_probe(vec3(0.95,-1,0.95)) == 0.0 && bank_probe(vec3(0.95,-1,0)) == 1.0
+		&& bank_probe(vec3(0,1,0)) == 0.0
+		&& bank_coordinates(vec3(0,1,0)) == vec3(0,3,0)
+		&& abs(bank_coordinates(vec3(1,0,0)).y - 0.381966) < 0.00001
+		&& abs(bank_coordinates(vec3(0,0,-1)).y - 0.276393) < 0.00001
 		&& abs(path - 0.10) < 0.00002
 		&& abs(local_optical_depth(vec3(0,0,-8), vec3(0,0,-9)) - 0.02) < 0.00002
 		&& local_optical_depth(vec3(0), vec3(0)) == 0.0
@@ -264,16 +564,16 @@ void fragment() {
 """
 	patch.material = material
 	viewport.add_child(patch)
-	test.check((await _frame(viewport)).get_pixel(15, 15).g > 0.9, "Actual shader computes exact hard-box paths and smooth ground falloff")
+	test.check((await _frame(viewport)).get_pixel(15, 15).is_equal_approx(Color.GREEN), "Actual shader computes exact hard-box paths and smooth ground falloff")
 	var first: Dictionary = active[Settings.KEY].regions[0]
 	var rotated := first.merged({"rotation_deg": [0.0, 0.0, 90.0]}, true)
 	controller.apply(environment, active.merged({Settings.KEY: _settings([rotated])}, true), stage)
 	material.set_shader_parameter(&"reference_case", 1)
-	test.check((await _frame(viewport)).get_pixel(15, 15).g > 0.9, "Rotated box clips its transformed path length")
+	test.check((await _frame(viewport)).get_pixel(15, 15).is_equal_approx(Color.GREEN), "Rotated box clips its transformed path length")
 	var overlap := first.merged({"id": Settings.new_id()}, true)
 	controller.apply(environment, active.merged({Settings.KEY: _settings([overlap, first])}, true), stage)
 	material.set_shader_parameter(&"reference_case", 2)
-	test.check((await _frame(viewport)).get_pixel(15, 15).g > 0.9, "Overlapping regions add optical depth")
+	test.check((await _frame(viewport)).get_pixel(15, 15).is_equal_approx(Color.GREEN), "Overlapping regions add optical depth")
 	patch.free()
 
 func _frame(viewport: SubViewport) -> Image:

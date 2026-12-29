@@ -377,7 +377,7 @@ func _commit_mode(id: String, mode: String, assignments: Array = [], description
 func local_atmosphere() -> Dictionary:
 	return _owner._project_visual_settings.get(LOCAL_ATMOSPHERE.KEY, LOCAL_ATMOSPHERE.DEFAULTS)
 
-func set_local_atmosphere(value: Dictionary) -> bool:
+func set_local_atmosphere(value: Dictionary, group: int = 0) -> bool:
 	var settings := LOCAL_ATMOSPHERE.read(value)
 	var before := local_atmosphere()
 	if before == settings: return true
@@ -385,7 +385,7 @@ func set_local_atmosphere(value: Dictionary) -> bool:
 	if not error.is_empty():
 		_message(error)
 		return false
-	if not native.prepare_local_atmosphere(JSON.stringify(before, "", true, true), JSON.stringify(settings, "", true, true)):
+	if not native.prepare_local_atmosphere(JSON.stringify(before, "", true, true), JSON.stringify(settings, "", true, true), group):
 		_message(str(native.state().error))
 		return false
 	return _commit_local_atmosphere()
@@ -400,7 +400,7 @@ func _commit_local_atmosphere() -> bool:
 	if not native.commit(): return false
 	_owner._apply_visual_settings({LOCAL_ATMOSPHERE.KEY: settings})
 	if _owner.visual_settings_window != null:
-		_owner.visual_settings_window.configure.call_deferred(_owner._project_visual_settings)
+		_owner.visual_settings_window.sync_local_atmosphere(settings)
 	changed.emit()
 	return true
 

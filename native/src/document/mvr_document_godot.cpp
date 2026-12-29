@@ -73,7 +73,7 @@ void PeravizMvrDocument::_bind_methods() {
     ClassDB::bind_method(D_METHOD("prepare_transforms","changes","revision","preview"), &PeravizMvrDocument::prepare_transforms, DEFVAL(false));
     ClassDB::bind_method(D_METHOD("scene_objects"), &PeravizMvrDocument::scene_objects);
     ClassDB::bind_method(D_METHOD("activation_hierarchy"), &PeravizMvrDocument::activation_hierarchy);
-    ClassDB::bind_method(D_METHOD("prepare_local_atmosphere", "before", "after"), &PeravizMvrDocument::prepare_local_atmosphere);
+    ClassDB::bind_method(D_METHOD("prepare_local_atmosphere", "before", "after", "group"), &PeravizMvrDocument::prepare_local_atmosphere, DEFVAL(0));
     ClassDB::bind_method(D_METHOD("pending_local_atmosphere"), &PeravizMvrDocument::pending_local_atmosphere);
     ClassDB::bind_method(D_METHOD("prepare_activation", "rows"), &PeravizMvrDocument::prepare_activation);
     ClassDB::bind_method(D_METHOD("pending_activation"), &PeravizMvrDocument::pending_activation);
@@ -281,8 +281,8 @@ bool PeravizMvrDocument::prepare_activation(const Array &rows) {
 }
 
 // Marshal bounded presentation snapshots into the shared command history.
-bool PeravizMvrDocument::prepare_local_atmosphere(const String &before, const String &after) {
-    return document_.prepare_local_atmosphere(before.utf8().get_data(), after.utf8().get_data());
+bool PeravizMvrDocument::prepare_local_atmosphere(const String &before, const String &after, int64_t group) {
+    return document_.prepare_local_atmosphere(before.utf8().get_data(), after.utf8().get_data(), group);
 }
 
 // Select project atmosphere restoration before entering canonical fixture handling.

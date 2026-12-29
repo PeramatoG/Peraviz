@@ -18,8 +18,8 @@ func release() -> void:
 	_drop(_viewport)
 	_viewport = null
 
-static func _drop(reference: WeakRef) -> void:
-	var viewport := reference.get_ref() as Viewport
+static func _drop(viewport_ref: WeakRef) -> void:
+	var viewport := viewport_ref.get_ref() as Viewport
 	if viewport == null: return
 	var count: int = viewport.get_meta(OWNER_COUNT, 1)
 	if count <= 1:

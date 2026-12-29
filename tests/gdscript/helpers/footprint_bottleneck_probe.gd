@@ -30,7 +30,7 @@ static func run(probe: RefCounted, tree: SceneTree, test: RefCounted, viewport: 
 		for handle in output.lights:
 			if is_instance_valid(handle.beam): shafts.append(handle.beam)
 	var results: Array = []
-	var reference: Image
+	var baseline_image: Image
 	var sharp: Image
 	var intersection: Image
 	var modes: Array = ["A_full", "B_no_footprints", "C_no_shafts", "D_scene_only", "E_trivial_footprints", "F_full_footprints", "G_full_repeated_native_updates", "H_soft_intersections", "I_uncapped_footprints", "J_soft_shafts_only"]
@@ -97,12 +97,12 @@ static func run(probe: RefCounted, tree: SceneTree, test: RefCounted, viewport: 
 			var change: Dictionary = probe._difference(sharp, intersection)
 			stats.merge(change)
 			test.check(change.changed_pixels > 0 and change.changed_pixels < sharp.get_width() * sharp.get_height() / 5, "Depth feather changes a bounded contact region: " + mode)
-		if mode == "C_no_shafts": reference = viewport.get_texture().get_image()
+		if mode == "C_no_shafts": baseline_image = viewport.get_texture().get_image()
 		if mode == "I_uncapped_footprints":
-			var error: Dictionary = probe._difference(reference, viewport.get_texture().get_image())
+			var error: Dictionary = probe._difference(baseline_image, viewport.get_texture().get_image())
 			stats.merge(error)
 			test.check(error.max_pixel_error <= 1.0 / 255.0, "Receiver depth cap preserves all visible footprint samples")
-		if mode == "F_full_footprints": test.check(probe._difference(reference, viewport.get_texture().get_image()).max_pixel_error == 0, "C and F have identical held footprint rendering")
+		if mode == "F_full_footprints": test.check(probe._difference(baseline_image, viewport.get_texture().get_image()).max_pixel_error == 0, "C and F have identical held footprint rendering")
 	var scene_draws: int = results[3].draw_calls
 	for stats in results:
 		if stats.case in ["C_no_shafts", "E_trivial_footprints", "F_full_footprints", "I_uncapped_footprints", "O_uncapped_trivial"]:
