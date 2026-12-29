@@ -4,7 +4,7 @@ render_mode unshaded, blend_mix, cull_front, depth_test_disabled, depth_draw_nev
 
 uniform sampler2D depth_texture : hint_depth_texture, filter_nearest, repeat_disable;
 uniform int region_slot;
-uniform float ambient_radiance;
+uniform vec3 ambient_radiance;
 
 void fragment() {
 	// Back faces supply a finite exit even inside the box or against the sky.
@@ -21,6 +21,7 @@ void fragment() {
 	vec3 delta = world_delta * mat3(region);
 	float tau = region_depth(region_slot, region, local_region_optics(region_slot), origin, delta, length(segment));
 	if (tau <= 0.0) { discard; }
-	ALBEDO = vec3(ambient_radiance);
+	// Soft ambient fill on dense billows. No emission survives blackout.
+	ALBEDO = ambient_radiance * (1.0 + 0.85 * smoothstep(0.0, 1.7, tau));
 	ALPHA = 1.0 - exp(-tau);
 }

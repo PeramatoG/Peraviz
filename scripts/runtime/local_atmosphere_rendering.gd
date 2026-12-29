@@ -21,7 +21,7 @@ var _parameters := Vector2.ZERO
 var _volumes := {}
 var _layers := {}
 var _box: BoxMesh
-var _ambient := 0.0
+var _ambient := Vector3.ZERO
 var _environment: Environment
 var _baseline := {}
 var _base_footprint_code := ""
@@ -65,6 +65,10 @@ func sync(settings: Dictionary, environment: Environment, owner: Node3D, reason:
 		var row := selected[index].duplicate(true)
 		row.erase("name")
 		if not surfaces or not SETTINGS.visible_surface(local, row): row.extinction_coefficient = 0.0
+		var bank: bool = not local.surface_extinction and row.extinction_coefficient > 0.0
+		# Include the effective backend in the slot cache even when the row is unchanged.
+		row["bank"] = bank
+		if bank: row.extinction_coefficient *= row.bank_density
 		if _published_rows.get(index) != row:
 			_send_region(index, row)
 			_published_rows[index] = row
@@ -106,11 +110,13 @@ func _send_region(index: int, row: Dictionary) -> void:
 		Vector4(row.shaft_density, row.extinction_coefficient, row.vertical_falloff if row.shape == "ground_fog" else 0.0, row.upper_m))
 	var angle := deg_to_rad(row.wind_deg)
 	var velocity := Vector3(cos(angle) * row.wind_speed, row.rise_speed, -sin(angle) * row.wind_speed)
+	# Keep authored metres per second when sampling compressed ground coordinates.
+	if row.bank: velocity *= Vector3(1.7, 4.0, 1.7)
 	var period := maxf(float(ProjectSettings.get_setting("rendering/limits/time/time_rollover_secs", 3600.0)), 1.0)
 	var rate := preload("res://scripts/runtime/shared_fake_smoke.gd").periodic_rate(velocity / float(row.scale_m), period)
 	RenderingServer.global_shader_parameter_set("peraviz_region_field_%d" % index,
 		Vector4(row.variation, 1.0 / row.scale_m, row.turbulence, roundf(period / 23.0) / period))
-	RenderingServer.global_shader_parameter_set("peraviz_region_flow_%d" % index, Vector4(rate.x, rate.y, rate.z, 0.0))
+	RenderingServer.global_shader_parameter_set("peraviz_region_flow_%d" % index, Vector4(rate.x, rate.y, rate.z, 1.0 + row.light_pickup if row.bank else 0.0))
 
 func _update_volume(owner: Node3D, volume: FogVolume, row: Dictionary, index: int) -> void:
 	if not is_instance_valid(volume):
@@ -155,7 +161,7 @@ func _update_layer(owner: Node3D, row: Dictionary, index: int) -> void:
 		layer.set_meta(&"slot", index)
 		layer.material_override.set_shader_parameter(&"region_slot", index)
 
-func set_layer_ambient(energy: float) -> void:
+func set_layer_ambient(energy: Vector3) -> void:
 	if _ambient == energy: return
 	_ambient = energy
 	for layer: MeshInstance3D in _layers.values():

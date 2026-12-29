@@ -61,10 +61,55 @@ vec2 local_moments(vec3 origin, vec3 delta, vec2 interval, vec4 box, vec2 vertic
 	return vec2(total / 18.0, center + step * 5.0 * (c - a) / max(total, 1e-8));
 }
 
+// A rounded footprint with a fixed base. Erode the roof and the sides using
+// a vertically compressed, offset slice of the existing periodic smoke field.
+float bank_weight(vec3 p, vec4 box, vec2 vertical, vec4 field, vec3 drift, float phase, sampler3D tex) {
+	vec2 wall = box.xz - abs(p.xz);
+	float radius = min(box.x, box.z) * 0.52;
+	vec2 corner = radius - wall;
+	float inset = radius - length(max(corner, vec2(0.0))) - min(max(corner.x, corner.y), 0.0);
+	if (inset <= 0.0 || abs(p.y) > box.y) { return 0.0; }
+	float height = p.y + box.y;
+	float cloud = 0.0;
+	if (field.x > 0.0) {
+		vec3 uv = p * vec3(1.7, 4.0, 1.7) * field.y + vec3(0.37, 0.13, 0.71) - drift;
+		uv.xz += field.z * 0.075 * sin(TAU * (uv.zx * 3.0 + uv.y + phase));
+		cloud = field.x * clamp((textureLod(tex, uv, 0.0).r - 0.5134344) * 4.0, -1.0, 1.0);
+	}
+	float erosion = field.x - cloud;
+	float feather = min(box.w, min(box.x, box.z));
+	float side = smoothstep(0.0, max(0.001, feather), inset - erosion * 0.45 * feather);
+	float roof = box.y * (2.0 - 0.40 * erosion);
+	float top = smoothstep(0.0, max(0.001, min(vertical.y, roof)), roof - height);
+	return side * top * pow(clamp(1.0 - height / roof, 0.0, 1.0), vertical.x * 0.68) * (1.0 + 0.87 * cloud);
+}
+
+// Fixed three-point quadrature. The same samples drive opacity and colored shafts.
+vec2 bank_moments(int index, vec3 origin, vec3 delta, vec2 interval, vec4 box, vec2 vertical,
+		vec3 velocity, sampler3D tex, float seconds) {
+	vec4 field = region_field(index);
+	vec3 drift = fract(velocity * seconds);
+	float phase = fract(field.w * seconds);
+	float center = (interval.x + interval.y) * 0.5;
+	float step = (interval.y - interval.x) * 0.3872983346;
+	vec3 middle = origin + delta * center;
+	float b = bank_weight(middle, box, vertical, field, drift, phase, tex);
+	if (step == 0.0) { return vec2(b, center); }
+	float a = bank_weight(middle - delta * step, box, vertical, field, drift, phase, tex);
+	float c = bank_weight(middle + delta * step, box, vertical, field, drift, phase, tex);
+	float total = 5.0 * (a + c) + 8.0 * b;
+	return vec2(total / 18.0, center + step * 5.0 * (c - a) / max(total, 1e-8));
+}
+
 float region_depth(int index, mat4 region, vec4 optics, vec3 origin, vec3 delta, float metres) {
 	vec2 interval = local_box_segment(origin, delta, region[3].xyz);
 	float span = interval.y - interval.x;
 	if (span <= 0.0) { return 0.0; }
+	vec4 flow = region_flow(index);
+	if (flow.w > 0.0) {
+		return optics.y * metres * span * bank_moments(index, origin, delta, interval, region[3], optics.zw,
+			flow.xyz, peraviz_fake_smoke_noise, peraviz_fake_smoke_hold ? 0.0 : TIME).x;
+	}
 	vec2 moments = local_moments(origin, delta, interval, region[3], optics.zw);
 	// One field sample at the density centroid, matching shaft integration.
 	float mean = moments.x * local_modulation(index, origin + delta * moments.y,
@@ -114,6 +159,16 @@ vec2 local_shaft_medium(vec3 first, vec3 last, bool point_only, sampler3D field_
 		}
 		float span = interval.y - interval.x;
 		if (span <= 0.0) { continue; }
+		vec4 flow = region_flow(index);
+		if (flow.w > 0.0) {
+			vec2 bank = bank_moments(index, origin, delta, point_only ? vec2(0.0) : interval,
+				region[3], optics.zw, flow.xyz, field_texture, seconds);
+			// The beam shader applies a square-root response after medium integration.
+			float pickup = optics.x * span * bank.x * (flow.w - 1.0);
+			density += pickup;
+			weighted_position += pickup * bank.y;
+			continue;
+		}
 		vec2 moments = point_only
 			? vec2(local_atmosphere_weight(origin, region[3].xyz, region[3].w, optics.z, optics.w), 0.0)
 			: local_moments(origin, delta, interval, region[3], optics.zw);

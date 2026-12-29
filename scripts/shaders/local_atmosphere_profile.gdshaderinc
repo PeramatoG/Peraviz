@@ -23,12 +23,20 @@ global uniform vec4 peraviz_region_flow_1;
 global uniform vec4 peraviz_region_flow_2;
 global uniform vec4 peraviz_region_flow_3;
 
-float local_modulation(int index, vec3 position, sampler3D field_texture, float seconds) {
-	vec4 field = index == 0 ? peraviz_region_field_0 : (index == 1 ? peraviz_region_field_1 :
+vec4 region_field(int index) {
+	return index == 0 ? peraviz_region_field_0 : (index == 1 ? peraviz_region_field_1 :
 		(index == 2 ? peraviz_region_field_2 : peraviz_region_field_3));
-	if (field.x <= 0.0) { return 1.0; }
-	vec4 flow = index == 0 ? peraviz_region_flow_0 : (index == 1 ? peraviz_region_flow_1 :
+}
+
+vec4 region_flow(int index) {
+	return index == 0 ? peraviz_region_flow_0 : (index == 1 ? peraviz_region_flow_1 :
 		(index == 2 ? peraviz_region_flow_2 : peraviz_region_flow_3));
+}
+
+float local_modulation(int index, vec3 position, sampler3D field_texture, float seconds) {
+	vec4 field = region_field(index);
+	if (field.x <= 0.0) { return 1.0; }
+	vec4 flow = region_flow(index);
 	vec3 uv = position * field.y - fract(flow.xyz * seconds);
 	if (field.z > 0.0) {
 		uv.xz += 0.06 * field.z * sin(TAU * (uv.zx + fract(seconds * field.w)));

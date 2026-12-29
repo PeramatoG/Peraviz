@@ -4,6 +4,8 @@ const KEY := "local_atmosphere"
 const VERSION := 2
 # Label, minimum, maximum, arrow increment, historical fallback.
 const FIELD := {
+	"bank_density": ["Bank density", 0.1, 8.0, 0.1, 3.0],
+	"light_pickup": ["Light pickup", 0.0, 24.0, 0.1, 10.0],
 	"variation": ["Variation", 0.0, 1.0, 0.01, 0.0],
 	"scale_m": ["Scale (m)", 2.0, 40.0, 0.1, 12.0],
 	"turbulence": ["Turbulence", 0.0, 1.0, 0.01, 0.0],
@@ -110,6 +112,7 @@ static func create(preset: int, bounds: AABB) -> Dictionary:
 	return {"id": new_id(), "name": ["Stage Haze", "Dense Smoke", "Ground Fog"][preset],
 		"enabled": true, "ground_layer": ground, "shape": "ground_fog" if ground else "box", "position_m": coordinates(origin),
 		"rotation_deg": [0.0, 0.0, 0.0], "size_m": coordinates(size),
+		"bank_density": FIELD.bank_density[4], "light_pickup": FIELD.light_pickup[4],
 		"shaft_density": [1.0, 2.0, 2.6][preset], "extinction_coefficient": [0.012, 0.05, 0.075][preset],
 		"edge_feather_m": [1.2, 0.7, 1.5][preset], "vertical_falloff": 1.15 if ground else 2.0,
 		"variation": [0.12, 1.0, 0.8][preset], "scale_m": [20.0, 8.0, 10.0][preset],

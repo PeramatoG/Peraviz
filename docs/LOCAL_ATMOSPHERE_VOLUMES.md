@@ -6,6 +6,16 @@ Older regions without the optional `ground_layer` flag keep their previous appea
 
 **Background shafts** controls the visibility the Vector Prism shaft already had in PR3. Set it to zero for a clear auditorium and confine the shafts to the stage regions. The global **Atmospheric Extinction** controls the separate homogeneous transmission and ambient airlight. Stage-only haze normally uses zero background shafts and disabled global extinction. Enable **Native volumetric fog (higher cost)** to attenuate scenery, lenses and projections through the bounded media.
 
+### Sculpting a lightweight bank
+
+Keep **Base Z** on the floor. The outline marks the maximum extent. Inside it, rounded corners and a moving density field break up the sides and top. Use **Variation** to increase this breakup and **Scale** to set the size of the billows. Increasing **Feather** softens the sides and lets individual wisps recede farther inward. **Rise** animates the field while the base stays anchored.
+
+- **Bank density** multiplies the local extinction coefficient, starting at 3. Increase it to obscure more of the floor. High values can hide lights behind the bank.
+- **Light pickup** multiplies the bank contribution to Vector Prism shaft density before its square-root response. Start at 10 and reduce it for bright cues. Zero keeps ambient fill and attenuation while removing the local shaft contribution. This is an artistic approximation of scattering within the beam. It cannot spread light outside the optical cone.
+- Ambient fill follows the scene ambient color and energy and the atmospheric ambient control. Dense billows receive more fill. With no ambient or active beams the bank stays dark.
+
+Both multipliers are saved per region. Existing lightweight layers without these controls use the new defaults. Native fog and shaft-only regions ignore both controls.
+
 ## Preset starting values
 
 | Preset | Shaft | Extinction (m⁻¹) | Variation | Tile (m) | Turbulence | Wind / rise (m/s) | Feather / upper (m) |
@@ -36,7 +46,7 @@ Volume edits participate in the project dirty state and the common scene Undo/Re
 
 ## Rendering and evaluated alternatives
 
-The lightweight path draws the back faces of a box before additive effects. It clips the camera segment to the box, fog range and opaque scene depth, including when the camera is inside the box. It uses the same weighted density sample and shared moving texture as analytic transmission. The neutral unlit layer uses environment energy at the default Ambient atmosphere setting and scales linearly with that control. A blackout yields zero airlight. No extra fullscreen pass, ray marching or native volumetric light processing is required. Cost depends on projected area, overlap and the active shaft and footprint shaders.
+The lightweight path draws the back faces of a box before additive effects. It clips the camera segment to the box, fog range and opaque scene depth, including when the camera is inside the box. It shares density samples with the transmission model. The layer uses a separate mapping of the shared moving texture and combines ambient fill with the colored shaft contribution. A blackout yields zero airlight. No extra fullscreen pass, ray marching or native volumetric light processing is required. Cost depends on projected area, overlap and the active shaft and footprint shaders.
 
 This approximation cannot resolve individual glass and lens depths or scatter native light inside the layer. The native mode below handles those cases. The two paths are mutually exclusive per region.
 
@@ -58,9 +68,9 @@ Unsupported renderers keep their saved volumes and their previous fog behavior. 
 
 ## Density and transmission
 
-World-space coordinates are transformed into each volume's local frame by the inverse rigid transform. A point outside the box has zero density. The interior weight falls smoothly over the selected feather distance in metres. Ground Fog feathers the horizontal edges, retains full density at the base, fades over the independent upper distance, and multiplies the weight by `(1 − height_fraction)^falloff`. A zero feather is useful for calibration.
+World-space coordinates are transformed into each volume's local frame by the inverse rigid transform. A point outside the box has zero density. The interior weight falls smoothly over the selected feather distance in metres. Native and shaft-only Ground Fog feather the horizontal edges, retain full density at the base, fade over the independent upper distance, and multiply the weight by `(1 − height_fraction)^falloff`. A zero feather is useful for calibration.
 
-Shaft medium is the background multiplier plus the sum of non-negative region shaft multipliers. Open shafts test the existing finite optical interval against each region with a slab clip. Hard boxes use the exact clipped length. For smooth profiles the same three Gauss–Legendre sites as optical depth provide the mean and first moment. A perpendicular ray through a 5 cm quadratic layer has mean 1/3 and centroid 1/4 of its height. A single midpoint would give 1/4 and 1/2 respectively. It can contribute even when the representative position and fixture are outside the volume. In local-only mode the weighted center of the intersected chord estimates the visible sample. Complex gobos keep the conservative point sample so coverage and artwork remain tied to the existing optical contract. Global smoke modulates the background term. Each intersected variable region adds one base-level read of the shared active 3D field at its own centroid. Local velocity and periodic lateral deformation operate in the region frame. Zero local variation skips the read. The global Single/Balanced/High budget is separate. Native fog samples the field per occupied froxel. Analytic observer transmission uses one field sample at the weighted centroid of each clipped segment. These agree for uniform density. Fine detail along long paths can differ. The shape and field multiply the coefficient once. Zero variation bypasses motion, turbulence and scale on both paths. A clear shaft region returns before sampling texture density. Thin regions and widely separated contributions on the same pixel still share an optical envelope and a representative transmission sample.
+Shaft medium is the background multiplier plus the sum of non-negative region shaft multipliers. Open shafts test the existing finite optical interval against each region with a slab clip. Hard boxes use the exact clipped length. For smooth profiles the same three Gauss–Legendre sites as optical depth provide the mean and first moment. A perpendicular ray through a 5 cm quadratic layer has mean 1/3 and centroid 1/4 of its height. A single midpoint would give 1/4 and 1/2 respectively. It can contribute even when the representative position and fixture are outside the volume. In local-only mode the weighted center of the intersected chord estimates the visible sample. Complex gobos keep the conservative point sample so coverage and artwork remain tied to the existing optical contract. Global smoke modulates the background term. Lightweight banks sample a vertically compressed, offset field at up to three quadrature points per segment. Density also controls local roof height and side erosion. The effective falloff exponent is 0.68 times the authored value within this lower roof. Other variable regions add one base-level read of the shared active 3D field at its own centroid. Local velocity and periodic lateral deformation operate in the region frame. Zero local variation skips the read. The global Single/Balanced/High budget is separate. Native fog samples the field per occupied froxel. Outside the lightweight bank mode, analytic observer transmission uses one field sample at the weighted centroid of each clipped segment. These agree for uniform density. Fine detail along long paths can differ. The shape and field multiply the coefficient once. Zero variation bypasses motion, turbulence and scale on both paths. A clear shaft region returns before sampling texture density. Thin regions and widely separated contributions on the same pixel still share an optical envelope and a representative transmission sample.
 
 For additive transmission, parallel-axis tests safely clip a finite world-space camera-to-receiver segment against the rotated box. A hard box with coefficient `k` contributes `k × length_inside`. Feathered boxes and Ground Fog integrate the local weight at three fixed Gauss–Legendre sites. The contributions add as optical depths in linear light. The final transmission is `exp(−sum(depths))`, multiplied once with PR3's homogeneous transmission. The clear part of the ray adds no local optical depth. Perspective rays originate at the camera and orthographic rays are parallel from each pixel. This preserves PR3's separate radial metric for the homogeneous term.
 
@@ -98,6 +108,18 @@ With the matching 4.8 extension staged in `bin`, run this in PowerShell from the
 Append `--ground-layer-timing` for two short sweeps in opposite orders with motion held, 12 warmup frames and 24 viewport GPU samples per mode per sweep. Compare the ambient, prism and stage PNG pairs at the same exposure. Check the console for shader errors. In a representative show, fix camera, daylight, cue, exposure, resolution, AA and fog length. Disable VSync and frame caps for measurement. Warm each mode for 30 seconds. Record the Performance Monitor viewport GPU time over 60 seconds each with local atmosphere off, shaft-only, lightweight layer and then native fog enabled on the same Ground Fog region. Repeat in reverse order. Report the median and p95 of available readings, driver, hardware and fixture count. Leave unsupported timers unavailable. Repeat the comparison with the native lighting backend and Custom Footprints. Confirm no doubled gobos or residual light at blackout and check the Windows editor debugger after a clean import.
 
 ### Lightweight Ground Fog comparison
+
+Both captures have normal smoke enabled and use the same camera, ambient energy, two colored Vector Prism spots and Custom Footprints. Motion is held at phase zero. The first uses the initial lightweight layer and the second uses the current Ground Fog defaults.
+
+![Initial flat layer](images/ground-bank-before.png)
+
+![Irregular banks with localized red and blue scattering](images/ground-bank-after.png)
+
+The 800 × 450 close view shows how the bank changes near the columns. The three-sample approximation can stretch detail along the floor at grazing angles. Increase Scale for broader structures or reduce Variation to smooth the effect.
+
+The separate 320 × 220 Godot 4.8 Vulkan sweep with normal smoke enabled measured 7.77 ms off, 8.78 ms shafts only, 16.17 ms with lightweight banks and 31.15 ms with native fog (median of 48 samples per mode). These are whole viewport timer readings on llvmpipe software rendering. They do not predict performance on a show GPU.
+
+### Initial lightweight Ground Fog comparison (before irregular banks)
 
 | Local atmosphere off | Ground Fog added |
 | --- | --- |

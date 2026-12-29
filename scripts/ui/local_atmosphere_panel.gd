@@ -121,7 +121,9 @@ func _build_form() -> void:
 	layer.tooltip_text = "Uses opaque scene depth. Turn off for shafts only. Native volumetric fog takes precedence."
 	_form.add_child(layer)
 	_fields["ground_layer"] = layer
-	layer.toggled.connect(func(value: bool) -> void: _edit("ground_layer", value))
+	layer.toggled.connect(func(value: bool) -> void:
+		_edit("ground_layer", value)
+		_sync_shape())
 	for property in [["position_m", "Position", -10000.0, 10000.0, 0.05],
 			["rotation_deg", "Rotation", -360.0, 360.0, 1.0], ["size_m", "Size", 0.05, 200.0, 0.05]]:
 		var components: Array[Control] = []
@@ -136,6 +138,8 @@ func _build_form() -> void:
 	for key in Settings.FIELD:
 		var spec: Array = Settings.FIELD[key]
 		_fields[key] = _number(_form, spec[0], spec[1], spec[2], spec[3])
+	_fields.bank_density.input.tooltip_text = "Multiplies extinction in this bank. Higher values hide more of the floor."
+	_fields.light_pickup.input.tooltip_text = "Multiplies colored shaft density in this bank. Zero keeps ambient fill."
 	for key in _fields:
 		var control: Variant = _fields[key]
 		if control is Array:
@@ -250,6 +254,8 @@ func _sync_shape() -> void:
 	var ground: bool = _fields.shape.selected == 1
 	_fields.ground_layer.visible = ground
 	_fields.ground_layer.disabled = _snapshot.surface_extinction
+	for key in ["bank_density", "light_pickup"]:
+		_fields[key].get_parent().visible = ground and _fields.ground_layer.button_pressed and not _snapshot.surface_extinction
 	_fields.vertical_falloff.get_parent().visible = ground
 	_fields.upper_m.get_parent().visible = ground
 	_fields.position_m[2].get_parent().get_child(0).text = "Base Z (m)" if ground else "Center Z (m)"

@@ -34,6 +34,10 @@ func _check_data() -> void:
 	invalid.id = Settings.new_id()
 	invalid.size_m = [INF, 3.0, 0.0]
 	var historical := ground.duplicate()
+	historical.erase("bank_density")
+	historical.erase("light_pickup")
+	var existing := Settings.read(_settings([historical])).regions[0] as Dictionary
+	test.check(existing.bank_density == 3.0 and existing.light_pickup == 10.0, "Existing lightweight layers gain bank controls")
 	historical.erase("ground_layer")
 	var shafts := Settings.DEFAULTS.merged({"enabled": true, "regions": [historical]}, true)
 	test.check(not Settings.read(shafts).regions[0].ground_layer, "Historical PVZ ground layers stay opt-in")
@@ -307,6 +311,12 @@ func _lightweight_case(stage: Node3D, viewport: SubViewport, camera: Camera3D, e
 		and not controller._local.has_fog(), "Ground Fog creates only the analytic layer by default")
 	test.check(ambient.get_pixel(160, 130).r > clear.get_pixel(160, 130).r + 0.05 and
 		ambient.get_pixel(160, 50) == clear.get_pixel(160, 50), "Layer is visible at floor level without lights")
+	environment.ambient_light_color = Color(0.2, 0.4, 1.0)
+	controller.refresh_ambient()
+	var tinted := (await _frame(viewport)).get_pixel(160, 130)
+	test.check(tinted.b > tinted.r + 0.04, "Bank follows ambient color")
+	environment.ambient_light_color = Color.WHITE
+	controller.refresh_ambient()
 	var original_view := camera.transform
 	camera.position = Vector3(0, 0.4, -6)
 	camera.rotation = Vector3.ZERO
@@ -357,6 +367,8 @@ func _lightweight_case(stage: Node3D, viewport: SubViewport, camera: Camera3D, e
 		footprint.configure(light.get_meta(&"peraviz_optical_projection_state"), 10.0)
 		footprint.material_override.set_shader_parameter("emission", Vector4(tint.r, tint.g, tint.b, 1))
 		footprint.material_override.set_shader_parameter("emission_energy", 18.0)
+	settings.fake_smoke_enabled = true
+	smoke.apply(settings)
 	var off := await _frame(viewport)
 	controller.apply(environment, settings, stage)
 	var on := await _frame(viewport)
@@ -368,6 +380,29 @@ func _lightweight_case(stage: Node3D, viewport: SubViewport, camera: Camera3D, e
 			ambient.save_png(folder.path_join("ambient-on.png"))
 			off.save_png(folder.path_join("prism-off.png"))
 			on.save_png(folder.path_join("prism-on.png"))
+	var pickup: float = row.light_pickup
+	row.light_pickup = 0.0
+	controller.apply(environment, settings, stage)
+	var unlit := await _frame(viewport)
+	test.check(on.get_pixel(108, 116).r > unlit.get_pixel(108, 116).r and
+		on.get_pixel(212, 116).b > unlit.get_pixel(212, 116).b, "Ground layer picks up both shaft colors with global smoke")
+	row.light_pickup = pickup
+	var bank_density: float = row.bank_density
+	row.bank_density = 1.0
+	controller.apply(environment, settings, stage)
+	test.check((await _frame(viewport)).get_data() != on.get_data(), "Bank density changes independently of shaft pickup")
+	row.bank_density = bank_density
+	controller.apply(environment, settings, stage)
+	var saved_size := viewport.size
+	viewport.size = Vector2i(800, 450)
+	camera.position = Vector3(0, 1.15, -1.5)
+	camera.look_at(Vector3(0, 1.0, -8))
+	var close := await _frame(viewport)
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--local-atmosphere-output="):
+			close.save_png(arg.trim_prefix("--local-atmosphere-output=").path_join("banks.png"))
+	camera.transform = original_view
+	viewport.size = saved_size
 	settings[Settings.KEY].surface_extinction = true
 	controller.apply(environment, settings, stage)
 	test.check(environment.volumetric_fog_enabled and not controller._local.has_layer(row.id), "Native fog replaces the analytic layer")
@@ -471,11 +506,17 @@ func _shader_math(viewport: SubViewport, controller: RefCounted, stage: Node3D, 
 shader_type canvas_item;
 #include "res://scripts/shaders/local_atmosphere.gdshaderinc"
 uniform int reference_case;
+float bank_probe(vec3 p) {
+	return bank_weight(p, vec4(1,1,1,0), vec2(1,0.2), vec4(0), vec3(0), 0.0, peraviz_fake_smoke_noise);
+}
 void fragment() {
 	float path = local_optical_depth(vec3(0), vec3(0,0,-20));
 	vec2 moments = local_moments(vec3(0,-0.025,0), vec3(0,0.05,0), vec2(0,1), vec4(1,0.025,1,0), vec2(2,0));
 	bool ok = abs(moments.x - 1.0/3.0) < 0.00002 && abs(moments.y - 0.25) < 0.00002
 		&& local_atmosphere_weight(vec3(0,-1,0),vec3(1),0.2,2.0,0.4) == 1.0
+		&& bank_probe(vec3(0,-1,0)) == 1.0 && bank_probe(vec3(0,-1.01,0)) == 0.0
+		&& bank_probe(vec3(0.95,-1,0.95)) == 0.0 && bank_probe(vec3(0.95,-1,0)) == 1.0
+		&& bank_probe(vec3(0,1,0)) == 0.0
 		&& abs(path - 0.10) < 0.00002
 		&& abs(local_optical_depth(vec3(0,0,-8), vec3(0,0,-9)) - 0.02) < 0.00002
 		&& local_optical_depth(vec3(0), vec3(0)) == 0.0
@@ -491,16 +532,16 @@ void fragment() {
 """
 	patch.material = material
 	viewport.add_child(patch)
-	test.check((await _frame(viewport)).get_pixel(15, 15).g > 0.9, "Actual shader computes exact hard-box paths and smooth ground falloff")
+	test.check((await _frame(viewport)).get_pixel(15, 15).is_equal_approx(Color.GREEN), "Actual shader computes exact hard-box paths and smooth ground falloff")
 	var first: Dictionary = active[Settings.KEY].regions[0]
 	var rotated := first.merged({"rotation_deg": [0.0, 0.0, 90.0]}, true)
 	controller.apply(environment, active.merged({Settings.KEY: _settings([rotated])}, true), stage)
 	material.set_shader_parameter(&"reference_case", 1)
-	test.check((await _frame(viewport)).get_pixel(15, 15).g > 0.9, "Rotated box clips its transformed path length")
+	test.check((await _frame(viewport)).get_pixel(15, 15).is_equal_approx(Color.GREEN), "Rotated box clips its transformed path length")
 	var overlap := first.merged({"id": Settings.new_id()}, true)
 	controller.apply(environment, active.merged({Settings.KEY: _settings([overlap, first])}, true), stage)
 	material.set_shader_parameter(&"reference_case", 2)
-	test.check((await _frame(viewport)).get_pixel(15, 15).g > 0.9, "Overlapping regions add optical depth")
+	test.check((await _frame(viewport)).get_pixel(15, 15).is_equal_approx(Color.GREEN), "Overlapping regions add optical depth")
 	patch.free()
 
 func _frame(viewport: SubViewport) -> Image:
