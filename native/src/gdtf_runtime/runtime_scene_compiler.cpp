@@ -108,11 +108,10 @@ void apply_physical_fallback(runtime::CompiledRuntimeScene &scene,
 // Builds ordered patch-adjusted source bytes for one parser-owned ChannelFunction program.
 std::vector<runtime::CompiledDmxByteSource> make_sources(const SceneModel::FixturePatch &patch,
                                                          const ChannelProgram &program,
-                                                         int artnet_universe) {
+                                                         int universe_offset) {
     std::vector<runtime::CompiledDmxByteSource> sources;
     const auto entry=source_patch(patch,program.dmx_break);
-    const int base_universe=patch.mvr_universe>0 ? patch.mvr_universe : patch.addresses.front().universe;
-    const int universe=entry.universe+(artnet_universe-base_universe);
+    const int universe=dmx::map_input(entry.universe, universe_offset).value();
     // Validation has already accepted the complete strict or explicitly opted-in routing.
     for (size_t index=0; index<program.dmx_offsets_1_based.size(); ++index) {
         const int64_t absolute=static_cast<int64_t>(entry.address)+program.dmx_offsets_1_based[index]-2;
@@ -226,7 +225,7 @@ void append_property(runtime::CompiledRuntimeScene &scene,
                      const CompiledGdtfFixtureType &fixture_type,
                      const ComponentBinding &component,
                      const std::vector<const ChannelProgram *> &programs,
-                     int artnet_universe,
+                     int universe_offset,
                      int32_t fixture_id,
                      int32_t &next_program_id) {
     if (programs.empty()) return;
@@ -252,7 +251,7 @@ void append_property(runtime::CompiledRuntimeScene &scene,
         runtime::CompiledDmxSourceProgram runtime_program;
         runtime_program.program_id = next_program_id++;
         runtime_program.semantic = semantic;
-        runtime_program.sources = make_sources(patch, *parser_program, artnet_universe);
+        runtime_program.sources = make_sources(patch, *parser_program, universe_offset);
         if (runtime_program.sources.empty()) continue;
         runtime_program.dmx_from = parser_program->dmx_from;
         runtime_program.dmx_to = parser_program->dmx_to;
@@ -282,7 +281,7 @@ bool color_channel_controls_beam(const GeometryInstance &channel_geometry, const
 void append_color_targets(runtime::CompiledRuntimeScene &scene,
                           const SceneModel::FixturePatch &patch,
                           const CompiledGdtfFixtureType &fixture_type,
-                          int artnet_universe,
+                          int universe_offset,
                           int32_t fixture_id,
                           int32_t &next_program_id) {
     std::unordered_map<int32_t, const AttributeIdentity *> attributes_by_id;
@@ -299,7 +298,7 @@ void append_color_targets(runtime::CompiledRuntimeScene &scene,
         runtime::CompiledDmxSourceProgram runtime_program;
         runtime_program.program_id = next_program_id++;
         runtime_program.semantic = semantic;
-        runtime_program.sources = make_sources(patch, parser_program, artnet_universe);
+        runtime_program.sources = make_sources(patch, parser_program, universe_offset);
         if (runtime_program.sources.empty()) continue;
         runtime_program.dmx_from = parser_program.dmx_from;
         runtime_program.dmx_to = parser_program.dmx_to;
@@ -557,7 +556,7 @@ int32_t retain_unsupported_color_source(runtime::CompiledRuntimeScene &scene, co
 void append_wheel_targets(runtime::CompiledRuntimeScene &scene,
                           const SceneModel::FixturePatch &patch,
                           const CompiledGdtfFixtureType &fixture_type,
-                          int artnet_universe,
+                          int universe_offset,
                           int32_t fixture_id,
                           int32_t &next_program_id) {
     std::unordered_map<int32_t, const AttributeIdentity *> attributes_by_id;
@@ -611,7 +610,7 @@ void append_wheel_targets(runtime::CompiledRuntimeScene &scene,
         if (lower_attribute.rfind("coloreffects",0)==0) {
             record_color_presentation(runtime::ColorPresentationStatus::UnsupportedEffectApproximation,"PVZ-COLOR-EFFECT-UNSUPPORTED",
                 "Selected-mode ColorEffects retains source bytes, ranges and activation but has no evaluator; visualization uses first-slot Color when linked, otherwise unchanged base Color, and may aggregate compatible emitters.");
-            const int32_t source=retain_unsupported_color_source(scene,patch,parser_program,geometries_by_id,artnet_universe,next_program_id);
+            const int32_t source=retain_unsupported_color_source(scene,patch,parser_program,geometries_by_id,universe_offset,next_program_id);
             const auto geometry=geometries_by_id.find(parser_program.geometry_instance_id);
             for (auto &beam:scene.beam_profiles) if (beam.fixture_id==fixture_id &&
                     (geometry==geometries_by_id.end() || color_channel_controls_beam(*geometry->second,beam))) {
@@ -649,7 +648,7 @@ void append_wheel_targets(runtime::CompiledRuntimeScene &scene,
             if (parser_program.wheel_channel_sets.empty()) continue;
             runtime::CompiledDmxSourceProgram runtime_program;
             runtime_program.program_id = next_program_id++;
-            runtime_program.sources = make_sources(patch, parser_program, artnet_universe);
+            runtime_program.sources = make_sources(patch, parser_program, universe_offset);
             if (runtime_program.sources.empty()) continue;
             runtime_program.dmx_from = parser_program.dmx_from;
             runtime_program.dmx_to = parser_program.dmx_to;
@@ -679,7 +678,7 @@ void append_wheel_targets(runtime::CompiledRuntimeScene &scene,
         if (attribute_it->second->gobo_kind != GoboSemanticKind::None) {
             runtime::CompiledDmxSourceProgram runtime_program;
             runtime_program.program_id = next_program_id++;
-            runtime_program.sources = make_sources(patch, parser_program, artnet_universe);
+            runtime_program.sources = make_sources(patch, parser_program, universe_offset);
             if (runtime_program.sources.empty()) continue;
             runtime_program.dmx_from = parser_program.dmx_from;
             runtime_program.dmx_to = parser_program.dmx_to;
@@ -732,7 +731,7 @@ void append_wheel_targets(runtime::CompiledRuntimeScene &scene,
         runtime::CompiledDmxSourceProgram runtime_program;
         runtime_program.program_id = next_program_id++;
         runtime_program.semantic = runtime::CompiledSemantic::Unknown;
-        runtime_program.sources = make_sources(patch, parser_program, artnet_universe);
+        runtime_program.sources = make_sources(patch, parser_program, universe_offset);
         if (runtime_program.sources.empty()) continue;
         runtime_program.dmx_from = parser_program.dmx_from;
         runtime_program.dmx_to = parser_program.dmx_to;
@@ -774,7 +773,7 @@ const ChannelProgram *find_channel_program(const CompiledGdtfFixtureType &fixtur
 void append_activation_master_sources(runtime::CompiledRuntimeScene &scene,
                                       const SceneModel::FixturePatch &patch,
                                       const CompiledGdtfFixtureType &fixture_type,
-                                      int artnet_universe,
+                                      int universe_offset,
                                       size_t source_program_start,
                                       int32_t &next_program_id) {
     std::unordered_set<int32_t> compiled_parser_ids;
@@ -792,7 +791,7 @@ void append_activation_master_sources(runtime::CompiledRuntimeScene &scene,
             if (!master) continue;
             runtime::CompiledDmxSourceProgram source;
             source.program_id = next_program_id++;
-            source.sources = make_sources(patch, *master, artnet_universe);
+            source.sources = make_sources(patch, *master, universe_offset);
             if (source.sources.empty()) continue;
             source.dmx_from = master->dmx_from;
             source.dmx_to = master->dmx_to;
@@ -919,7 +918,7 @@ runtime::CompiledRuntimeScene compile_runtime_scene(const std::vector<SceneModel
             out.diagnostics.push_back({"PVZ-GDTF-DMX-PATCH-UNSUPPORTED","error",address_issue,patch.fixture_uuid});
             continue;
         }
-        const int artnet_universe = static_cast<int>(static_cast<int64_t>(base_universe)+universe_offset);
+        const int wire_universe = dmx::map_input(base_universe, universe_offset).value();
         auto resources_it = physical_resources.find(cache_key);
         if (resources_it == physical_resources.end()) {
             auto resources=compile_physical_resource_templates(fixture_type);
@@ -933,7 +932,7 @@ runtime::CompiledRuntimeScene compile_runtime_scene(const std::vector<SceneModel
             resource.resource_id = stable_id(patch.fixture_uuid, "filter:" + std::to_string(resource.resource_id));
             out.filter_resources.push_back(std::move(resource));
         }
-        out.fixtures.push_back({fixture_id, patch.fixture_uuid, patch.gdtf_path, patch.dmx_mode, artnet_universe, patch.mvr_address>0 ? patch.mvr_address : patch.addresses.front().address, 10000.0, 25.0, 1.0, 20.0});
+        out.fixtures.push_back({fixture_id, patch.fixture_uuid, patch.gdtf_path, patch.dmx_mode, wire_universe, patch.mvr_address>0 ? patch.mvr_address : patch.addresses.front().address, 10000.0, 25.0, 1.0, 20.0});
         out.fixtures.back().invert_pan=patch.invert_pan.value;out.fixtures.back().invert_tilt=patch.invert_tilt.value;
         const size_t source_program_start = out.source_programs.size();
         const size_t motion_binding_start = out.gobo_motion_bindings.size();
@@ -945,11 +944,11 @@ runtime::CompiledRuntimeScene compile_runtime_scene(const std::vector<SceneModel
         const size_t wheel_start = out.wheel_bindings.size();
         const size_t gobo_start = out.gobo_bindings.size();
         const size_t shutter_start = out.shutter_bindings.size();
-        for (const ComponentBinding &component : fixture_type.components) append_property(out, patch, fixture_type, component, programs_by_component[component.component_id], artnet_universe, fixture_id, next_program_id);
-        append_color_targets(out, patch, fixture_type, artnet_universe, fixture_id, next_program_id);
-        append_wheel_targets(out, patch, fixture_type, artnet_universe, fixture_id, next_program_id);
-        append_shutter_targets(out,patch,fixture_type,fixture_id,next_program_id,[&](const ChannelProgram &p){return make_sources(patch,p,artnet_universe);});
-        append_activation_master_sources(out, patch, fixture_type, artnet_universe, source_program_start, next_program_id);
+        for (const ComponentBinding &component : fixture_type.components) append_property(out, patch, fixture_type, component, programs_by_component[component.component_id], universe_offset, fixture_id, next_program_id);
+        append_color_targets(out, patch, fixture_type, universe_offset, fixture_id, next_program_id);
+        append_wheel_targets(out, patch, fixture_type, universe_offset, fixture_id, next_program_id);
+        append_shutter_targets(out,patch,fixture_type,fixture_id,next_program_id,[&](const ChannelProgram &p){return make_sources(patch,p,universe_offset);});
+        append_activation_master_sources(out, patch, fixture_type, universe_offset, source_program_start, next_program_id);
         finalize_fixture_activations(out, patch, source_program_start, motion_binding_start);
         size_t omitted_details=0, omitted_sources=0;
         if (decision.strict_partial) for (size_t i=source_program_start;i<out.source_programs.size();++i) {
@@ -974,7 +973,7 @@ runtime::CompiledRuntimeScene compile_runtime_scene(const std::vector<SceneModel
             out.gobo_motion_bindings.size() == motion_binding_start && out.shutter_bindings.size() == shutter_start) {
             out.diagnostics.push_back({"PVZ-GDTF-NO-SUPPORTED-PROPERTIES", "error",
                 "Fixture has no supported native runtime controls bound to physical targets in the selected mode.",
-                patch.fixture_uuid + " mode=" + patch.dmx_mode + " universe=" + std::to_string(artnet_universe) +
+                patch.fixture_uuid + " mode=" + patch.dmx_mode + " universe=" + std::to_string(wire_universe) +
                 " address=" + std::to_string(patch.mvr_address)});
         }
     }

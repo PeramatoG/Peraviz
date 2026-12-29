@@ -1,15 +1,15 @@
 #pragma once
 
-#include <array>
+#include <unordered_map>
 #include <bitset>
 #include <cstdint>
 #include <memory>
 #include <utility>
 #include <vector>
 
-namespace peraviz::dmx {
+namespace peranet {
 
-constexpr size_t kArtNetUniverseCount = 32768;
+constexpr size_t kUniverseCount = 1u << 16;
 constexpr size_t kDmxSlotCount = 512;
 
 class RealtimeSubscription {
@@ -23,9 +23,9 @@ public:
     const std::vector<uint16_t> &universes() const;
 
 private:
-    std::bitset<kArtNetUniverseCount> used_;
-    std::array<OffsetMask, kArtNetUniverseCount> offsets_ {};
+    std::bitset<kUniverseCount> used_;
+    std::unordered_map<uint16_t, OffsetMask> offsets_ {};
     std::vector<uint16_t> universes_;
 };
 
-} // namespace peraviz::dmx
+} // namespace peranet

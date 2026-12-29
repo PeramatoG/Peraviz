@@ -1,6 +1,6 @@
 #include "monitor_capture_budget.h"
 
-namespace peraviz::dmx {
+namespace peranet {
 
 // Creates a fixed full-payload capture allowance for each socket drain wake.
 MonitorCaptureBudget::MonitorCaptureBudget(uint32_t captures_per_drain, uint64_t minimum_interval_us)
@@ -24,4 +24,4 @@ uint32_t MonitorCaptureBudget::limit() const {
     return limit_;
 }
 
-} // namespace peraviz::dmx
+} // namespace peranet

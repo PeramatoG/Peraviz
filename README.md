@@ -32,7 +32,11 @@ See the [standards-first development policy](AGENTS.md#standards-first-developme
 
 ### Live lighting and fixture behavior
 
-- Live Art-Net DMX reception, connection settings, universe offset, technical monitoring and fixture diagnostics.
+Art-Net™ Designed by and Copyright Artistic Licence
+
+See [source selection and mapping](docs/realtime-dmx-runtime.md) for the latest-sender policy.
+
+- Live Art-Net DMX reception through [PeraNet](native/peranet/README.md), connection settings, universe offset, technical monitoring and fixture diagnostics.
 - Selected-mode native compilation with supported multi-byte channels, multiple DMX breaks, GeometryReference instances and bounded ModeMaster evaluation.
 - Native Dimmer, Pan, Tilt and Zoom evaluation; partial additive and subtractive color, CIE/CCT/Tint and color-wheel support.
 - Independently addressed emitters, including supported RGB/RGBW pixel configurations and color-only intensity handling.

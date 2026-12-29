@@ -1,3 +1,4 @@
+#include "peranet/address.h"
 #include "dmx_universe_cache.h"
 
 #include <algorithm>
@@ -5,7 +6,7 @@
 #include <mutex>
 #include <shared_mutex>
 
-namespace peraviz::dmx {
+namespace peranet {
 namespace {
 
 // Computes a small stable hash for a DMX payload.
@@ -24,7 +25,7 @@ uint32_t compute_dmx_content_hash(const uint8_t *data, uint16_t length) {
 
 // Creates a cache for the latest DMX frame per universe.
 DmxUniverseCache::DmxUniverseCache() {
-    slots_.resize(32768);
+    slots_.resize(artnet_ports.last + 1);
 }
 
 // Writes the latest DMX frame for one universe into the double-buffered slot.
@@ -33,7 +34,7 @@ void DmxUniverseCache::write_frame(uint16_t universe_id,
                                    uint16_t length,
                                    uint8_t sequence,
                                    uint64_t now_us,
-                                   uint64_t capture_generation) {
+                                   uint64_t capture_generation, SourceId source) {
     if (universe_id >= slots_.size() || data == nullptr) {
         return;
     }
@@ -61,6 +62,7 @@ void DmxUniverseCache::write_frame(uint16_t universe_id,
         std::memcpy(slot->buffers[next_front].data(), data, safe_length);
     }
 
+    slot->source = source;
     slot->length.store(effective_length, std::memory_order_relaxed);
     slot->last_rx_us.store(now_us, std::memory_order_relaxed);
     slot->sequence.store(sequence, std::memory_order_relaxed);
@@ -91,6 +93,7 @@ bool DmxUniverseCache::try_get_frame(uint16_t universe_id, DmxFrame &out_frame) 
     if (slot->capture_generation.load(std::memory_order_relaxed) != active_capture_generation_.load(std::memory_order_acquire)) return false;
     const uint16_t length = slot->length.load(std::memory_order_relaxed);
 
+    out_frame.source = slot->source;
     out_frame.universe_id = universe_id;
     out_frame.length = length;
     if (length > 0) {
@@ -158,6 +161,7 @@ bool DmxUniverseCache::consume_frame(uint16_t universe_id, DmxFrame &out_frame) 
     const uint8_t front_index = slot->front_index.load(std::memory_order_acquire);
     const uint16_t length = slot->length.load(std::memory_order_relaxed);
 
+    out_frame.source = slot->source;
     out_frame.universe_id = universe_id;
     out_frame.length = length;
     if (length > 0) {
@@ -238,4 +242,4 @@ const DmxUniverseCache::UniverseSlot *DmxUniverseCache::get_slot(uint16_t univer
     return slots_[universe_id].get();
 }
 
-} // namespace peraviz::dmx
+} // namespace peranet

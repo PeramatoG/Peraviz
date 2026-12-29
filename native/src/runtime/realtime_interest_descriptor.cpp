@@ -15,14 +15,14 @@ std::vector<std::pair<uint16_t, std::vector<uint16_t>>> PeravizVisualRuntimeCore
             state.plan.for_each_dependency([&](const CompiledDmxSourceProgram &source,int32_t fixture) {
                 if (disabled_fixtures_.count(fixture)) return;
                 for (const auto &byte:source.sources)
-                    if (byte.universe_id>=0 && byte.universe_id<=32767 && byte.address>=0 && byte.address<512)
+                    if (byte.universe_id>=0 && byte.universe_id<=UINT16_MAX && byte.address>=0 && byte.address<512)
                         physical[byte.universe_id].insert(byte.address);
             });
     }
     for (size_t i=0;i<replay_sources_.size();++i) {
         const auto &byte=replay_sources_[i];
         if (i<replay_owners_.size() && disabled_fixtures_.count(replay_owners_[i])) continue;
-        if (byte.universe_id>=0 && byte.universe_id<=32767 && byte.address>=0 && byte.address<512)
+        if (byte.universe_id>=0 && byte.universe_id<=UINT16_MAX && byte.address>=0 && byte.address<512)
             physical[byte.universe_id].insert(byte.address);
     }
     std::vector<std::pair<uint16_t,std::vector<uint16_t>>> result;

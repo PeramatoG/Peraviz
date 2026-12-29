@@ -23,7 +23,7 @@ peraviz::runtime::CompiledRuntimeScene make_realtime_scene(bool include_second_o
 
 // Verifies compiled interests, latest-state pumping, filtering, and native generation rehydration end to end.
 bool test_realtime_dmx_coordinator_path() {
-    using namespace peraviz::dmx;
+    using namespace peranet;
     using namespace peraviz::runtime;
     RealtimeUniverseMailbox mailbox;
     RealtimeDmxCoordinator coordinator;
@@ -65,15 +65,15 @@ bool test_realtime_dmx_coordinator_path() {
     return true;
 }
 
-// Exercises overlapping patch, a two-universe fixture, and a receiver restart during readiness.
-bool test_realtime_fixture_activation() {
-    using namespace peraviz::dmx;
+// Exercise the same activation boundary on both sides of the Art-Net address limit.
+static bool check_fixture_activation(uint16_t second_universe) {
+    using namespace peranet;
     using namespace peraviz::runtime;
     RealtimeUniverseMailbox mailbox;
     RealtimeDmxCoordinator coordinator;
     PeravizVisualRuntimeCore runtime;
     auto scene=make_realtime_scene(true);
-    scene.source_programs[1].sources={{11,3,0}};
+    scene.source_programs[1].sources={{second_universe,3,0}};
     scene.fixtures.push_back({2,"fixture-2","type","mode",10,1,10000.0,25.0,1.0,20.0});
     scene.properties.push_back({103,2,13,23,CompiledSemantic::Dimmer,{{1,1.0}}});
     runtime.install_compiled_scene(scene);
@@ -85,7 +85,7 @@ bool test_realtime_fixture_activation() {
         coordinator.pump(runtime,mailbox);
         return runtime.consume_latest_visual_frame();
     };
-    send(10,4); send(11,4);
+    send(10,4); send(second_universe,4);
     const auto change=[&](bool enabled) {
         const std::vector<std::pair<int32_t,bool>> values{{1,enabled}};
         if (!runtime.set_fixture_activation(values,mailbox.accepted_order())) return false;
@@ -103,13 +103,18 @@ bool test_realtime_fixture_activation() {
     if (!change(true) || runtime.fixture_ready(1) || runtime.stats().awaiting_fixtures!=1) return false;
     if (!runtime.consume_latest_visual_frame().descriptors.empty()) return false;
     if (!send(10,4).descriptors.empty() || runtime.fixture_ready(1)) return false; // unchanged, first universe
-    if (!send(11,2).descriptors.empty() || runtime.fixture_ready(1)) return false; // missing fourth slot
+    if (!send(second_universe,2).descriptors.empty() || runtime.fixture_ready(1)) return false; // missing fourth slot
     mailbox.reset_session();
-    if (!send(11,4).descriptors.empty() || runtime.fixture_ready(1)) return false; // previous session does not qualify
+    if (!send(second_universe,4).descriptors.empty() || runtime.fixture_ready(1)) return false; // previous session does not qualify
     if (send(10,4).descriptors.empty() || !runtime.fixture_ready(1) || runtime.stats().active_consumers!=3)
         return false;
     if (!runtime.set_fixture_activation({{1,false},{2,false}},mailbox.accepted_order()) ||
         !runtime.realtime_interest_offsets().empty() || runtime.stats().active_consumers!=0)
         return false;
     return true;
+}
+
+// Verify overlapping patch, multi-universe readiness and receiver restart in both domains.
+bool test_realtime_fixture_activation() {
+    return check_fixture_activation(11) && check_fixture_activation(63999);
 }

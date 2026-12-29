@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace peraviz::dmx {
+namespace peranet {
 
 struct UdpSocketBindOptions {
     bool reuse_address = false;
@@ -34,11 +34,6 @@ public:
     bool set_reuse_address(bool enabled, std::string &error_message);
 
     bool wait_readable(int timeout_ms, std::string &error_message) const;
-    int recv_from(uint8_t *buffer,
-                  size_t buffer_size,
-                  std::string &sender_ip,
-                  uint16_t &sender_port,
-                  std::string &error_message) const;
     int recv_from(uint8_t *buffer, size_t buffer_size, UdpSenderEndpoint &sender, std::string &error_message) const;
 
 private:
@@ -50,4 +45,4 @@ private:
 #endif
 };
 
-} // namespace peraviz::dmx
+} // namespace peranet

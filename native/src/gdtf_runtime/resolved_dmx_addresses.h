@@ -1,4 +1,5 @@
 #pragma once
+#include "dmx/input_mapping.h"
 #include "scene_model.h"
 #include "gdtf_runtime/compiled_gdtf_fixture.h"
 #include <cstdint>
@@ -22,18 +23,16 @@ inline std::string validate_resolved_addresses(const SceneModel::FixturePatch &p
 
     }
     const int base=patch.mvr_universe>0 ? patch.mvr_universe : patch.addresses.front().universe;
-    const auto representative=static_cast<int64_t>(base)+universe_offset;
-    if (representative<0 || representative>32767) return "Resolved fixture universe is outside the Art-Net Port-Address range.";
+    if (!dmx::map_input(base, universe_offset)) return "Resolved fixture universe is outside the Art-Net Port-Address range.";
     for (const auto &program : fixture.channel_programs) {
         const auto entry=source_patch(patch,program.dmx_break);
         if (entry.universe<1 || entry.address<1 || entry.address>512)
             return "Missing MVR patch for GDTF break "+std::to_string(program.dmx_break)+" (MVR break "+std::to_string(program.dmx_break-1)+").";
-        const auto universe=static_cast<int64_t>(entry.universe)+universe_offset;
-        if (universe<0 || universe>32767) return "Resolved universe is outside the Art-Net Port-Address range.";
+        if (!dmx::map_input(entry.universe, universe_offset)) return "Resolved universe is outside the Art-Net Port-Address range.";
         for (const int offset : program.dmx_offsets_1_based) {
             const int64_t absolute=static_cast<int64_t>(entry.address)+offset-2;
             if (offset<1 || (!auto_span && !strict_partial && absolute>=512)) return "Patch-adjusted ordered byte source exceeds its 512-slot break; enable per-fixture Auto Span for supported single-break fixtures.";
-            if (!strict_partial && universe+absolute/512>32767) return "Auto Span exceeds the Art-Net Port-Address limit; move the fixture patch to a lower universe.";
+            if (!strict_partial && !dmx::map_input(entry.universe, universe_offset, absolute/512)) return "Auto Span exceeds the Art-Net Port-Address limit; move the fixture patch to a lower universe.";
         }
     }
     return {};

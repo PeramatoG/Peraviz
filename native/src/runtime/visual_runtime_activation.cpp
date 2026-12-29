@@ -15,7 +15,7 @@ void PeravizVisualRuntimeCore::index_fixture_dependencies() {
             if (fixture<=0) return;
             owners.insert(fixture);
             for (const auto &byte:source.sources) {
-                if (byte.universe_id<0 || byte.universe_id>32767 || byte.address<0 || byte.address>=512) continue;
+                if (byte.universe_id<0 || byte.universe_id>UINT16_MAX || byte.address<0 || byte.address>=512) continue;
                 auto &length=fixture_input_lengths_[fixture][byte.universe_id];
                 length=std::max(length,byte.address+1);
             }

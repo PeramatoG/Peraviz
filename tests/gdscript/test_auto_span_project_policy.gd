@@ -97,6 +97,7 @@ func _run() -> void:
 	await _settle()
 	test.check(controller.get_auto_span_policy() == "auto_safe" and panel.selector.selected == 1,"Reset restores automatic-safe project policy")
 	test.check(FileAccess.get_sha256(source) == archive_hash,"GUI, playback and persistence preserve the exact source MVR archive")
+	test.check(controller._dmx_receiver.get_stats().get("production_raw_bridge_bytes", -1) == 0,"Loopback playback keeps DMX payloads native")
 	controller.stop_dmx()
 	peer.close()
 	opened["source_path"] = ProjectSettings.globalize_path("user://automatic_policy.pvz")

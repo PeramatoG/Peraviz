@@ -39,7 +39,7 @@ void PeravizVisualRuntimeCore::install_shutters(const CompiledRuntimeScene &scen
                 if (found==source_programs_by_id_.end() || found->second.program.sources.empty()) { valid=false; break; }
                 for (const auto &byte:found->second.program.sources) {
                     if (entry.universe<0) entry.universe=byte.universe_id;
-                    if (byte.universe_id<0 || byte.universe_id>32767 || byte.address<0 || byte.address>=512) valid=false;
+                    if (byte.universe_id<0 || byte.universe_id>UINT16_MAX || byte.address<0 || byte.address>=512) valid=false;
                     entry.offsets.push_back(byte.address);
                 }
                 if (found->second.program.sources.size()>4) valid=false;

@@ -9,7 +9,7 @@
 #include <godot_cpp/variant/packed_int32_array.hpp>
 #include <godot_cpp/variant/string.hpp>
 
-#include "dmx/artnet_receiver.h"
+#include "peranet/receiver.h"
 #include "dmx/latency_histogram.h"
 #include "runtime/realtime_dmx_coordinator.h"
 
@@ -39,7 +39,8 @@ public:
     Dictionary get_stats() const;
     PackedByteArray get_universe_data(int universe_id) const;
     Dictionary get_universe_metadata(int universe_id) const;
-    peraviz::dmx::RealtimeUniverseMailbox &activation_mailbox() { return receiver_->realtime_mailbox(); }
+    // Share the live mailbox with the native scene activation boundary.
+    peranet::RealtimeUniverseMailbox &activation_mailbox() { return receiver_->realtime_mailbox(); }
     bool configure_visual_runtime(Ref<PeravizVisualRuntime> runtime);
     int pump_visual_runtime(Ref<PeravizVisualRuntime> runtime);
     void set_monitor_capture_enabled(bool enabled);
@@ -50,10 +51,10 @@ public:
 private:
     static uint64_t now_microseconds();
 
-    std::unique_ptr<peraviz::dmx::ArtNetReceiver> receiver_;
+    std::unique_ptr<peranet::Receiver> receiver_;
     uint64_t scene_states_consumed_ = 0;
     int rehydrated_states_pending_ = 0;
-    peraviz::runtime::RealtimeDmxCoordinator coordinator_;
+    peranet::NetworkConfig current_;
     peraviz::dmx::LatencyWindows rx_to_native_;
     peraviz::dmx::LatencyWindows native_to_apply_;
     peraviz::dmx::LatencyWindows rx_to_apply_;

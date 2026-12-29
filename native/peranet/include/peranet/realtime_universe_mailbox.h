@@ -1,7 +1,7 @@
 #pragma once
 
-#include "dmx_universe_cache.h"
-#include "realtime_subscription.h"
+#include "frame.h"
+#include "peranet/realtime_subscription.h"
 
 #include <array>
 #include <atomic>
@@ -10,7 +10,7 @@
 #include <mutex>
 #include <vector>
 
-namespace peraviz::dmx {
+namespace peranet {
 
 struct RealtimeMailboxStats {
     uint64_t relevant_packets = 0;
@@ -34,7 +34,7 @@ public:
     void watch_fresh(const std::vector<uint16_t> &universes);
     uint64_t set_activation_subscription(std::shared_ptr<const RealtimeSubscription> subscription, const std::vector<uint16_t> &watch = {});
     void reset_session();
-    bool publish(uint16_t universe_id, const uint8_t *data, uint16_t length, uint8_t sequence, uint64_t now_us);
+    bool publish(uint16_t universe_id, const uint8_t *data, uint16_t length, uint8_t sequence, uint64_t now_us, SourceId source = 0);
     std::vector<DmxFrame> consume_dirty_frames();
     bool held(uint16_t universe_id, DmxFrame &out_frame) const;
     std::vector<DmxFrame> held_states() const;
@@ -44,6 +44,8 @@ public:
 private:
     struct Slot {
         DmxFrame held;
+        // Borrowed from subscription_ and replaced under the same mutex as publication.
+        const RealtimeSubscription::OffsetMask *mask = nullptr;
         uint64_t generation = 0;
         bool initialized = false;
         bool dirty = false;
@@ -62,17 +64,16 @@ private:
     bool consume_token_locked(const DirtyToken &token, DmxFrame &out_frame);
 
     std::shared_ptr<const RealtimeSubscription> subscription_;
-    std::array<std::unique_ptr<Slot>, kArtNetUniverseCount> slots_ {};
+    std::unordered_map<uint16_t, Slot> slots_ {};
     mutable std::mutex state_mutex_;
-    std::array<DirtyToken, kArtNetUniverseCount> dirty_tokens_ {};
+    std::vector<DirtyToken> dirty_tokens_ {};
     size_t dirty_head_ = 0;
     size_t dirty_count_ = 0;
     size_t pending_high_water_ = 0;
-    size_t allocated_slots_ = 0;
     uint64_t subscription_generation_ = 0;
     uint64_t next_token_id_ = 0;
     uint64_t accepted_order_ = 0, receive_session_ = 1;
-    std::bitset<kArtNetUniverseCount> watched_;
+    std::bitset<kUniverseCount> watched_;
     std::atomic<uint64_t> relevant_packets_ {0};
     std::atomic<uint64_t> irrelevant_packets_ {0};
     std::atomic<uint64_t> unchanged_relevant_packets_ {0};
@@ -81,4 +82,4 @@ private:
     std::atomic<uint64_t> dirty_states_consumed_ {0};
 };
 
-} // namespace peraviz::dmx
+} // namespace peranet

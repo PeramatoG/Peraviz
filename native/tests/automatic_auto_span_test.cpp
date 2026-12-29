@@ -65,7 +65,7 @@ bool status(const CompiledRuntimeScene &scene,const std::string &code) {
 // Exercises actual native physical interpretation of shared bytes through the normal mailbox coordinator.
 void shared_outputs(const CompiledRuntimeScene &scene) {
     PeravizVisualRuntimeCore core; core.install_compiled_scene(scene);
-    dmx::RealtimeUniverseMailbox mailbox; RealtimeDmxCoordinator coordinator; coordinator.install_subscription(core,mailbox);
+    peranet::RealtimeUniverseMailbox mailbox; RealtimeDmxCoordinator coordinator; coordinator.install_subscription(core,mailbox);
     std::array<uint8_t,512> data{}; data[8]=128;
     mailbox.publish(1,data.data(),512,0,1); data.fill(0); mailbox.publish(0,data.data(),512,0,2); coordinator.pump(core,mailbox);
     const auto frame=core.consume_latest_visual_frame(); bool dimmer=false,pan=false;
@@ -168,7 +168,7 @@ bool test_automatic_auto_span() {
               optical.gobo_motion_bindings.empty() && optical.shutter_bindings.empty(),
               "Unavailable bytes prune optical consumers and their mode dependencies");
         // Potential continuation interests remain identical across policies, enabling held replay without a packet.
-        PeravizVisualRuntimeCore before,after; dmx::RealtimeUniverseMailbox mailbox; RealtimeDmxCoordinator coordinator;
+        PeravizVisualRuntimeCore before,after; peranet::RealtimeUniverseMailbox mailbox; RealtimeDmxCoordinator coordinator;
         before.install_compiled_scene(compile_runtime_scene(free,-1,off)); coordinator.install_subscription(before,mailbox);
         std::array<uint8_t,512> data{}; data[0]=200; mailbox.publish(1,data.data(),512,0,1); data.fill(0); mailbox.publish(0,data.data(),512,0,2);
         after.install_compiled_scene(compile_runtime_scene(free,-1,overlap));

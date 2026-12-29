@@ -1,6 +1,6 @@
 #pragma once
 
-#include "dmx/realtime_universe_mailbox.h"
+#include "peranet/realtime_universe_mailbox.h"
 #include "runtime/peraviz_visual_runtime.h"
 
 #include <cstdint>
@@ -14,11 +14,11 @@ struct RealtimePumpResult {
 
 class RealtimeDmxCoordinator {
 public:
-    RealtimePumpResult install_subscription(PeravizVisualRuntimeCore &runtime, dmx::RealtimeUniverseMailbox &mailbox) const;
-    RealtimePumpResult pump(PeravizVisualRuntimeCore &runtime, dmx::RealtimeUniverseMailbox &mailbox) const;
+    RealtimePumpResult install_subscription(PeravizVisualRuntimeCore &runtime, peranet::RealtimeUniverseMailbox &mailbox) const;
+    RealtimePumpResult pump(PeravizVisualRuntimeCore &runtime, peranet::RealtimeUniverseMailbox &mailbox) const;
 
 private:
-    static RealtimePumpResult submit_frames(PeravizVisualRuntimeCore &runtime, const std::vector<dmx::DmxFrame> &frames);
+    static RealtimePumpResult submit_frames(PeravizVisualRuntimeCore &runtime, const std::vector<peranet::DmxFrame> &frames);
 };
 
 } // namespace peraviz::runtime

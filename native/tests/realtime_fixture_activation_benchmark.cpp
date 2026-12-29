@@ -4,7 +4,7 @@
 #include <iostream>
 
 using namespace peraviz::runtime;
-using namespace peraviz::dmx;
+using namespace peranet;
 // Measures mailbox work and sectioned evaluation separately from graphics.
 bool run_fixture_activation_benchmark() {
     using Clock=std::chrono::steady_clock;

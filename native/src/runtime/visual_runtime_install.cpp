@@ -72,7 +72,7 @@ void PeravizVisualRuntimeCore::install_compiled_scene(const CompiledRuntimeScene
                     valid_property = false;
                 }
                 if (property_universe < 0) property_universe = source.universe_id;
-                if (source.universe_id<0 || source.universe_id>32767) valid_property=false;
+                if (source.universe_id<0 || source.universe_id>UINT16_MAX) valid_property=false;
             }
         }
         if (!valid_property || property_universe < 0) continue;
@@ -119,7 +119,7 @@ void PeravizVisualRuntimeCore::install_compiled_scene(const CompiledRuntimeScene
             if (program.sources.empty() || program.sources.size() > 4) { valid_target = false; continue; }
             for (const CompiledDmxByteSource &source : program.sources) {
                 if (target_universe < 0) target_universe = source.universe_id;
-                if (source.universe_id<0 || source.universe_id>32767 || source.address<0 || source.address>=512) valid_target=false;
+                if (source.universe_id<0 || source.universe_id>UINT16_MAX || source.address<0 || source.address>=512) valid_target=false;
             }
             runtime_target.inputs.push_back({input, static_cast<float>(input.default_value), false});
         }

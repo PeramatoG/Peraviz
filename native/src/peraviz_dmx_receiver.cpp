@@ -1,6 +1,6 @@
 #include "peraviz_dmx_receiver.h"
 #include "runtime/peraviz_visual_runtime_godot.h"
-#include "dmx/realtime_subscription.h"
+#include "dmx/input_mapping.h"
 
 #include <algorithm>
 #include <chrono>
@@ -30,7 +30,7 @@ void PeravizDmxReceiver::_bind_methods() {
 
 // Initializes the wrapper with a dedicated Art-Net receiver instance.
 PeravizDmxReceiver::PeravizDmxReceiver()
-    : receiver_(std::make_unique<peraviz::dmx::ArtNetReceiver>()) {
+    : receiver_(peranet::make_artnet_receiver()) {
 }
 
 // Constructs the Godot-facing DMX receiver wrapper.
@@ -41,13 +41,18 @@ PeravizDmxReceiver::~PeravizDmxReceiver() {
 // Starts the receiver thread and begins listening for Art-Net packets.
 bool PeravizDmxReceiver::start(const String &bind_ip, int port) {
     const int safe_port = std::max(1, std::min(port, 65535));
-    if (receiver_->is_running()) return true;
+    const peranet::NetworkConfig config{bind_ip.utf8().get_data(), static_cast<uint16_t>(safe_port)};
+    if (receiver_->is_running()) {
+        if (config.bind_ip == current_.bind_ip && config.port == current_.port) return true;
+        stop();
+    }
+    current_ = config;
     rx_to_native_ = {};
     native_to_apply_ = {};
     rx_to_apply_ = {};
     last_native_pump_us_ = 0;
     oldest_pending_receive_us_ = 0;
-    return receiver_->start(std::string(bind_ip.utf8().get_data()), static_cast<uint16_t>(safe_port));
+    return receiver_->start(config);
 }
 
 // Stops the receiver thread and closes the listening socket.
@@ -71,7 +76,7 @@ String PeravizDmxReceiver::get_last_error() const {
 // Returns the list of universes that currently have cached data.
 PackedInt32Array PeravizDmxReceiver::get_active_universes(int active_window_ms) const {
     const uint64_t safe_window_us = static_cast<uint64_t>(std::max(active_window_ms, 0)) * 1000ULL;
-    const peraviz::dmx::ArtNetReceiverStats stats = receiver_->get_stats(now_microseconds(), safe_window_us);
+    const peranet::ReceiverStats stats = receiver_->get_stats(now_microseconds(), safe_window_us);
 
     PackedInt32Array universe_array;
     universe_array.resize(static_cast<int64_t>(stats.active_universes.size()));
@@ -84,23 +89,23 @@ PackedInt32Array PeravizDmxReceiver::get_active_universes(int active_window_ms) 
 // Returns runtime counters collected by the receiver.
 Dictionary PeravizDmxReceiver::get_stats() const {
     const uint64_t now_us = now_microseconds();
-    const peraviz::dmx::ArtNetReceiverStats stats = receiver_->get_stats(now_us, 2000ULL * 1000ULL);
+    const peranet::ReceiverStats stats = receiver_->get_stats(now_us, 2000ULL * 1000ULL);
 
     Dictionary out;
     out["running"] = stats.running;
-    out["accepted_artdmx_per_sec"] = static_cast<int64_t>(stats.accepted_artdmx_per_second);
-    out["packets_per_sec"] = static_cast<int64_t>(stats.accepted_artdmx_per_second); // Deprecated compatibility alias.
-    out["total_packets"] = static_cast<int64_t>(stats.valid_artdmx_accepted); // Deprecated compatibility alias.
+    out["accepted_artdmx_per_sec"] = static_cast<int64_t>(stats.accepted_per_second);
+    out["packets_per_sec"] = static_cast<int64_t>(stats.accepted_per_second); // Deprecated compatibility alias.
+    out["total_packets"] = static_cast<int64_t>(stats.accepted_packets); // Deprecated compatibility alias.
     out["packets_received"] = static_cast<int64_t>(stats.packets_received);
-    out["valid_artdmx_packets"] = static_cast<int64_t>(stats.valid_artdmx_packets);
-    out["packets_parsed"] = static_cast<int64_t>(stats.valid_artdmx_packets); // Deprecated compatibility alias.
+    out["valid_artdmx_packets"] = static_cast<int64_t>(stats.valid_packets);
+    out["packets_parsed"] = static_cast<int64_t>(stats.valid_packets); // Deprecated compatibility alias.
     out["malformed_packets"] = static_cast<int64_t>(stats.packets_ignored_malformed);
     out["out_of_order_dropped"] = static_cast<int64_t>(stats.packets_dropped_out_of_order);
     out["drain_wake_count"] = static_cast<int64_t>(stats.drain_wake_count);
     out["max_datagrams_drained_per_wake"] = static_cast<int64_t>(stats.max_datagrams_drained_per_wake);
     out["overload_dropped"] = static_cast<int64_t>(0); // Deprecated compatibility alias; the drain loop does not infer packet loss.
-    out["valid_artdmx_accepted"] = static_cast<int64_t>(stats.valid_artdmx_accepted);
-    out["frames_written"] = static_cast<int64_t>(stats.valid_artdmx_accepted); // Deprecated compatibility alias.
+    out["valid_artdmx_accepted"] = static_cast<int64_t>(stats.accepted_packets);
+    out["frames_written"] = static_cast<int64_t>(stats.accepted_packets); // Deprecated compatibility alias.
     out["source_changes"] = static_cast<int64_t>(stats.source_changes);
     out["relevant_packets"] = static_cast<int64_t>(stats.relevant_packets);
     out["irrelevant_packets"] = static_cast<int64_t>(stats.irrelevant_packets);
@@ -148,7 +153,7 @@ bool PeravizDmxReceiver::configure_visual_runtime(Ref<PeravizVisualRuntime> runt
     if (runtime.is_null()) return false;
     oldest_pending_receive_us_ = 0;
     last_native_pump_us_ = 0;
-    const peraviz::runtime::RealtimePumpResult result = runtime->pump_mailbox(receiver_->realtime_mailbox(), true);
+    const peraviz::runtime::RealtimePumpResult result = runtime->pump_mailbox(*receiver_, true);
     rehydrated_states_pending_ = result.states_submitted;
     const uint64_t now_us = now_microseconds();
     if (result.oldest_receive_us > 0 && now_us >= result.oldest_receive_us) {
@@ -163,7 +168,7 @@ int PeravizDmxReceiver::pump_visual_runtime(Ref<PeravizVisualRuntime> runtime) {
     if (runtime.is_null()) return 0;
     int consumed = rehydrated_states_pending_;
     rehydrated_states_pending_ = 0;
-    const peraviz::runtime::RealtimePumpResult result = runtime->pump_mailbox(receiver_->realtime_mailbox(), false);
+    const peraviz::runtime::RealtimePumpResult result = runtime->pump_mailbox(*receiver_, false);
     consumed += result.states_submitted;
     const uint64_t now_us = now_microseconds();
     if (result.oldest_receive_us > 0 && now_us >= result.oldest_receive_us) rx_to_native_.observe(now_us - result.oldest_receive_us, performance_trace_enabled_);
@@ -224,11 +229,11 @@ void PeravizDmxReceiver::append_latency(Dictionary &out, const String &prefix, c
 // Returns the latest DMX channel data for a universe as an array.
 PackedByteArray PeravizDmxReceiver::get_universe_data(int universe_id) const {
     PackedByteArray bytes;
-    if (universe_id < 0 || universe_id > 32767) {
+    if (!peraviz::dmx::input_range.map(universe_id, 0)) {
         return bytes;
     }
 
-    peraviz::dmx::DmxFrame frame;
+    peranet::DmxFrame frame;
     if (!receiver_->try_get_frame(static_cast<uint16_t>(universe_id), frame)) {
         return bytes;
     }
@@ -245,11 +250,11 @@ PackedByteArray PeravizDmxReceiver::get_universe_data(int universe_id) const {
 // Returns metadata for one universe without copying its DMX payload.
 Dictionary PeravizDmxReceiver::get_universe_metadata(int universe_id) const {
     Dictionary out;
-    if (universe_id < 0 || universe_id > 32767) {
+    if (!peraviz::dmx::input_range.map(universe_id, 0)) {
         return out;
     }
 
-    peraviz::dmx::DmxUniverseMetadata metadata;
+    peranet::DmxUniverseMetadata metadata;
     if (!receiver_->try_get_metadata(static_cast<uint16_t>(universe_id), metadata)) {
         return out;
     }

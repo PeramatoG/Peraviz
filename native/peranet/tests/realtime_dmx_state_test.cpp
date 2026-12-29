@@ -1,6 +1,6 @@
-#include "dmx/artnet_sequence_tracker.h"
-#include "dmx/realtime_subscription.h"
-#include "dmx/realtime_universe_mailbox.h"
+#include "artnet_sequence_tracker.h"
+#include "peranet/realtime_subscription.h"
+#include "peranet/realtime_universe_mailbox.h"
 
 #include <array>
 #include <atomic>
@@ -15,7 +15,7 @@ int fail(const char *message) { std::cerr << message << '\n'; return 1; }
 
 // Verifies relevant-slot filtering, first-zero initialization, coalescing, and held-state rehydration.
 int test_mailbox() {
-    using namespace peraviz::dmx;
+    using namespace peranet;
     RealtimeUniverseMailbox mailbox;
     mailbox.set_subscription(RealtimeSubscription::build({{1, {0, 7}}, {2, {511}}}));
     std::array<uint8_t, 512> frame {};
@@ -41,12 +41,18 @@ int test_mailbox() {
     const auto stats = mailbox.stats();
     if (stats.relevant_packets != 6 || stats.irrelevant_packets < 30000 || stats.unchanged_relevant_packets != 1 || stats.coalesced_states != 3)
         return fail("mailbox counters were unexpected");
+    // A shortened scene packet clears missing slots, unlike the monitor's held tail.
+    if (!mailbox.publish(1, frame.data(), 2, 7, 18) || !mailbox.held(1, held) ||
+        held.length != 2 || held.data[9] != 0) return fail("short packet retained a scene tail");
+    mailbox.set_subscription(RealtimeSubscription::build({{1, {0}}}));
+    if (!mailbox.held(1, held) || mailbox.stats().allocated_slots != 1)
+        return fail("narrower subscription discarded proven data or retained removed storage");
     return 0;
 }
 
 // Stresses concurrent publish/drain ownership and rejects duplicate delivery of one publication.
 int test_mailbox_concurrency() {
-    using namespace peraviz::dmx;
+    using namespace peranet;
     RealtimeUniverseMailbox mailbox;
     mailbox.set_subscription(RealtimeSubscription::build({{1, {0, 1}}}));
     constexpr uint32_t kPublications = 20000;
@@ -89,8 +95,8 @@ int test_mailbox_concurrency() {
 
 // Verifies ordered ArtDmx acceptance, duplicate/stale rejection, wrap, zero, and source reseeding.
 int test_sequence() {
-    using peraviz::dmx::ArtNetSequenceTracker;
-    using peraviz::dmx::ArtNetEndpoint;
+    using peranet::ArtNetSequenceTracker;
+    using peranet::ArtNetEndpoint;
     ArtNetSequenceTracker tracker;
     const ArtNetEndpoint source_a {1, 6454};
     const ArtNetEndpoint source_b {2, 6454};
@@ -100,6 +106,11 @@ int test_sequence() {
     if (!tracker.accept(1, 0, source_a).accepted || !tracker.accept(1, 200, source_a).accepted) return fail("sequence zero did not reseed ordered state");
     const auto changed = tracker.accept(1, 100, source_b);
     if (!changed.accepted || !changed.source_changed) return fail("source change did not reseed sequence");
+    if (!tracker.accept(1, 227, source_b).accepted || tracker.accept(1, 100, source_b).accepted)
+        return fail("ordered half-cycle boundary changed");
+    const auto port_change = tracker.accept(1, 100, {2, 6455});
+    if (!port_change.accepted || !port_change.source_changed)
+        return fail("UDP port change did not reseed the same IPv4 address");
     tracker.reset();
     if (!tracker.accept(1, 1, source_b).accepted) return fail("receiver-session reset did not clear sequence state");
     return 0;

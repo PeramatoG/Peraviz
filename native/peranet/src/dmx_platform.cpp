@@ -12,7 +12,7 @@
 #include <unistd.h>
 #endif
 
-namespace peraviz::dmx {
+namespace peranet {
 
 // Initializes the platform socket subsystem and records initialization errors.
 SocketSystemInitializer::SocketSystemInitializer() {
@@ -162,4 +162,4 @@ std::string describe_socket_error(int error_code) {
 #endif
 }
 
-} // namespace peraviz::dmx
+} // namespace peranet

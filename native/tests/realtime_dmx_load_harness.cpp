@@ -1,7 +1,7 @@
-#include "dmx/dmx_universe_cache.h"
-#include "dmx/artnet_receiver.h"
-#include "dmx/dmx_platform.h"
-#include "dmx/monitor_capture_budget.h"
+#include "dmx_universe_cache.h"
+#include "artnet_receiver.h"
+#include "dmx_platform.h"
+#include "monitor_capture_budget.h"
 #include "runtime/realtime_dmx_coordinator.h"
 
 #include <algorithm>
@@ -62,10 +62,10 @@ int run_realtime_dmx_load_harness(int argc, char **argv) {
 
     peraviz::runtime::PeravizVisualRuntimeCore runtime;
     runtime.install_compiled_scene(make_load_scene(relevant_universes));
-    peraviz::dmx::RealtimeUniverseMailbox mailbox;
+    peranet::RealtimeUniverseMailbox mailbox;
     peraviz::runtime::RealtimeDmxCoordinator coordinator;
     coordinator.install_subscription(runtime, mailbox);
-    peraviz::dmx::DmxUniverseCache monitor_cache;
+    peranet::DmxUniverseCache monitor_cache;
     const uint64_t monitor_generation = monitor_enabled ? monitor_cache.begin_capture_session() : 0;
     std::array<uint8_t, 512> frame {};
     std::vector<uint64_t> latency_us;
@@ -73,7 +73,7 @@ int run_realtime_dmx_load_harness(int argc, char **argv) {
     uint64_t monitor_captures = 0;
     uint64_t monitor_skips = 0;
     uint64_t visual_descriptors = 0;
-    peraviz::dmx::MonitorCaptureBudget monitor_budget;
+    peranet::MonitorCaptureBudget monitor_budget;
 
     for (int iteration = 0; iteration < iterations; ++iteration) {
         monitor_budget.begin_drain();
@@ -102,7 +102,7 @@ int run_realtime_dmx_load_harness(int argc, char **argv) {
         if (mailbox.publish(relevant, frame.data(), frame.size(), 0, 0) || coordinator.pump(runtime, mailbox).states_submitted != 0) return 3;
     }
 
-    const peraviz::dmx::RealtimeMailboxStats stats = mailbox.stats();
+    const peranet::RealtimeMailboxStats stats = mailbox.stats();
     std::cout << "realtime_dmx_load relevant_universes=" << relevant_universes
               << " unrelated_universes=" << unrelated_universes << " burst=" << burst
               << " iterations=" << iterations << " monitor=" << (monitor_enabled ? "on" : "off") << '\n'
@@ -132,7 +132,7 @@ std::vector<uint8_t> make_load_artdmx(uint16_t universe, uint8_t value) {
 }
 
 // Sends one benchmark datagram through a persistent numeric UDP source.
-bool send_load_packet(peraviz::dmx::SocketHandle socket_handle, uint16_t port, const std::vector<uint8_t> &packet) {
+bool send_load_packet(peranet::SocketHandle socket_handle, uint16_t port, const std::vector<uint8_t> &packet) {
     sockaddr_in address {};
     address.sin_family = AF_INET;
     address.sin_port = htons(port);
@@ -156,16 +156,16 @@ int run_realtime_dmx_udp_load_harness(int argc, char **argv) {
     const int iterations = argc > 4 ? std::max(1, std::atoi(argv[4])) : 20;
     const bool monitor = argc > 5 && std::string(argv[5]) == "monitor-on";
     constexpr uint16_t kPort = 46510;
-    peraviz::dmx::ArtNetReceiver receiver;
+    peranet::ArtNetReceiver receiver;
     receiver.set_monitor_capture_enabled(monitor);
     peraviz::runtime::PeravizVisualRuntimeCore runtime;
     runtime.install_compiled_scene(make_load_scene(2));
     peraviz::runtime::RealtimeDmxCoordinator coordinator;
     coordinator.install_subscription(runtime, receiver.realtime_mailbox());
     if (!receiver.start("127.0.0.1", kPort)) return 10;
-    const peraviz::dmx::SocketHandle sender = static_cast<peraviz::dmx::SocketHandle>(::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP));
+    const peranet::SocketHandle sender = static_cast<peranet::SocketHandle>(::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP));
 #ifdef _WIN32
-    if (sender == static_cast<peraviz::dmx::SocketHandle>(INVALID_SOCKET)) return 11;
+    if (sender == static_cast<peranet::SocketHandle>(INVALID_SOCKET)) return 11;
 #else
     if (sender < 0) return 11;
 #endif
@@ -192,13 +192,13 @@ int run_realtime_dmx_udp_load_harness(int argc, char **argv) {
         runtime.consume_latest_visual_frame();
     }
     receiver.stop();
-    peraviz::dmx::close_socket(sender);
+    peranet::close_socket(sender);
     const auto stats = receiver.get_stats(0, 0);
     std::cout << "realtime_dmx_udp unrelated=" << unrelated << " burst=" << burst << " iterations=" << iterations
               << " monitor=" << (monitor ? "on" : "off") << '\n'
               << "rx_to_native_us_p50=" << percentile(rx_to_native_us, 0.50) << " rx_to_native_us_p95=" << percentile(rx_to_native_us, 0.95)
               << " rx_to_native_us_max=" << percentile(rx_to_native_us, 1.0) << '\n'
-              << "datagrams_received=" << stats.packets_received << " accepted_artdmx=" << stats.valid_artdmx_accepted
+              << "datagrams_received=" << stats.packets_received << " accepted_artdmx=" << stats.accepted_packets
               << " relevant=" << stats.relevant_packets << " irrelevant=" << stats.irrelevant_packets
               << " overwrites=" << stats.mailbox_overwrites << " monitor_captures=" << stats.monitor_payload_captures
               << " monitor_skips=" << stats.monitor_payload_skipped_budget << " max_drain=" << stats.max_datagrams_drained_per_wake << '\n';

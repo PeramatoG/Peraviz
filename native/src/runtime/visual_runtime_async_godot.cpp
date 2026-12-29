@@ -1,5 +1,5 @@
 #include "runtime/peraviz_visual_runtime_godot.h"
-#include "dmx/realtime_subscription.h"
+#include "peranet/realtime_subscription.h"
 #include <algorithm>
 
 namespace godot {
@@ -87,19 +87,20 @@ uint64_t PeravizVisualRuntime::publish_activation_interests() {
     auto &mailbox=activation_receiver_->activation_mailbox();
     const auto watch=core_->awaiting_universes();
     watching_fresh_=!watch.empty();
-    return mailbox.set_activation_subscription(peraviz::dmx::RealtimeSubscription::build(interests_cache_),watch);
+    return mailbox.set_activation_subscription(peranet::RealtimeSubscription::build(interests_cache_),watch);
 }
 
 // Drains the existing receiver mailbox without routing input through GDScript or running worker waits.
-peraviz::runtime::RealtimePumpResult PeravizVisualRuntime::pump_mailbox(peraviz::dmx::RealtimeUniverseMailbox &mailbox,bool install) {
+peraviz::runtime::RealtimePumpResult PeravizVisualRuntime::pump_mailbox(peranet::Receiver &receiver,bool install) {
     using namespace peraviz;
+    auto &mailbox = receiver.realtime_mailbox();
     if (watching_fresh_ && (async_available()?core_->stats():stats_cache_).awaiting_fixtures==0) { mailbox.watch_fresh({}); watching_fresh_=false; }
     // A cold activation boundary has installed this subscription already. Keep any
     // post-boundary packet queued for the ordinary drain, where it retains its identity.
     const bool activation_installed=watching_fresh_ && activation_receiver_.is_valid() &&
         &mailbox==&activation_receiver_->activation_mailbox();
     if (install && !activation_installed)
-        mailbox.set_subscription(dmx::RealtimeSubscription::build(interests_cache_));
+        receiver.set_realtime_subscription(peranet::RealtimeSubscription::build(interests_cache_));
     const auto frames=install?mailbox.held_states():mailbox.consume_dirty_frames();
     runtime::RealtimePumpResult result;
     result.states_submitted=int(frames.size());
