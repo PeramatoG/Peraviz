@@ -329,7 +329,7 @@ func _release_case() -> bool:
 
 func _fail_case(reason: String, status: String = "failed") -> void:
 	if not _release_case():
-		_finish("failed", "Cannot restore the isolated owner. Check Art-Net and renderer status.")
+		_finish("failed", "Cannot restore the isolated owner. Check DMX and renderer status.")
 		return
 	_window = {}
 	_report.cases.append({"id": _row.id, "label": _row.label, "status": status, "reason": reason, "windows": _results})
@@ -481,7 +481,7 @@ func _finish(status: String, reason: String = "") -> void:
 	if not owner_release:
 		state = "failed"
 		status = "failed"
-		reason = "Diagnostic ownership or Art-Net restart failed. Check the receiver status and restart reception manually if needed."
+		reason = "Diagnostic ownership or DMX restart failed. Check the receiver status and restart reception manually if needed."
 	elif not same_generation:
 		state = "unverifiable"
 	elif not discrepancies.is_empty():

@@ -3,7 +3,7 @@
 #include <string>
 
 namespace peranet {
-enum class Protocol { ArtNet, Custom };
+enum class Protocol { ArtNet, Sacn, Custom };
 
 struct NetworkConfig {
     std::string bind_ip = "0.0.0.0";
@@ -11,6 +11,7 @@ struct NetworkConfig {
 };
 
 struct ReceiverStats {
+    uint64_t sources_exceeded = 0, terminated = 0, expired = 0, rejected = 0, groups = 0, failed_groups = 0;
     bool running = false;
     uint32_t accepted_per_second = 0;
     uint64_t packets_received = 0;
@@ -66,4 +67,5 @@ protected:
 };
 
 std::unique_ptr<Receiver> make_artnet_receiver();
+std::unique_ptr<Receiver> make_sacn_receiver();
 } // namespace peranet

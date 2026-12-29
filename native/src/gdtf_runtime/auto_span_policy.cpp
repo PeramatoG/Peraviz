@@ -49,7 +49,7 @@ std::string describe(const Candidate &candidate,const std::vector<std::pair<Slot
 }
 }
 // Resolves all authored occupancy and all candidate proposals before making order-independent admission decisions.
-AutoSpanPlan plan_auto_span(const std::vector<SceneModel::FixturePatch> &patches,int universe_offset,const RuntimeRoutingOptions &options,
+AutoSpanPlan plan_auto_span(const std::vector<SceneModel::FixturePatch> &patches,peraviz::dmx::InputMapping universe_offset,const RuntimeRoutingOptions &options,
                            FixtureTypeCache &cache,const AutoSpanEligibility &eligible) {
     AutoSpanPlan out;
     std::map<Slot,std::set<std::string>> authored,proposed;
@@ -115,12 +115,12 @@ AutoSpanPlan plan_auto_span(const std::vector<SceneModel::FixturePatch> &patches
         }
         for (int64_t absolute=512;absolute<int64_t(entry.address)+footprints.begin()->second-1;++absolute)
             candidate.continuation.push_back({int64_t(entry.universe)+absolute/512,int(absolute%512+1)});
-        // Off must retain complete primary controls even at the last Art-Net universe.
+        // Off must retain complete primary controls even at the last input universe.
         if (options.policy!=AutoSpanPolicy::Off || forced) {
             decision.error=validate_resolved_addresses(patch,type,universe_offset,true);
             if (!decision.error.empty()) {
                 if (!forced && validate_resolved_addresses(patch,type,universe_offset,false,true).empty()) {
-                    diagnostic("PVZ-DMX-STRICT-OVERFLOW","Auto Span cannot continue beyond the last Art-Net universe; unavailable controls are omitted.",patch.fixture_uuid,true);
+                    diagnostic("PVZ-DMX-STRICT-OVERFLOW","Auto Span cannot continue beyond the last input universe; unavailable controls are omitted.",patch.fixture_uuid,true);
                     decision.error.clear();
                 }
                 continue;

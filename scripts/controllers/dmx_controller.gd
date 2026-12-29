@@ -28,6 +28,11 @@ var _dmx_toggle_button: Button
 var _dmx_monitor_button: Button
 var _dmx_monitor_window: Window
 var _dmx_quick_panel: DmxQuickPanel
+var _protocol_picker: OptionButton
+var _ip_picker: OptionButton
+var _sacn := false
+var _offsets := [-1, 0]
+var _ips := ["0.0.0.0", "0.0.0.0"]
 var _dmx_universe_offset_input: SpinBox
 var _dmx_unbound_details_toggle: CheckButton
 var _dmx_unbound_preview_label: Label
@@ -149,6 +154,18 @@ func setup_controls() -> void:
 	var controls_header := Label.new()
 	controls_header.text = "DMX"
 	controls_vbox.add_child(controls_header)
+	var network := HFlowContainer.new()
+	controls_vbox.add_child(network)
+	_protocol_picker = OptionButton.new()
+	_protocol_picker.add_item("Art-Net · UDP 6454")
+	_protocol_picker.add_item("sACN · UDP 5568")
+	network.add_child(_protocol_picker)
+	_ip_picker = OptionButton.new()
+	network.add_child(_ip_picker)
+	_refresh_ip_picker()
+	_protocol_picker.item_selected.connect(func(index: int) -> void: _change_input(index == 1, _ips[index]))
+	_ip_picker.item_selected.connect(func(index: int) -> void: _change_input(_sacn, _ip_picker.get_item_metadata(index)))
+	_ip_picker.get_popup().about_to_popup.connect(_refresh_ip_picker)
 	var controls_row := HBoxContainer.new()
 	controls_vbox.add_child(controls_row)
 	_dmx_toggle_button = Button.new()
@@ -168,6 +185,7 @@ func setup_controls() -> void:
 	_dmx_universe_offset_input.custom_minimum_size = Vector2(90, 24)
 	_dmx_universe_offset_input.min_value = -32
 	_dmx_universe_offset_input.max_value = 32
+	_dmx_universe_offset_input.tooltip_text = "Universe offset · default -1"
 	_dmx_universe_offset_input.step = 1
 	_dmx_universe_offset_input.value = -1
 	controls_row.add_child(_dmx_universe_offset_input)
@@ -201,6 +219,61 @@ func setup_controls() -> void:
 		_dmx_quick_panel.set_monitor_available(false)
 
 	_refresh_dmx_quick_panel(false, false, PackedInt32Array(), -1)
+
+# Enumerate local IPv4 interfaces, including loopback for a console on this machine.
+func _refresh_ip_picker() -> void:
+	_ip_picker.clear()
+	_ip_picker.add_item("IP · Automatic" if _sacn else "IP · All interfaces")
+	_ip_picker.set_item_metadata(0, "0.0.0.0")
+	_ip_picker.tooltip_text = "Multicast interface (unicast on all local addresses)" if _sacn else "Local bind address"
+	var selected: String = _ips[int(_sacn)]
+	for address in IP.get_local_addresses():
+		if ":" in address or address == "0.0.0.0": continue
+		_ip_picker.add_item(address)
+		_ip_picker.set_item_metadata(_ip_picker.item_count - 1, address)
+		if address == selected: _ip_picker.select(_ip_picker.item_count - 1)
+
+func input_settings() -> Dictionary:
+	_offsets[int(_sacn)] = get_universe_offset()
+	return {"input_protocol": "sacn" if _sacn else "artnet", "universe_offset": _offsets[0], "sacn_offset": _offsets[1]}
+
+# Restore project routing before the asynchronous scene preparation starts.
+func restore_input(settings: Dictionary) -> void:
+	if is_dmx_enabled(): stop_dmx()
+	_offsets = [int(settings.get("universe_offset", -1)), int(settings.get("sacn_offset", 0))]
+	var use_sacn: bool = settings.get("input_protocol", "artnet") == "sacn"
+	_install_input(use_sacn, _ips[int(use_sacn)])
+
+func _install_input(use_sacn: bool, address: String) -> void:
+	_sacn = use_sacn
+	_ips[int(_sacn)] = address
+	if _dmx_receiver != null: _dmx_receiver.select_sacn(_sacn)
+	if _owner._loader != null: _owner._loader.set_sacn_input(_sacn)
+	if _protocol_picker != null:
+		_protocol_picker.select(int(_sacn))
+		_refresh_ip_picker()
+		_dmx_universe_offset_input.set_block_signals(true)
+		_dmx_universe_offset_input.min_value = -63998 if _sacn else -32
+		_dmx_universe_offset_input.max_value = 63998 if _sacn else 32
+		_dmx_universe_offset_input.set_block_signals(false)
+		if _owner.app_shell != null and _owner.app_shell._receiver_button != null:
+			_owner.app_shell._receiver_button.text = "sACN" if _sacn else "Art-Net"
+		_dmx_universe_offset_input.tooltip_text = "Universe offset · default %d" % (0 if _sacn else -1)
+	set_universe_offset(_offsets[int(_sacn)], false)
+
+func _change_input(use_sacn: bool, address: String) -> void:
+	if _rebuild_active or _policy_changing or _owner._scene_loading or _document_busy() or not diagnostic_owner.is_empty():
+		_protocol_picker.select(int(_sacn))
+		_refresh_ip_picker()
+		return
+	var restart := is_dmx_enabled()
+	_offsets[int(_sacn)] = get_universe_offset()
+	_set_dmx_enabled(false)
+	_install_input(use_sacn, address)
+	await refresh_fixture_bindings("input_changed")
+	if _dmx_fixture_runtime != null and _dmx_receiver != null:
+		_dmx_receiver.configure_visual_runtime(_dmx_fixture_runtime._native_visual_runtime)
+	if restart and not _owner._scene_load_failed: _set_dmx_enabled(true)
 
 func setup_fixture_runtime(native_scene_loader: Variant, scene_registry: SceneRegistry, renderer_target_registry: Variant, fixture_row_provider: FixtureRowProvider) -> Dictionary:
 	_dmx_fixture_runtime = DmxFixtureRuntimeScript.new()
@@ -314,7 +387,7 @@ func _set_dmx_enabled(enabled: bool, diagnostic: bool = false) -> bool:
 	if not diagnostic and not diagnostic_owner.is_empty():
 		# User intent supersedes the session, including an explicit stop during receiver-off.
 		_diagnostic_user_intent = enabled
-		_owner.app_shell._performance_tools.benchmark.abort("Art-Net was changed by the user.")
+		_owner.app_shell._performance_tools.benchmark.abort("DMX input was changed by the user.")
 		_diagnostic_user_intent = null
 		if enabled == is_dmx_enabled(): return true
 	if _dmx_receiver == null:
@@ -323,7 +396,7 @@ func _set_dmx_enabled(enabled: bool, diagnostic: bool = false) -> bool:
 	if enabled:
 		_stopped_state_established = false
 		_dmx_receiver.stop()
-		var started: bool = _dmx_receiver.start("0.0.0.0", 6454)
+		var started: bool = _dmx_receiver.start(_ips[int(_sacn)], 5568 if _sacn else 6454)
 		if started: diagnostic_receiver_epoch += 1
 		if not started:
 			_reset_stopped_dmx_state()
@@ -410,7 +483,7 @@ func release_diagnostic_transport(owner: String) -> bool:
 	if not restart or _diagnostic_user_intent == false: return true
 	diagnostic_restart_failed = not _set_dmx_enabled(true, true)
 	diagnostic_resumed_us = Time.get_ticks_usec() if not diagnostic_restart_failed else 0
-	_diagnostic_restart_packet_count = int(_dmx_receiver.get_stats().get("valid_artdmx_accepted", 0))
+	_diagnostic_restart_packet_count = int(_dmx_receiver.get_stats().get("accepted_packets", 0))
 	diagnostic_downtime_us = Time.get_ticks_usec() - _diagnostic_stopped_us
 	return not diagnostic_restart_failed
 
@@ -453,7 +526,7 @@ func _report_performance_trace_if_needed() -> void:
 	var counter_delta: Dictionary = _counter_delta(counters, _perf_previous_renderer_counters)
 	var native_counters: Dictionary = _perf_last_apply_stats.get("native_stats", {})
 	var native_delta: Dictionary = _counter_delta(native_counters, _perf_previous_native_counters)
-	var accepted_delta: int = int(stats.get("valid_artdmx_accepted", 0)) - int(_perf_previous_stats.get("valid_artdmx_accepted", 0))
+	var accepted_delta: int = int(stats.get("accepted_packets", 0)) - int(_perf_previous_stats.get("accepted_packets", 0))
 	var relevant_delta: int = int(stats.get("relevant_packets", 0)) - int(_perf_previous_stats.get("relevant_packets", 0))
 	print("[peraviz-perf] mode=%s dense_active=%s fps=%.1f process_ms=%.2f draws=%d objects=%d primitives=%d packets=%d relevant=%d overwrites=%d pump_hz=%d states=%d rows=%d applied=%d failed=%d output_visits=%d visible_beams=%d visible_lights=%d" % [
 		_render_diagnostic_mode, str(stability.get("dense_presentation_active", false)), Performance.get_monitor(Performance.TIME_FPS), Performance.get_monitor(Performance.TIME_PROCESS)*1000.0,
@@ -576,7 +649,7 @@ func _refresh_dmx_status_if_needed(now_msec: int) -> void:
 	var stats_active_universes: Variant = stats.get("active_universes", PackedInt32Array())
 	_last_active_universes = stats_active_universes if stats_active_universes is PackedInt32Array else PackedInt32Array()
 	_last_packet_ms = int(stats.get("last_packet_ms_ago", -1))
-	if diagnostic_resumed_us > 0 and diagnostic_first_packet_us == 0 and _last_packet_ms >= 0 and int(stats.get("valid_artdmx_accepted", 0)) > _diagnostic_restart_packet_count:
+	if diagnostic_resumed_us > 0 and diagnostic_first_packet_us == 0 and _last_packet_ms >= 0 and int(stats.get("accepted_packets", 0)) > _diagnostic_restart_packet_count:
 		diagnostic_first_packet_us = maxi(1, Time.get_ticks_usec() - diagnostic_resumed_us - _last_packet_ms * 1000)
 	_last_receiving_signal = _last_active_universes.size() > 0 and _last_packet_ms >= 0 and _last_packet_ms <= 2000
 	_update_dmx_toggle_color(true, _last_receiving_signal)

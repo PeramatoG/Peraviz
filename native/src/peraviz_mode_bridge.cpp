@@ -103,7 +103,7 @@ Dictionary PeravizLoader::preview_document_mode(const String &uuid, const String
     routing.policy = peraviz::gdtf_runtime::parse_auto_span_policy(auto_span_policy_);
     const auto candidate = peraviz::gdtf_runtime::prepare_fixture_mode(
         last_scene_model_, patch->fixture_uuid, mode.utf8().get_data(), mode_catalog(patch->gdtf_path),
-        model_detail_, universe_offset, routing, prepared_ ? *prepared_->fixture_types : local_cache);
+        model_detail_, {universe_offset,sacn_input_}, routing, prepared_ ? *prepared_->fixture_types : local_cache);
     result["ok"] = candidate.error.empty();
     result["error"] = String::utf8(candidate.error.c_str());
     result["reuse_geometry"] = candidate.reuse_geometry;
@@ -149,8 +149,8 @@ Dictionary PeravizLoader::stage_document_mode(const Ref<PeravizMvrDocument> &doc
     peraviz::gdtf_runtime::RuntimeRoutingOptions routing;
     routing.policy = peraviz::gdtf_runtime::parse_auto_span_policy(auto_span_policy_);
     std::optional<peraviz::runtime::CompiledRuntimeScene> current_routes;
-    if (offset != prepared_->universe_offset || routing.policy != prepared_->auto_span_policy)
-        current_routes = peraviz::gdtf_runtime::compile_runtime_scene(last_scene_model_, offset,
+    if (offset != prepared_->universe_offset.offset || sacn_input_ != prepared_->universe_offset.sacn || routing.policy != prepared_->auto_span_policy)
+        current_routes = peraviz::gdtf_runtime::compile_runtime_scene(last_scene_model_, {offset,sacn_input_},
                                                                      routing, prepared_->fixture_types.get());
     const auto &installed = current_routes ? *current_routes : prepared_->compiled;
     const bool unbound = std::none_of(installed.fixtures.begin(), installed.fixtures.end(), [&](const auto &row) {
@@ -216,7 +216,7 @@ Dictionary PeravizLoader::stage_document_mode(const Ref<PeravizMvrDocument> &doc
             return row.name == target && row.semantic_supported;
         }) && peraviz::gdtf_runtime::cached_fixture_type(proposed, *prepared_->fixture_types).legacy_mode_alias;
     auto candidate = peraviz::gdtf_runtime::prepare_fixture_mode(last_scene_model_, id, target, catalog,
-        model_detail_, offset, routing, *prepared_->fixture_types, &proposed,
+        model_detail_, {offset,sacn_input_}, routing, *prepared_->fixture_types, &proposed,
         command.mode_after_unbound, command.mode_after_geometry, restore_legacy);
     if (!candidate.error.empty()) return reject(candidate.error);
     return stage_fixture_rebind(document, std::move(candidate), installed, offset, command.mode_after_unbound);
@@ -336,7 +336,7 @@ bool PeravizLoader::commit_document_mode(const Ref<PeravizMvrDocument> &document
     prepared_->compiled = std::move(candidate.compiled);
     prepared_->controls = std::move(candidate.controls);
     prepared_->groups = std::move(candidate.groups);
-    prepared_->universe_offset = stage.universe_offset;
+    prepared_->universe_offset = {stage.universe_offset,sacn_input_};
     prepared_->auto_span_policy = peraviz::gdtf_runtime::parse_auto_span_policy(stage.policy);
     staged_mode_.reset();
     return true;

@@ -95,7 +95,7 @@ void RealtimeUniverseMailbox::enqueue_dirty_locked(uint16_t universe, Slot &slot
 }
 
 // Publishes only changed relevant slots and queues at most one token per dirty universe.
-bool RealtimeUniverseMailbox::publish(uint16_t universe_id, const uint8_t *data, uint16_t length, uint8_t sequence, uint64_t now_us, SourceId source) {
+bool RealtimeUniverseMailbox::publish(uint16_t universe_id, const uint8_t *data, uint16_t length, uint8_t sequence, uint64_t now_us, SourceId source, bool fresh) {
     if (data == nullptr) {
         irrelevant_packets_.fetch_add(1, std::memory_order_relaxed);
         return false;
@@ -110,11 +110,11 @@ bool RealtimeUniverseMailbox::publish(uint16_t universe_id, const uint8_t *data,
     Slot *slot = &slots_.at(universe_id);
     if (slot->generation != subscription_generation_) return false;
     const uint16_t safe_length = std::min<uint16_t>(length, kDmxSlotCount);
-    const uint64_t order = ++accepted_order_;
-    const bool watch = watched_.test(universe_id);
+    const uint64_t order = fresh ? ++accepted_order_ : 0;
+    const bool watch = fresh && watched_.test(universe_id);
     bool changed = !slot->initialized ||
         (watch && (!slot->watch_observed || safe_length != slot->held.length));
-    if (watch) slot->watch_observed = true;
+    if (watched_.test(universe_id)) slot->watch_observed = fresh;
     if (!changed) {
         const auto &mask = *slot->mask;
         for (size_t offset = 0; offset < mask.size(); ++offset) {

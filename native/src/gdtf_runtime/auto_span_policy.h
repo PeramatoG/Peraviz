@@ -1,4 +1,5 @@
 #pragma once
+#include "dmx/input_mapping.h"
 #include "scene_model.h"
 #include "gdtf_runtime/compiled_gdtf_fixture.h"
 #include "runtime/visual_runtime_types.h"
@@ -25,7 +26,7 @@ struct AutoSpanPlan {
     std::vector<runtime::CompiledRuntimeDiagnostic> diagnostics;
 };
 using AutoSpanEligibility = std::function<bool(const SceneModel::FixturePatch &, const CompiledGdtfFixtureType &, bool)>;
-AutoSpanPlan plan_auto_span(const std::vector<SceneModel::FixturePatch> &patches,int universe_offset,const RuntimeRoutingOptions &options,
+AutoSpanPlan plan_auto_span(const std::vector<SceneModel::FixturePatch> &patches,peraviz::dmx::InputMapping universe_offset,const RuntimeRoutingOptions &options,
                            FixtureTypeCache &cache,const AutoSpanEligibility &eligible);
 // Removes whole unavailable controls/dependency groups after intensity authority has been classified.
 void retain_strict_controls(runtime::CompiledRuntimeScene &scene,const std::unordered_set<int32_t> &unavailable);

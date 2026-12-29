@@ -179,6 +179,8 @@ func _bounded_activation_entry(path: String) -> bool:
 func get_default_dmx_settings() -> Dictionary:
 	return {
 		"universe_offset": -1,
+		"input_protocol": "artnet",
+		"sacn_offset": 0,
 		"auto_span_policy": "auto_safe",
 		"auto_start_dmx": false,
 		"dmx_enabled_when_saved": false,

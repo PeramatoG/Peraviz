@@ -30,6 +30,9 @@ public:
     PeravizDmxReceiver();
     ~PeravizDmxReceiver() override;
 
+    // Retire multicast groups and pending activation watches on scene unload.
+    void clear_interests() { receiver_->realtime_mailbox().set_activation_subscription(nullptr); }
+    void select_sacn(bool enabled);
     bool start(const String &bind_ip = "0.0.0.0", int port = 6454);
     void stop();
     bool is_running() const;
@@ -51,6 +54,7 @@ public:
 private:
     static uint64_t now_microseconds();
 
+    bool monitor_enabled_ = false;
     std::unique_ptr<peranet::Receiver> receiver_;
     uint64_t scene_states_consumed_ = 0;
     int rehydrated_states_pending_ = 0;

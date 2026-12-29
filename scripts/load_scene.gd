@@ -762,7 +762,7 @@ func _open_project(path: String) -> void:
 func _collect_dmx_project_settings() -> Dictionary:
 	var settings: Dictionary = _project_archive.get_default_dmx_settings()
 	if _dmx_controller != null:
-		settings["universe_offset"] = _dmx_controller.get_universe_offset()
+		settings.merge(_dmx_controller.input_settings(), true)
 		settings["auto_span_policy"] = _dmx_controller.get_auto_span_policy()
 		settings["dmx_enabled_when_saved"] = _dmx_controller.is_dmx_enabled()
 	settings["auto_start_dmx"] = _user_preferences != null and _user_preferences.auto_start_dmx
@@ -1597,6 +1597,8 @@ func _classify_gdtf_primitive_shape(primitive_type: String) -> String:
 	return "box"
 
 func _clear_scene() -> void:
+	if _dmx_controller != null and _dmx_controller._dmx_receiver != null:
+		_dmx_controller._dmx_receiver.clear_interests()
 	if app_shell != null and app_shell._performance_tools != null:
 		app_shell._performance_tools.benchmark.abort("Scene retired.")
 	if _extinction.is_local(): _extinction.release()

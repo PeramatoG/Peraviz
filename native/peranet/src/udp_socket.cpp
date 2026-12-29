@@ -76,6 +76,20 @@ bool UdpSocket::open_and_bind(const std::string &bind_ip, uint16_t port, const U
     return true;
 }
 
+// A wildcard listener receives unicast and groups joined on the selected interface.
+bool UdpSocket::membership(uint32_t group, const std::string &local, bool join, std::string &error) {
+    ip_mreq request{};
+    request.imr_multiaddr.s_addr = htonl(group);
+    if (inet_pton(AF_INET, local.c_str(), &request.imr_interface) != 1) {
+        error = "Invalid multicast interface " + local;
+        return false;
+    }
+    if (setsockopt(socket_handle_, IPPROTO_IP, join ? IP_ADD_MEMBERSHIP : IP_DROP_MEMBERSHIP,
+                   reinterpret_cast<const char *>(&request), sizeof(request)) == 0) return true;
+    error = std::string(join ? "Join" : "Leave") + " on " + local + " failed: " + describe_socket_error(get_last_socket_error());
+    return false;
+}
+
 // Closes the UDP socket and resets wrapper state.
 void UdpSocket::close() {
     if (is_invalid_socket(socket_handle_)) {

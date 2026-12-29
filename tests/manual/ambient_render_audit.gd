@@ -207,7 +207,7 @@ func run() -> void:
 		"mean_adjustment_cpu_ms": control_samples.reduce(func(total: float, value: float) -> float: return total + value, 0.0) / control_samples.size() if not control_samples.is_empty() else null})
 	if _audit_dmx != null:
 		var receiver_stats: Dictionary = app._dmx_controller._dmx_receiver.get_stats()
-		report["artdmx_accepted"] = receiver_stats.valid_artdmx_accepted
+		report["accepted_packets"] = receiver_stats.accepted_packets
 		report["artdmx_states_applied"] = receiver_stats.scene_states_consumed
 	var output: String = options.get("out", "user://ambient-audit")
 	DirAccess.make_dir_recursive_absolute(output)

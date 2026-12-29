@@ -47,7 +47,7 @@ bool create_reusable_bound_socket(peranet::SocketHandle &socket_handle, uint16_t
 
     sockaddr_in address {};
     address.sin_family = AF_INET;
-    address.sin_port = htons(0);
+    address.sin_port = htons(bound_port);
     address.sin_addr.s_addr = htonl(0x7f000001UL);
     if (::bind(socket_handle, reinterpret_cast<sockaddr *>(&address), sizeof(address)) != 0) {
         const int error_code = peranet::get_last_socket_error();
@@ -318,51 +318,32 @@ int test_receiver_starts_after_existing_reusable_bind() {
 #endif
     uint16_t port = 0;
     std::string error_message;
-    if (!create_reusable_bound_socket(existing_socket, port, error_message)) {
-        return fail(error_message.c_str());
-    }
-
     peranet::ArtNetReceiver receiver;
     receiver.set_monitor_capture_enabled(true);
-    if (!receiver.start("127.0.0.1", port)) {
-        const std::string receiver_error = receiver.get_last_error();
+    for (uint8_t universe : {7, 8}) {
+        // Recreate the competing listener on the same port before testing restart.
+        if (!create_reusable_bound_socket(existing_socket, port, error_message))
+            return fail(error_message.c_str());
+        if (!receiver.start("127.0.0.1", port)) {
+            const std::string receiver_error = receiver.get_last_error();
+            peranet::close_socket(existing_socket);
+            return fail(("Receiver failed to share reusable UDP endpoint: " + receiver_error).c_str());
+        }
+#ifdef _WIN32
+        // Winsock does not specify which SO_REUSEADDR listener gets a unicast datagram.
+        // Verify simultaneous binding above, then isolate delivery to the receiver.
         peranet::close_socket(existing_socket);
-        return fail(("Receiver failed to share reusable UDP endpoint: " + receiver_error).c_str());
-    }
-
-    std::vector<uint8_t> packet = make_artdmx_packet(4, 7, 0, 6);
-    if (!send_udp_packets(port, {packet})) {
+#endif
+        const auto packet = make_artdmx_packet(universe - 3, universe, 0, 6);
+        const bool sent = send_udp_packets(port, {packet});
+        const bool received = sent && wait_for_counter(receiver, universe, 1);
         receiver.stop();
+#ifndef _WIN32
         peranet::close_socket(existing_socket);
-        return fail("Failed to send packet to shared Art-Net receiver");
+#endif
+        if (!sent) return fail("Failed to send packet to Art-Net receiver");
+        if (!received) return fail("Receiver did not parse packet after reusable bind");
     }
-    if (!wait_for_counter(receiver, 7, 1)) {
-        receiver.stop();
-        peranet::close_socket(existing_socket);
-        return fail("Receiver did not parse packet on shared UDP endpoint");
-    }
-
-    receiver.stop();
-    if (!receiver.start("127.0.0.1", port)) {
-        const std::string receiver_error = receiver.get_last_error();
-        peranet::close_socket(existing_socket);
-        return fail(("Receiver failed to restart on shared UDP endpoint: " + receiver_error).c_str());
-    }
-
-    std::vector<uint8_t> restart_packet = make_artdmx_packet(5, 8, 0, 6);
-    if (!send_udp_packets(port, {restart_packet})) {
-        receiver.stop();
-        peranet::close_socket(existing_socket);
-        return fail("Failed to send packet after shared receiver restart");
-    }
-    if (!wait_for_counter(receiver, 8, 1)) {
-        receiver.stop();
-        peranet::close_socket(existing_socket);
-        return fail("Receiver did not parse packet after shared UDP restart");
-    }
-
-    receiver.stop();
-    peranet::close_socket(existing_socket);
     return 0;
 }
 
@@ -429,9 +410,10 @@ int test_receiver_monitor_capture() {
 
 // Verifies a fresh receiver session accepts a restarted sequence from the same UDP endpoint.
 int test_receiver_session_reseeds_sequence() {
+    // The receiver owns the Winsock initializer for the lifetime of the test sender.
+    peranet::ArtNetReceiver receiver;
     peranet::SocketHandle sender = static_cast<peranet::SocketHandle>(::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP));
     if (is_test_socket_invalid(sender)) return fail("Failed to create persistent sequence sender");
-    peranet::ArtNetReceiver receiver;
     receiver.set_monitor_capture_enabled(true);
     receiver.realtime_mailbox().set_subscription(peranet::RealtimeSubscription::build({{9, {0}}}));
     constexpr uint16_t kPort = 46456;

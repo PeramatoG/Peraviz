@@ -23,7 +23,13 @@ Peraviz applies an additional bounded latest-source policy: sequence zero accept
 
 ## Patch and wire domains
 
-The configured input is Art-Net only. The setup policy in
+Select Art-Net or [sACN](sacn.md) in DMX connection. Changing protocol
+or interface stops the adapter, replaces the mailbox and rebuilds the native
+scene, retiring asynchronous work before reception resumes. Prepared cache
+reuse requires matching protocol, offset and Auto Span policy. sACN uses
+1–63999 and an independent zero-default offset. Art-Net remains the default.
+
+For Art-Net, the setup policy in
 `native/src/dmx/input_mapping.h` maps each one-based MVR universe to a
 delivery ID using the signed project offset. MVR 1 with offsets −1, 0 and +3
 maps to 0, 1 and 4 respectively. MVR 1 with −2 fails. MVR 32768 with −1
@@ -65,7 +71,7 @@ A clean-to-dirty transition appends one generation-tagged universe token to a ri
 
 Once per Godot frame, `PeravizDmxReceiver.pump_visual_runtime()` invokes `PeravizVisualRuntime::pump_mailbox`. It submits to the attached native asynchronous presentation pipeline or directly to the serial visual core. The standalone `RealtimeDmxCoordinator` exercises serial submission in native tests and benchmarks. Raw universe payloads do not cross GDExtension into GDScript on the production scene path. Godot receives only the compact sectioned visual frame and mutates cached renderer targets. The removed `get_dirty_universes`, `consume_universe`, and changed-frame compatibility APIs are not production alternatives.
 
-Outside activation, ordinary subscription replacement preserves held snapshots when the new relevant mask is identical or narrower. Adding a newly relevant offset invalidates that universe's held snapshot until a fresh valid ArtDmx payload proves all subscribed values. A semantic runtime rebuild reconfigures the subscription and submits proven held snapshots directly to the new native runtime generation, preserving held Dimmer, immediate Pan/Tilt, Zoom, wheel, and gobo state without requiring a changed console value.
+Outside activation, ordinary subscription replacement preserves held snapshots when the new relevant mask is identical or narrower. Adding a newly relevant offset invalidates that universe's held snapshot until a fresh valid DMX payload proves all subscribed values. A semantic runtime rebuild reconfigures the subscription and submits proven held snapshots directly to the new native runtime generation, preserving held Dimmer, immediate Pan/Tilt, Zoom, wheel, and gobo state without requiring a changed console value.
 
 Changing the bind address or port retires the previous session. Stop joins the
 producer, clears pending and held scene input, invalidates diagnostics and

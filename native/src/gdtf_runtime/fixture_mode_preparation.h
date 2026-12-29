@@ -1,4 +1,5 @@
 #pragma once
+#include "dmx/input_mapping.h"
 
 #include "gdtf_runtime/runtime_scene_compiler.h"
 #include "gdtf_scene_builder.h"
@@ -20,7 +21,7 @@ struct FixtureModePreparation {
 
 FixtureModePreparation prepare_fixture_mode(
     const SceneModel &scene, const std::string &uuid, const std::string &name,
-    const GdtfModeCatalog &catalog, GdtfModelDetail detail, int universe_offset,
+    const GdtfModeCatalog &catalog, GdtfModelDetail detail, peraviz::dmx::InputMapping universe_offset,
     const RuntimeRoutingOptions &routing, FixtureTypeCache &cache,
     const SceneModel::FixturePatch *proposed = nullptr, bool restore_unbound = false,
     bool restore_geometry = false, bool restore_legacy = false);

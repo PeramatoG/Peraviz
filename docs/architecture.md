@@ -423,6 +423,11 @@ settings transactions perform no renderer work.
 
 ## Realtime DMX scene path
 
+The [sACN receiver](sacn.md) resolves CID priority and HTP before the shared
+native mailbox. The same subscription drives multicast membership, activation
+and Auto Span. A protocol change rebuilds routing and retires the previous
+presentation pipeline. Only one receiver owns live input at a time.
+
 The [PeraNet](../native/peranet/README.md) Art-Net receiver records cheap metadata for accepted traffic, but only universes and offsets derived from the installed `CompiledRuntimeScene` enter the native latest-state mailbox. Clean-to-dirty transitions append one generation-tagged ID to a ring sized to the subscription; the native coordinator drains only those IDs, so idle cost does not scan patched universes. Godot invokes one native pump per render frame, and only the resulting sectioned renderer frame crosses into GDScript. Technical Monitor sessions use a fresh generation and a strict four-captures-per-drain and one-per-millisecond budget, so diagnostic fidelity degrades before scene processing. See [Realtime DMX runtime](realtime-dmx-runtime.md).
 
 ## Live latency measurement boundary

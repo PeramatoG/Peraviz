@@ -120,7 +120,7 @@ Dictionary PeravizLoader::stage_document_patch(const String &uuid, const Array &
                     "cannot retire its renderer plan");
     peraviz::gdtf_runtime::RuntimeRoutingOptions routing;
     routing.policy = peraviz::gdtf_runtime::parse_auto_span_policy(auto_span_policy_);
-    const auto before = peraviz::gdtf_runtime::compile_runtime_scene(last_scene_model_, universe_offset,
+    const auto before = peraviz::gdtf_runtime::compile_runtime_scene(last_scene_model_, {universe_offset,sacn_input_},
                                                                      routing, prepared_->fixture_types.get());
     if (std::none_of(before.fixtures.begin(), before.fixtures.end(),
                      [&](const auto &fixture) { return fixture.fixture_uuid == id; }))
@@ -135,7 +135,7 @@ Dictionary PeravizLoader::stage_document_patch(const String &uuid, const Array &
         // Restore live metadata on every staging return path.
         ~Restore() { target = std::move(value); }
     } restore{*found, previous};
-    auto candidate = peraviz::gdtf_runtime::compile_runtime_scene(last_scene_model_, universe_offset, routing,
+    auto candidate = peraviz::gdtf_runtime::compile_runtime_scene(last_scene_model_, {universe_offset,sacn_input_}, routing,
                                                                   prepared_->fixture_types.get());
     for (const auto &d : candidate.diagnostics)
         if (d.severity == "error" && d.subject.rfind(id, 0) == 0)
@@ -219,7 +219,7 @@ bool PeravizLoader::commit_document_patch(const Ref<PeravizVisualRuntime> &runti
         table->second.set_cell(staged_patch_->uuid, 6, int64_t(staged_patch_->patch.mvr_address));
     }
     prepared_->compiled = std::move(staged_patch_->compiled);
-    prepared_->universe_offset = staged_patch_->offset;
+    prepared_->universe_offset = {staged_patch_->offset,sacn_input_};
     prepared_->auto_span_policy = staged_patch_->policy;
     staged_patch_.reset();
     return true;

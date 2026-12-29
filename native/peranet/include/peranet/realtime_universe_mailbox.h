@@ -34,7 +34,12 @@ public:
     void watch_fresh(const std::vector<uint16_t> &universes);
     uint64_t set_activation_subscription(std::shared_ptr<const RealtimeSubscription> subscription, const std::vector<uint16_t> &watch = {});
     void reset_session();
-    bool publish(uint16_t universe_id, const uint8_t *data, uint16_t length, uint8_t sequence, uint64_t now_us, SourceId source = 0);
+    bool publish(uint16_t universe_id, const uint8_t *data, uint16_t length, uint8_t sequence, uint64_t now_us, SourceId source = 0, bool fresh = true);
+    // Observe both ordinary and activation-specific membership changes.
+    std::shared_ptr<const RealtimeSubscription> subscription() const {
+        std::lock_guard<std::mutex> lock(state_mutex_);
+        return subscription_;
+    }
     std::vector<DmxFrame> consume_dirty_frames();
     bool held(uint16_t universe_id, DmxFrame &out_frame) const;
     std::vector<DmxFrame> held_states() const;

@@ -28,6 +28,7 @@ public:
     bool open_and_bind(const std::string &bind_ip, uint16_t port, const UdpSocketBindOptions &options, std::string &error_message);
     void close();
 
+    bool membership(uint32_t group, const std::string &local, bool join, std::string &error);
     bool is_open() const;
     bool set_non_blocking(bool enabled, std::string &error_message);
     bool set_receive_buffer(int bytes, std::string &error_message);

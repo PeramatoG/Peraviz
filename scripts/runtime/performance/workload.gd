@@ -45,7 +45,7 @@ static func snapshot(viewer: Node, inventory: bool = false) -> Dictionary:
 		"shutter_ticks_total": native.get("shutter_ticks"),
 		"daylight_moving": _daylight_moving(viewer.day_night_environment_controller),
 		"receiver_running": controller.is_dmx_enabled(), "receiving_signal": controller._last_receiving_signal,
-		"last_packet_ms_ago": stats.get("last_packet_ms_ago"), "accepted_packets_total": stats.get("valid_artdmx_accepted"),
+		"last_packet_ms_ago": stats.get("last_packet_ms_ago"), "accepted_packets_total": stats.get("accepted_packets"),
 		"relevant_packets_total": stats.get("relevant_packets"), "relevant_updates_total": stats.get("relevant_state_updates"),
 		"consumed_universe_states_total": stats.get("scene_dirty_states_consumed"),
 		"active_transport_slots": stats.get("active_slot_count"),

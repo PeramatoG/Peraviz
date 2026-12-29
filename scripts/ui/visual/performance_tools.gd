@@ -156,7 +156,7 @@ func _refresh_monitor() -> void:
 			_mib(timing.renderer_video_bytes), _mib(timing.renderer_texture_bytes), _mib(timing.renderer_buffer_bytes), _mib(timing.engine_static_bytes)],
 		"Fixtures %s · emitter outputs %s · aggregates %s · active Custom Footprints %s" % [
 			_workload.configured_fixtures, _value(_workload.physical_emitter_outputs), _value(_workload.aggregate_groups), _value(_workload.active_custom_footprints)],
-		"Art-Net %s · accepted packets %s · relevant updates %s · held motion (gobo/shutter) %s/%s" % [
+		"DMX %s · accepted packets %s · relevant updates %s · held motion (gobo/shutter) %s/%s" % [
 			_dmx_label(_workload), _value(_workload.accepted_packets_total), _value(_workload.relevant_updates_total),
 			_value(_workload.active_continuous_gobo_layers), _value(_workload.active_shutter_authorities)],
 		"Atmosphere smoke %s · density lookups %s · scattering %s · extinction %s m⁻¹ · local volumes %s · native fog %s" % [
@@ -199,7 +199,7 @@ func _build_diagnostics() -> void:
 	var consent := HFlowContainer.new()
 	body.add_child(consent)
 	_input_hold = _consent(consent, "Allow holding DMX application")
-	_receiver_off = _consent(consent, "Allow temporary Art-Net interruption")
+	_receiver_off = _consent(consent, "Allow temporary DMX interruption")
 	_motion_hold = _consent(consent, "Allow suspending animation")
 	_combined = _consent(consent, "Include combined raster case")
 	_include_held = _consent(consent, "Include held comparisons in Full")
@@ -303,7 +303,7 @@ func _preview() -> void:
 	var lines := PackedStringArray()
 	var workload := Workload.snapshot(_viewer)
 	var device := Metrics.device()
-	lines.append("%s · %s · %s fixtures · Art-Net %s · %s FPS cap" % [
+	lines.append("%s · %s · %s fixtures · DMX %s · %s FPS cap" % [
 		device.renderer, device.adapter, workload.configured_fixtures, _dmx_label(workload), _cap(Engine.max_fps)])
 	lines.append(tr("Each changed setting is measured between fresh baselines. Passive observations may include changing lighting."))
 	lines.append(tr("Dynamic comparisons are exploratory. Graphics cases keep the console and internal motion active. Approved input or motion cases interrupt those owners temporarily."))

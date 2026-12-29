@@ -35,6 +35,7 @@ func _ready() -> void:
 	add_child(root)
 
 	_state_label = Label.new()
+	_state_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_state_label.text = "DMX monitor inactive"
 	root.add_child(_state_label)
 
@@ -99,6 +100,13 @@ func _ready() -> void:
 func configure(receiver) -> void:
 	_receiver = receiver
 
+func _clear_selection() -> void:
+	_selected_universe = -1
+	_last_selected_counter = -1
+	_last_selected_hash = -1
+	for index in range(CHANNEL_COUNT):
+		if _channel_values[index] != 0: _update_channel_cell(index, 0)
+
 func refresh(running: bool) -> void:
 	if not visible:
 		return
@@ -108,11 +116,14 @@ func refresh(running: bool) -> void:
 
 	if not running:
 		_state_label.text = "DMX OFF"
-		_update_universe_buttons([])
+		_clear_selection()
+		for button in _universe_buttons.values(): button.queue_free()
+		_universe_buttons.clear()
 		return
 
 	var stats: Dictionary = _receiver.get_stats()
 	var active_universes: PackedInt32Array = stats.get("active_universes", PackedInt32Array())
+	if _selected_universe >= 0 and not active_universes.has(_selected_universe): _clear_selection()
 	_update_universe_buttons(active_universes)
 
 	if _selected_universe < 0 and active_universes.size() > 0:
@@ -124,11 +135,19 @@ func refresh(running: bool) -> void:
 	var last_packet_ms: int = int(stats.get("last_packet_ms_ago", -1))
 	_state_label.text = "Running: yes | Packets/s: %d | Total: %d | Last packet: %sms | Active universes: %d | Selected: %s" % [int(stats.get("packets_per_sec", 0)), int(stats.get("total_packets", 0)), str(last_packet_ms), active_universes.size(), selected_text]
 
+	_state_label.text = str(stats.get("protocol", "Art-Net")) + " · " + _state_label.text
+	if stats.get("protocol") == "sACN":
+		_state_label.text += "\nGroups %d · failed %d · malformed %d · rejected %d · terminated %d · expired %d" % [stats.groups, stats.failed_groups, stats.malformed_packets, stats.rejected, stats.terminated, stats.expired]
+		if stats.sources_exceeded: _state_label.text += " · source limit exceeded %d" % stats.sources_exceeded
+		if stats.failed_groups: _state_label.text += " " + _receiver.get_last_error()
 	if _selected_universe < 0:
 		return
 	var metadata: Dictionary = _receiver.get_universe_metadata(_selected_universe)
 	if metadata.is_empty():
 		return
+	if metadata.has("cid"):
+		var ip := int(metadata.source_ipv4)
+		_state_label.text += "\n%s · CID %s · %d.%d.%d.%d:%d · priority %d · sources %d" % [metadata.source_name, metadata.cid, ip >> 24, (ip >> 16) & 255, (ip >> 8) & 255, ip & 255, metadata.source_port, metadata.priority, metadata.sources]
 	var counter: int = int(metadata.get("counter", -1))
 	var content_hash: int = int(metadata.get("content_hash", -1))
 	if counter == _last_selected_counter and content_hash == _last_selected_hash:

@@ -24,7 +24,7 @@ const CATALOG := {
 	"isolation.shafts": {"label": "Hide dense Vector Prism shaft meshes", "gate": "shafts", "quick": true},
 	"isolation.footprints": {"label": "Hide dense Custom Footprint meshes", "gate": "footprints", "quick": true},
 	"dmx.apply_hold": {"label": "Hold new DMX application", "gate": "apply_hold", "quick": true},
-	"dmx.receiver_off": {"label": "Temporarily stop Art-Net reception", "gate": "receiver_off"},
+	"dmx.receiver_off": {"label": "Temporarily stop DMX reception", "gate": "receiver_off"},
 	"animation.gobo": {"label": "Hold autonomous gobo rotation", "gate": "gobo_motion", "quick": true},
 	"animation.shutter": {"label": "Hold autonomous shutter scheduling", "gate": "shutter_motion"},
 	"animation.smoke": {"label": "Hold atmospheric density at its reference phase", "gate": "smoke_motion"},
@@ -71,7 +71,7 @@ static func availability(viewer: Node, row: Dictionary, sample: Dictionary, opti
 	if row.passive:
 		if row.id == "idle.blackout" and sample.lit_physical_emitters != 0:
 			return "No verified dark projection inventory at preflight. Use the ordinary live observation."
-		return "Art-Net is stopped." if row.id == "dmx.runtime" and not sample.receiver_running else ""
+		return "DMX is stopped." if row.id == "dmx.runtime" and not sample.receiver_running else ""
 	if row.workload == "live": return "This workflow only observes; it does not change the show."
 	if not Workload.ready(viewer): return "A ready canonical show is required."
 	var gate: String = row.get("gate", "")
@@ -86,7 +86,7 @@ static func availability(viewer: Node, row: Dictionary, sample: Dictionary, opti
 	if gate == "apply_hold" and not options.get("allow_input_hold", false): return "Input application hold has not been approved."
 	if (held or gate == "held") and sample.receiver_running and not options.get("allow_input_hold", false):
 		return "Holding incoming DMX application has not been approved."
-	if gate in ["apply_hold", "receiver_off"] and not sample.receiver_running: return "Art-Net is stopped."
+	if gate in ["apply_hold", "receiver_off"] and not sample.receiver_running: return "DMX is stopped."
 	if sample.receiver_running and (held or gate in ["apply_hold", "receiver_off", "held"]):
 		var adapter := Workload.adapter(viewer)
 		if adapter == null or not adapter.is_installed() or not adapter._native.has_method("diagnostic_input_drained"):
