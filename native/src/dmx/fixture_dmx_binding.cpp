@@ -1,3 +1,4 @@
+#include "input_mapping.h"
 #include "dmx/fixture_dmx_binding.h"
 
 #include <algorithm>
@@ -124,7 +125,12 @@ FixtureBindingBuildResult build_fixture_control_bindings(
         binding.fixture_uuid = patch.fixture_uuid;
         binding.dmx_mode = patch.dmx_mode;
         binding.gdtf_path = patch.gdtf_path;
-        binding.artnet_universe_id = patch.mvr_universe + universe_offset;
+        const auto wire = map_input(patch.mvr_universe, universe_offset);
+        if (!wire) {
+            result.unbound.push_back({patch.fixture_uuid, "Resolved universe is outside the Art-Net Port-Address range."});
+            continue;
+        }
+        binding.artnet_universe_id = *wire;
         binding.scale = 1.0F;
 
         binding.dimmer.coarse_dmx_channel_index_0 =

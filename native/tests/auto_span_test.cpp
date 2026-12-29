@@ -89,7 +89,7 @@ int test_strip(SceneModel &model,int start,int universe_offset,const gdtf_runtim
     for (const auto &beam:scene.beam_profiles) if (beam.geometry_path.find("/P0/")!=std::string::npos) target=beam.render_target_id;
     require(target>0,"First reference must retain a canonical physical target");
     PeravizVisualRuntimeCore core; core.install_compiled_scene(scene);
-    dmx::RealtimeUniverseMailbox mailbox; RealtimeDmxCoordinator coordinator;
+    peranet::RealtimeUniverseMailbox mailbox; RealtimeDmxCoordinator coordinator;
     coordinator.install_subscription(core,mailbox);
     std::set<int> subscribed;
     for (const auto &[universe,slots]:core.realtime_interest_offsets()) for (int slot:slots) subscribed.insert((universe-universe_offset-1)*512+slot);
@@ -214,12 +214,17 @@ bool test_auto_span() {
         const auto gdtf_before=bytes(root/"strip.gdtf"),mvr_before=bytes(root/"strip.mvr");
         gdtf_runtime::RuntimeRoutingOptions options; options.auto_span_fixture_uuids.insert(uuid);
         int canonical=0;
-        for (int offset:{-1,0}) for (int start:{1,400,511,512}) {
+        for (int offset:{-1,0,3}) for (int start:{1,400,511,512}) {
             const int target=test_strip(model,start,offset,options);
             if (canonical) require(target==canonical,"Patch policy must preserve canonical physical target IDs");
             canonical=target;
         }
         require(test_strip(model,1,-1,{})==canonical,"Strict rendering must retain the same canonical target");
+        patch_at(model,1,1);
+        for (int invalid : {-2, 32767, INT32_MIN, INT32_MAX}) {
+            const auto rejected=gdtf_runtime::compile_runtime_scene(model,invalid,options);
+            require(rejected.fixtures.empty() && !rejected.diagnostics.empty() && rejected.diagnostics.back().message.find("Port-Address")!=std::string::npos,"Invalid offsets must report the wire range");
+        }
         patch_at(model,1,1); const auto normal=gdtf_runtime::compile_runtime_scene(model,-1); require(normal.color_targets.size()==60,"Strict single-universe fixture regressed");
         patch_at(model,1,511); gdtf_runtime::RuntimeRoutingOptions off; off.policy=gdtf_runtime::AutoSpanPolicy::Off;
         const auto strict=gdtf_runtime::compile_runtime_scene(model,-1,off);

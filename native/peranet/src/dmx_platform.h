@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <string>
 
-namespace peraviz::dmx {
+namespace peranet {
 
 #ifdef _WIN32
 using SocketHandle = uintptr_t;
@@ -35,4 +35,4 @@ bool is_would_block_error(int error_code);
 int get_last_socket_error();
 std::string describe_socket_error(int error_code);
 
-} // namespace peraviz::dmx
+} // namespace peranet

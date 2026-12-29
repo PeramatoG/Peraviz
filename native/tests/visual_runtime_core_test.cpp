@@ -1291,8 +1291,10 @@ bool test_parallel_presentation();
 bool test_auto_span();
 bool test_automatic_auto_span();
 
-// Runs native runtime regressions, with a focused Auto Span reproduction/integration entry point.
+// Dispatches DMX loads before unrelated regressions so process CPU and peak RSS measure the harness.
 int main(int argc, char **argv) {
+    if (argc > 1 && std::string(argv[1]) == "--benchmark") return run_realtime_dmx_load_harness(argc, argv);
+    if (argc > 1 && std::string(argv[1]) == "--udp-benchmark") return run_realtime_dmx_udp_load_harness(argc, argv);
     if (argc>1 && std::string(argv[1])=="--automatic-auto-span") return test_automatic_auto_span()?0:1;
     if (argc>1 && std::string(argv[1])=="--auto-span") return test_auto_span()?0:1;
     if (!test_mvr_inversion_runtime()) return 1;
@@ -1308,8 +1310,6 @@ int main(int argc, char **argv) {
     if (!test_additive_intensity()) return 1;
     if (!test_direct_presentation_pipeline()) return 1;
     if (!test_control_group_compiler_inheritance()) return 1;
-    if (argc > 1 && std::string(argv[1]) == "--benchmark") return run_realtime_dmx_load_harness(argc, argv);
-    if (argc > 1 && std::string(argv[1]) == "--udp-benchmark") return run_realtime_dmx_udp_load_harness(argc, argv);
     if (test_compiled_scene_e2e() != 0) return 1;
     if (test_dynamic_visual_mask_contract() != 0) return 1;
     if (test_non_adjacent_16_bit_value() != 0) return 1;

@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <unordered_map>
 
-namespace peraviz::dmx {
+namespace peranet {
 
 struct ArtNetSequenceDecision {
     bool accepted = false;
@@ -29,4 +29,4 @@ private:
     std::unordered_map<uint16_t, State> states_;
 };
 
-} // namespace peraviz::dmx
+} // namespace peranet

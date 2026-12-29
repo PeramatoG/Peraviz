@@ -7,10 +7,12 @@ Peraviz is under active development and has no packaged release. GDTF coverage i
 ## Current capabilities
 
 - Native MVR/GDTF scene loading, fixture patching, and selected-mode runtime compilation.
-- Live Art-Net input with native DMX evaluation and dirty, sectioned render updates.
+- Live Art-Net input through [PeraNet](native/peranet/README.md) with native DMX evaluation and dirty, sectioned render updates. The latest accepted sender wins per universe. See [source selection and mapping](docs/realtime-dmx-runtime.md).
 - Native Dimmer, Pan, Tilt, Zoom, physical color, color-wheel, and bounded static seated-gobo paths for the verified scopes documented in the support matrix.
 - Godot scene reconstruction, interaction, UI, and lightweight or volumetric beam presentation.
 - Debug and regression tooling for transforms, runtime contracts, and renderer-facing updates.
+
+Art-Net™ Designed by and Copyright Artistic Licence
 
 ## Platforms and build
 

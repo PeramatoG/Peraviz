@@ -1,4 +1,5 @@
 #pragma once
+#include "peranet/receiver.h"
 
 #include "runtime/peraviz_visual_runtime.h"
 #include "runtime/realtime_dmx_coordinator.h"
@@ -41,7 +42,7 @@ public:
     void attach_async(const std::shared_ptr<peraviz::presentation::AsyncPresentationPipeline> &session);
     void accept_completed(const peraviz::presentation::CompletedPresentationSnapshot &snapshot);
     bool retire_async(const peraviz::presentation::AsyncPresentationPipeline *expected=nullptr);
-    peraviz::runtime::RealtimePumpResult pump_mailbox(peraviz::dmx::RealtimeUniverseMailbox &mailbox,bool install);
+    peraviz::runtime::RealtimePumpResult pump_mailbox(peranet::Receiver &receiver,bool install);
     void submit_native_frame(int universe,const uint8_t *data,int length,uint64_t received_us=0);
 
 private:

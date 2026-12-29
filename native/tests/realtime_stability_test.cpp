@@ -31,7 +31,7 @@ bool test_latency_intervals() {
 
 // Repeatedly coalesces three universes, drains latest values, and replaces generations.
 bool test_mailbox_soak() {
-    using namespace peraviz::dmx;
+    using namespace peranet;
     RealtimeUniverseMailbox mailbox;
     auto subscription = RealtimeSubscription::build({{1, {0, 1}}, {2, {0, 1}}, {3, {0, 1}}});
     mailbox.set_subscription(subscription);

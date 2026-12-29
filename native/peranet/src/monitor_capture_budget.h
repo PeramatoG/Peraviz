@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-namespace peraviz::dmx {
+namespace peranet {
 
 class MonitorCaptureBudget {
 public:
@@ -18,4 +18,4 @@ private:
     uint64_t next_capture_us_ = 0;
 };
 
-} // namespace peraviz::dmx
+} // namespace peranet

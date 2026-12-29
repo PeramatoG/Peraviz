@@ -23,7 +23,7 @@ peraviz::runtime::CompiledRuntimeScene make_realtime_scene(bool include_second_o
 
 // Verifies compiled interests, latest-state pumping, filtering, and native generation rehydration end to end.
 bool test_realtime_dmx_coordinator_path() {
-    using namespace peraviz::dmx;
+    using namespace peranet;
     using namespace peraviz::runtime;
     RealtimeUniverseMailbox mailbox;
     RealtimeDmxCoordinator coordinator;

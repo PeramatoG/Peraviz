@@ -1,6 +1,6 @@
 #include "artnet_sequence_tracker.h"
 
-namespace peraviz::dmx {
+namespace peranet {
 
 // Applies ArtDmx's disabled-zero and ordered 1-through-255 sequence cycle with bounded restart rejection.
 ArtNetSequenceDecision ArtNetSequenceTracker::accept(uint16_t universe, uint8_t sequence, ArtNetEndpoint endpoint) {
@@ -35,4 +35,4 @@ void ArtNetSequenceTracker::reset() {
     states_.clear();
 }
 
-} // namespace peraviz::dmx
+} // namespace peranet

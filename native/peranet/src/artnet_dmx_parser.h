@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace peraviz::dmx {
+namespace peranet {
 
 struct ArtNetDmxFrameView {
     uint16_t universe_id = 0;
@@ -17,4 +17,4 @@ public:
     bool parse(const uint8_t *packet_data, size_t packet_size, ArtNetDmxFrameView &out_frame) const;
 };
 
-} // namespace peraviz::dmx
+} // namespace peranet

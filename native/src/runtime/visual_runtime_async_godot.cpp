@@ -1,5 +1,5 @@
 #include "runtime/peraviz_visual_runtime_godot.h"
-#include "dmx/realtime_subscription.h"
+#include "peranet/realtime_subscription.h"
 
 namespace godot {
 // Retires native jobs before this Godot wrapper can release borrowed scene definitions.
@@ -30,9 +30,10 @@ void PeravizVisualRuntime::submit_native_frame(int universe,const uint8_t *data,
     core_->submit_universe_frame(universe,data,length);
 }
 // Drains the existing receiver mailbox without routing input through GDScript or running worker waits.
-peraviz::runtime::RealtimePumpResult PeravizVisualRuntime::pump_mailbox(peraviz::dmx::RealtimeUniverseMailbox &mailbox,bool install) {
+peraviz::runtime::RealtimePumpResult PeravizVisualRuntime::pump_mailbox(peranet::Receiver &receiver,bool install) {
     using namespace peraviz;
-    if (install) mailbox.set_subscription(dmx::RealtimeSubscription::build(interests_cache_));
+    auto &mailbox = receiver.realtime_mailbox();
+    if (install) receiver.set_realtime_subscription(peranet::RealtimeSubscription::build(interests_cache_));
     const auto frames=install?mailbox.held_states():mailbox.consume_dirty_frames();
     runtime::RealtimePumpResult result;
     result.states_submitted=int(frames.size());

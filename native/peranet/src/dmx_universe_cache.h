@@ -1,4 +1,5 @@
 #pragma once
+#include "peranet/frame.h"
 
 #include <array>
 #include <atomic>
@@ -8,30 +9,7 @@
 #include <shared_mutex>
 #include <vector>
 
-namespace peraviz::dmx {
-
-struct DmxFrame {
-    uint16_t universe_id = 0;
-    uint16_t length = 0;
-    std::array<uint8_t, 512> data {};
-    uint64_t last_rx_us = 0;
-    uint32_t counter = 0;
-    uint8_t sequence = 0;
-    uint32_t content_hash = 0;
-    uint32_t source_ipv4 = 0;
-    uint16_t source_port = 0;
-};
-
-struct DmxUniverseMetadata {
-    uint16_t universe_id = 0;
-    uint16_t length = 0;
-    uint64_t last_rx_us = 0;
-    uint32_t counter = 0;
-    uint8_t sequence = 0;
-    uint32_t content_hash = 0;
-    uint32_t source_ipv4 = 0;
-    uint16_t source_port = 0;
-};
+namespace peranet {
 
 class DmxUniverseCache {
 public:
@@ -42,7 +20,7 @@ public:
                      uint16_t length,
                      uint8_t sequence,
                      uint64_t now_us,
-                     uint64_t capture_generation = 0);
+                     uint64_t capture_generation = 0, SourceId source = 0);
     uint64_t begin_capture_session();
 
     bool try_get_frame(uint16_t universe_id, DmxFrame &out_frame) const;
@@ -64,6 +42,7 @@ private:
         std::atomic<uint32_t> content_hash {0};
         std::atomic<bool> dirty {false};
         std::atomic<uint64_t> capture_generation {0};
+        SourceId source = 0;
         mutable std::shared_mutex frame_mutex;
     };
 
@@ -78,4 +57,4 @@ private:
     std::atomic<uint64_t> active_capture_generation_ {0};
 };
 
-} // namespace peraviz::dmx
+} // namespace peranet

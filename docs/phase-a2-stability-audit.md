@@ -35,8 +35,8 @@ still required to classify the unexplained frame time.
 
 | Structure/path | Bound and lifetime | Finding/action |
 | --- | --- | --- |
-| Realtime mailbox dirty tokens | Fixed 32,768-token ring; at most one pending token per currently subscribed universe | Coalesces changed held states. Subscription replacement retires old tokens; stop now also invalidates pending and held session input while retaining interests. |
-| Mailbox held slots | One slot per universe ever subscribed, at most the Art-Net domain of 32,768 | Intentionally retained for receiver lifetime; not one allocation per packet. Current slots, bytes, subscription size, pending count and high-water are exposed. |
+| Realtime mailbox dirty tokens | Subscription-sized PeraNet ring; at most one pending token per currently subscribed universe | Coalesces changed held states. Subscription replacement retires old tokens; stop now also invalidates pending and held session input while retaining interests. |
+| Mailbox held slots | One slot per currently subscribed 16-bit ID | Removed slots retire at subscription replacement. Current slots, bytes, subscription size, pending count and high-water are exposed. |
 | Art-Net metadata, sequence tracking, monitor payload cache | One entry per observed universe, at most 32,768; monitor capture has fixed per-drain/time budgets | Universe-keyed, not sender- or DMX-value-keyed. Active ID lists append only on initial slot allocation. Network/monitor cache byte estimate excludes mailbox, which has its own estimate. |
 | Receiver latency statistics | Three pairs of fixed 32-bucket histograms | No sample list. Lifetime resets at receiver start; trace interval resets only when consumed by the reporter. Status reads do not consume it. Main-thread owned; no new RX mutex. |
 | Native universe/latest frames | Installed universe IDs; each payload at most 512 bytes | Submissions replace held bytes. Pending flags clear on consume. No retained visual-frame history. |

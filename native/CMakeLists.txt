@@ -23,6 +23,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 include(CTest)
+add_subdirectory(peranet)
 find_package(Threads REQUIRED)
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/GodotCompatibility.cmake")
 
@@ -127,19 +128,9 @@ add_library(peraviz_native SHARED
 )
 
 if(PERAVIZ_ENABLE_DMX)
-    target_link_libraries(peraviz_native PRIVATE Threads::Threads)
+    target_link_libraries(peraviz_native PRIVATE PeraNet Threads::Threads)
     target_sources(peraviz_native PRIVATE
-        src/dmx/dmx_platform.cpp
-        src/dmx/udp_socket.cpp
-        src/dmx/artnet_dmx_parser.cpp
-        src/dmx/artnet_sequence_tracker.cpp
-        src/dmx/realtime_subscription.cpp
-        src/dmx/realtime_universe_mailbox.cpp
-        src/dmx/dmx_universe_cache.cpp
-        src/dmx/dmx_network_metadata_cache.cpp
-        src/dmx/monitor_capture_budget.cpp
         src/dmx/dmx_universe_decoder.cpp
-        src/dmx/artnet_receiver.cpp
         src/dmx/gdtf_xml_reader.cpp
         src/dmx/gdtf_attribute_classifier.cpp
         src/dmx/gdtf_physical_ranges.cpp
@@ -268,14 +259,6 @@ if(BUILD_TESTING)
     target_include_directories(peraviz_native_dense_presentation_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     add_test(NAME peraviz_native_dense_presentation_tests COMMAND peraviz_native_dense_presentation_tests)
 
-    add_executable(peraviz_native_realtime_dmx_state_tests
-        tests/realtime_dmx_state_test.cpp
-        src/dmx/artnet_sequence_tracker.cpp
-        src/dmx/realtime_subscription.cpp
-        src/dmx/realtime_universe_mailbox.cpp
-    )
-    target_include_directories(peraviz_native_realtime_dmx_state_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
-    add_test(NAME peraviz_native_realtime_dmx_state_tests COMMAND peraviz_native_realtime_dmx_state_tests)
 
     add_executable(peraviz_native_mvr_document_tests
         tests/mvr_document_test.cpp src/document/mvr_document.cpp
@@ -323,7 +306,7 @@ if(BUILD_TESTING)
     target_include_directories(peraviz_native_scene_asset_lifetime_tests PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
     )
-    target_link_libraries(peraviz_native_scene_asset_lifetime_tests PRIVATE
+    target_link_libraries(peraviz_native_scene_asset_lifetime_tests PRIVATE PeraNet
         tinyxml2::tinyxml2
         libzip::zip
     )
@@ -351,26 +334,6 @@ if(BUILD_TESTING)
         src/dmx/gdtf_xml_reader.cpp
     )
 
-    add_executable(peraviz_native_artnet_flow_tests
-        tests/dmx_artnet_flow_test.cpp
-        src/dmx/artnet_dmx_parser.cpp
-        src/dmx/artnet_sequence_tracker.cpp
-        src/dmx/artnet_receiver.cpp
-        src/dmx/dmx_platform.cpp
-        src/dmx/dmx_universe_cache.cpp
-        src/dmx/dmx_network_metadata_cache.cpp
-        src/dmx/monitor_capture_budget.cpp
-        src/dmx/realtime_subscription.cpp
-        src/dmx/realtime_universe_mailbox.cpp
-        src/dmx/udp_socket.cpp
-    )
-    target_include_directories(peraviz_native_artnet_flow_tests PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/src"
-    )
-    if(WIN32)
-        target_link_libraries(peraviz_native_artnet_flow_tests PRIVATE ws2_32)
-    endif()
-    add_test(NAME peraviz_native_artnet_flow_tests COMMAND peraviz_native_artnet_flow_tests)
     target_include_directories(peraviz_native_dmx_tests PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
         "${CMAKE_CURRENT_BINARY_DIR}/generated"
@@ -397,7 +360,7 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
         "${CMAKE_CURRENT_BINARY_DIR}/generated"
     )
-    target_link_libraries(peraviz_native_dmx_e2e_tests PRIVATE
+    target_link_libraries(peraviz_native_dmx_e2e_tests PRIVATE PeraNet
         tinyxml2::tinyxml2
         libzip::zip
     )
@@ -462,21 +425,12 @@ if(BUILD_TESTING)
         src/dmx/gdtf_xml_reader.cpp
         src/dmx/gdtf_physical_ranges.cpp
         src/dmx/gdtf_gobo_catalog.cpp
-        src/dmx/artnet_dmx_parser.cpp
-        src/dmx/artnet_sequence_tracker.cpp
-        src/dmx/artnet_receiver.cpp
-        src/dmx/dmx_platform.cpp
-        src/dmx/dmx_network_metadata_cache.cpp
-        src/dmx/udp_socket.cpp
-        src/dmx/realtime_subscription.cpp
-        src/dmx/realtime_universe_mailbox.cpp
-        src/dmx/dmx_universe_cache.cpp
-        src/dmx/monitor_capture_budget.cpp
         src/archive/zip_archive.cpp
         src/asset_cache.cpp
         src/runtime_storage.cpp
     )
-    target_link_libraries(peraviz_native_visual_runtime_tests PRIVATE Threads::Threads)
+    target_include_directories(peraviz_native_visual_runtime_tests PRIVATE peranet/src)
+    target_link_libraries(peraviz_native_visual_runtime_tests PRIVATE PeraNet Threads::Threads)
     target_include_directories(peraviz_native_visual_runtime_tests PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
     )

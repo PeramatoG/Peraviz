@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cstring>
 
-namespace peraviz::dmx {
+namespace peranet {
 namespace {
 
 constexpr size_t kArtNetHeaderSize = 8;
@@ -48,6 +48,8 @@ bool ArtNetDmxParser::parse(const uint8_t *packet_data, size_t packet_size, ArtN
     const uint8_t subuni = packet_data[14];
     const uint8_t net = packet_data[15];
 
+    if (net & 0x80) return false; // Reserved bit would index outside the adapter caches.
+
     const uint16_t declared_length = read_u16_be(packet_data + 16);
     const uint16_t clamped_length = std::min<uint16_t>(declared_length, 512);
     if (packet_size < kMinimumArtDmxPacketSize + clamped_length) {
@@ -62,4 +64,4 @@ bool ArtNetDmxParser::parse(const uint8_t *packet_data, size_t packet_size, ArtN
     return true;
 }
 
-} // namespace peraviz::dmx
+} // namespace peranet

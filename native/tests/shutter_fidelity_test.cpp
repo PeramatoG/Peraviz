@@ -12,8 +12,8 @@
 #include <iostream>
 #include <tinyxml2.h>
 #include <cstring>
-#include "dmx/artnet_dmx_parser.h"
-#include "dmx/artnet_sequence_tracker.h"
+#include "artnet_dmx_parser.h"
+#include "artnet_sequence_tracker.h"
 #include "runtime/realtime_dmx_coordinator.h"
 
 namespace {
@@ -123,14 +123,14 @@ static bool test_dynamic_shutter_parameters() {
 // Exercises one-shot preset jumps through ArtDmx parsing, sequence acceptance, mailbox filtering and native publication.
 static bool test_shutter_preset_ingress(const CompiledRuntimeScene &scene,bool continuous) {
     PeravizVisualRuntimeCore core; core.install_compiled_scene(scene); core.set_runtime_now_seconds_for_testing(0);
-    dmx::RealtimeUniverseMailbox mailbox; RealtimeDmxCoordinator coordinator;
+    peranet::RealtimeUniverseMailbox mailbox; RealtimeDmxCoordinator coordinator;
     coordinator.install_subscription(core,mailbox);
-    dmx::ArtNetDmxParser parser; dmx::ArtNetSequenceTracker tracker;
+    peranet::ArtNetDmxParser parser; peranet::ArtNetSequenceTracker tracker;
     std::array<uint8_t,530> packet{};
     std::memcpy(packet.data(),"Art-Net",8); packet[9]=0x50; packet[11]=14; packet[16]=2; packet.back()=255;
     uint8_t sequence=0;
     const auto queue=[&](int raw) {
-        packet[12]=++sequence; packet[18]=uint8_t(raw); dmx::ArtNetDmxFrameView view;
+        packet[12]=++sequence; packet[18]=uint8_t(raw); peranet::ArtNetDmxFrameView view;
         return parser.parse(packet.data(),packet.size(),view) && tracker.accept(view.universe_id,view.sequence,{0x7f000001,6454}).accepted &&
             mailbox.publish(view.universe_id,view.data,view.length,view.sequence,sequence);
     };
@@ -145,7 +145,7 @@ static bool test_shutter_preset_ingress(const CompiledRuntimeScene &scene,bool c
             selected=trace.raw==uint32_t(raw) && near(trace.parameters.frequency,frequency(raw));
         }
         if (!verify(selected && published!=(previous==frequency(raw)),"Cached raw DMX advances on every preset; equal effective Hz legitimately needs no new shutter row")) return false;
-        dmx::DmxFrame held;
+        peranet::DmxFrame held;
         if (!verify(mailbox.held(0,held) && held.data[0]==raw,"Mailbox holds the actual preset byte without waiting for an encoder packet")) return false;
         previous=frequency(raw);
     }
