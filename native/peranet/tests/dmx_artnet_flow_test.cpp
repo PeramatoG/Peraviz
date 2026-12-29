@@ -410,9 +410,10 @@ int test_receiver_monitor_capture() {
 
 // Verifies a fresh receiver session accepts a restarted sequence from the same UDP endpoint.
 int test_receiver_session_reseeds_sequence() {
+    // The receiver owns the Winsock initializer for the lifetime of the test sender.
+    peranet::ArtNetReceiver receiver;
     peranet::SocketHandle sender = static_cast<peranet::SocketHandle>(::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP));
     if (is_test_socket_invalid(sender)) return fail("Failed to create persistent sequence sender");
-    peranet::ArtNetReceiver receiver;
     receiver.set_monitor_capture_enabled(true);
     receiver.realtime_mailbox().set_subscription(peranet::RealtimeSubscription::build({{9, {0}}}));
     constexpr uint16_t kPort = 46456;
