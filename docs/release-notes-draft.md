@@ -1,5 +1,6 @@
 # Peraviz v0.x.x
 
+- Ground Fog uses less repetitive noise and a soft 3 m side margin for new and existing lightweight banks. Set Side margin to zero to confine it to the editing box.
 - Lightweight Ground Fog now forms rounded banks with uneven moving tops. Adjust Bank density and Light pickup independently. Existing lightweight layers use the new defaults.
 - Adding Ground Fog enables local atmosphere and a depth-based ground layer. Native volumetric fog remains optional and takes precedence when enabled. Both modes use the moving density field. Native mode also scatters light from native fixtures. Existing projects keep their switches and authored values.
 - Edit regions live with grouped Undo/Redo, rendered drag previews and feedback on inactive or unsupported regions.

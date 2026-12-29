@@ -138,6 +138,7 @@ func _build_form() -> void:
 	for key in Settings.FIELD:
 		var spec: Array = Settings.FIELD[key]
 		_fields[key] = _number(_form, spec[0], spec[1], spec[2], spec[3])
+	_fields.bank_margin_m.input.tooltip_text = "Soft spill beyond each horizontal edge of the editing box. Zero keeps the original bounds."
 	_fields.bank_density.input.tooltip_text = "Multiplies extinction in this bank. Higher values hide more of the floor."
 	_fields.light_pickup.input.tooltip_text = "Multiplies colored shaft density in this bank. Zero keeps ambient fill."
 	for key in _fields:
@@ -254,7 +255,7 @@ func _sync_shape() -> void:
 	var ground: bool = _fields.shape.selected == 1
 	_fields.ground_layer.visible = ground
 	_fields.ground_layer.disabled = _snapshot.surface_extinction
-	for key in ["bank_density", "light_pickup"]:
+	for key in ["bank_margin_m", "bank_density", "light_pickup"]:
 		_fields[key].get_parent().visible = ground and _fields.ground_layer.button_pressed and not _snapshot.surface_extinction
 	_fields.vertical_falloff.get_parent().visible = ground
 	_fields.upper_m.get_parent().visible = ground

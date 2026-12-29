@@ -8,13 +8,14 @@ Older regions without the optional `ground_layer` flag keep their previous appea
 
 ### Sculpting a lightweight bank
 
-Keep **Base Z** on the floor. The outline marks the maximum extent. Inside it, rounded corners and a moving density field break up the sides and top. Use **Variation** to increase this breakup and **Scale** to set the size of the billows. Increasing **Feather** softens the sides and lets individual wisps recede farther inward. **Rise** animates the field while the base stays anchored.
+Keep **Base Z** on the floor. The outline marks the authored core. Rounded corners and a moving density field break up the sides and top. Use **Variation** to increase this breakup and **Scale** to set the size of the billows. Increasing **Feather** softens the sides and lets individual wisps recede farther inward. **Rise** animates the field while the base stays anchored.
 
+- **Side margin (m)** allows lightweight fog to drift up to 3 m beyond each side by default, including on previously saved lightweight banks. The margin adds to the horizontal feather distance. Set it to zero for strict bounds or increase it up to 12 m. The floor, height, edit handles and saved dimensions stay fixed. Overlapping margins add optical depth.
 - **Bank density** multiplies the local extinction coefficient, starting at 3. Increase it to obscure more of the floor. High values can hide lights behind the bank.
 - **Light pickup** multiplies the bank contribution to Vector Prism shaft density before its square-root response. Start at 10 and reduce it for bright cues. Zero keeps ambient fill and attenuation while removing the local shaft contribution. This is an artistic approximation of scattering within the beam. It cannot spread light outside the optical cone.
 - Ambient fill follows the scene ambient color and energy and the atmospheric ambient control. Dense billows receive more fill. With no ambient or active beams the bank stays dark.
 
-Both multipliers are saved per region. Existing lightweight layers without these controls use the new defaults. Native fog and shaft-only regions ignore both controls.
+The margin and both multipliers are saved per region. Existing lightweight layers without these controls use the new defaults. Native fog and shaft-only regions ignore these controls.
 
 ## Preset starting values
 
@@ -68,7 +69,9 @@ Unsupported renderers keep their saved volumes and their previous fog behavior. 
 
 ## Density and transmission
 
-World-space coordinates are transformed into each volume's local frame by the inverse rigid transform. A point outside the box has zero density. The interior weight falls smoothly over the selected feather distance in metres. Native and shaft-only Ground Fog feather the horizontal edges, retain full density at the base, fade over the independent upper distance, and multiply the weight by `(1 − height_fraction)^falloff`. A zero feather is useful for calibration.
+World-space coordinates are transformed into each volume's local frame by the inverse rigid transform. A point outside the render bounds has zero density. Only lightweight ground banks expand those bounds by the side margin. The interior weight falls smoothly over the selected feather distance in metres. Native and shaft-only Ground Fog feather the horizontal edges, retain full density at the base, fade over the independent upper distance, and multiply the weight by `(1 − height_fraction)^falloff`. A zero feather is useful for calibration.
+
+The stage axes (X, Y, Z) map to Godot (X, Z, −Y). The 3D noise atlas contains XY slices ordered by Z. Ground banks sample an oblique plane in the texture, so moving one tile along either stage axis reaches a different noise slice. The same mapping transforms wind and rise before time-loop quantization. Long grazing segments starting inside the volume gradually select coarser mip levels where available. This reduces streaks without adding texture reads. The finite three-sample approximation can still stretch detail at shallow angles.
 
 Shaft medium is the background multiplier plus the sum of non-negative region shaft multipliers. Open shafts test the existing finite optical interval against each region with a slab clip. Hard boxes use the exact clipped length. For smooth profiles the same three Gauss–Legendre sites as optical depth provide the mean and first moment. A perpendicular ray through a 5 cm quadratic layer has mean 1/3 and centroid 1/4 of its height. A single midpoint would give 1/4 and 1/2 respectively. It can contribute even when the representative position and fixture are outside the volume. In local-only mode the weighted center of the intersected chord estimates the visible sample. Complex gobos keep the conservative point sample so coverage and artwork remain tied to the existing optical contract. Global smoke modulates the background term. Lightweight banks sample a vertically compressed, offset field at up to three quadrature points per segment. Density also controls local roof height and side erosion. The effective falloff exponent is 0.68 times the authored value within this lower roof. Other variable regions add one base-level read of the shared active 3D field at its own centroid. Local velocity and periodic lateral deformation operate in the region frame. Zero local variation skips the read. The global Single/Balanced/High budget is separate. Native fog samples the field per occupied froxel. Outside the lightweight bank mode, analytic observer transmission uses one field sample at the weighted centroid of each clipped segment. These agree for uniform density. Fine detail along long paths can differ. The shape and field multiply the coefficient once. Zero variation bypasses motion, turbulence and scale on both paths. A clear shaft region returns before sampling texture density. Thin regions and widely separated contributions on the same pixel still share an optical envelope and a representative transmission sample.
 
@@ -109,7 +112,16 @@ Append `--ground-layer-timing` for two short sweeps in opposite orders with moti
 
 ### Lightweight Ground Fog comparison
 
-Both captures have normal smoke enabled and use the same camera, ambient energy, two colored Vector Prism spots and Custom Footprints. Motion is held at phase zero. The first uses the initial lightweight layer and the second uses the current Ground Fog defaults.
+The overhead and interior views below use an 18 × 14 m core, a 1.5 m height, global smoke and two colored spots. The new 3 m side margin allows up to 24 × 20 m of coverage. The rectangular floor remains visible under the fog.
+
+| Camera | Previous version | Soft margin and oblique noise |
+| --- | --- | --- |
+| Overhead | ![Repeating pattern](images/ground-overhead-before.png) | ![Irregular spill](images/ground-overhead-after.png) |
+| Inside | ![Previous interior](images/ground-inside-before.png) | ![Filtered interior](images/ground-inside-after.png) |
+
+### Earlier irregular bank measurements
+
+Both captures have normal smoke enabled and use the same camera, ambient energy, two colored Vector Prism spots and Custom Footprints. Motion is held at phase zero. The first uses the initial lightweight layer and the second uses the earlier Ground Fog defaults before side margins.
 
 ![Initial flat layer](images/ground-bank-before.png)
 

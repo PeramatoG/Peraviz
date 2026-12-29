@@ -182,10 +182,11 @@ func _check_atmosphere(app: Node, source: String) -> void:
 	await process_frame
 	test.check(doc.local_atmosphere().enabled and not doc.local_atmosphere().surface_extinction
 		and doc.local_atmosphere().regions[1].ground_layer, "Add enables visible Ground Fog without native fog")
+	_type(panel._fields.bank_margin_m.input, "2,5")
 	_type(panel._fields.bank_density.input, "4,5")
 	_type(panel._fields.light_pickup.input, "0")
 	var bank: Dictionary = doc.local_atmosphere().regions[1]
-	test.check(bank.bank_density == 4.5 and bank.light_pickup == 0.0, "Immediate independent bank controls")
+	test.check(bank.bank_margin_m == 2.5 and bank.bank_density == 4.5 and bank.light_pickup == 0.0, "Immediate independent bank controls")
 	panel._fields.ground_layer.button_pressed = false
 	test.check(not panel._fields.bank_density.get_parent().visible, "Shaft-only hides bank controls")
 	panel._fields.ground_layer.button_pressed = true

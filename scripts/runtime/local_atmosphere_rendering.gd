@@ -68,7 +68,13 @@ func sync(settings: Dictionary, environment: Environment, owner: Node3D, reason:
 		var bank: bool = not local.surface_extinction and row.extinction_coefficient > 0.0
 		# Include the effective backend in the slot cache even when the row is unchanged.
 		row["bank"] = bank
-		if bank: row.extinction_coefficient *= row.bank_density
+		if bank:
+			# Expand only the render copy. The mesh, analytic rays and shafts
+			# share the same envelope, while editing and PVZ keep the core size.
+			row.size_m[0] += 2.0 * row.bank_margin_m
+			row.size_m[1] += 2.0 * row.bank_margin_m
+			row.edge_feather_m += row.bank_margin_m
+			row.extinction_coefficient *= row.bank_density
 		if _published_rows.get(index) != row:
 			_send_region(index, row)
 			_published_rows[index] = row
@@ -95,6 +101,9 @@ func _set_parameters(parameters: Vector2) -> void:
 	_parameters = parameters
 	RenderingServer.global_shader_parameter_set(&"peraviz_local_atmosphere", parameters)
 
+static func bank_coordinates(point: Vector3) -> Vector3:
+	return Vector3(point.x, 3.0 * point.y + 0.381966 * point.x - 0.276393 * point.z, point.z)
+
 func _send_region(index: int, row: Dictionary) -> void:
 	var placement := SETTINGS.transform(row)
 	var a := placement.basis.x
@@ -110,8 +119,8 @@ func _send_region(index: int, row: Dictionary) -> void:
 		Vector4(row.shaft_density, row.extinction_coefficient, row.vertical_falloff if row.shape == "ground_fog" else 0.0, row.upper_m))
 	var angle := deg_to_rad(row.wind_deg)
 	var velocity := Vector3(cos(angle) * row.wind_speed, row.rise_speed, -sin(angle) * row.wind_speed)
-	# Keep authored metres per second when sampling compressed ground coordinates.
-	if row.bank: velocity *= Vector3(1.7, 4.0, 1.7)
+	# Apply the same mapping as bank_coordinates before rounding the loop rate.
+	if row.bank: velocity = bank_coordinates(velocity)
 	var period := maxf(float(ProjectSettings.get_setting("rendering/limits/time/time_rollover_secs", 3600.0)), 1.0)
 	var rate := preload("res://scripts/runtime/shared_fake_smoke.gd").periodic_rate(velocity / float(row.scale_m), period)
 	RenderingServer.global_shader_parameter_set("peraviz_region_field_%d" % index,

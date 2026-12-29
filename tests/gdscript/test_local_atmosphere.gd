@@ -34,10 +34,11 @@ func _check_data() -> void:
 	invalid.id = Settings.new_id()
 	invalid.size_m = [INF, 3.0, 0.0]
 	var historical := ground.duplicate()
+	historical.erase("bank_margin_m")
 	historical.erase("bank_density")
 	historical.erase("light_pickup")
 	var existing := Settings.read(_settings([historical])).regions[0] as Dictionary
-	test.check(existing.bank_density == 3.0 and existing.light_pickup == 10.0, "Existing lightweight layers gain bank controls")
+	test.check(existing.bank_margin_m == 3.0 and existing.bank_density == 3.0 and existing.light_pickup == 10.0, "Existing lightweight layers gain bank controls")
 	historical.erase("ground_layer")
 	var shafts := Settings.DEFAULTS.merged({"enabled": true, "regions": [historical]}, true)
 	test.check(not Settings.read(shafts).regions[0].ground_layer, "Historical PVZ ground layers stay opt-in")
@@ -52,6 +53,11 @@ func _check_data() -> void:
 	test.check(clean.regions[0].shaft_density == 0.0 and clean.regions[0].extinction_coefficient == 0.0 and not clean.regions[0].enabled,
 		"Explicit zeros and disabled regions survive")
 	test.check_close(Settings.transform(ground).origin.y, 4.75, 0.0001, "Ground Fog uses a scene-aware base plus half its height")
+	test.check(Settings.MVR_TO_WORLD * Vector3(1,2,3) == Vector3(1,3,-2), "Stage X/Y span the floor and Z points up")
+	var mapping := preload("res://scripts/runtime/local_atmosphere_rendering.gd")
+	test.check(mapping.bank_coordinates(Vector3.UP) == 3.0 * Vector3.UP
+		and mapping.bank_coordinates(Vector3.RIGHT).y > 0.3
+		and mapping.bank_coordinates(Vector3.FORWARD).y > 0.2, "Wind and rise follow the bank texture axes")
 	var deck := Settings.create(2, AABB(Vector3(10, 3, 5), Vector3(20, 0, 10)))
 	test.check(deck.position_m == [20.0, -10.0, 3.0], "Flat elevated off-origin deck retains elevation")
 	test.check(Settings.create(2, AABB(Vector3(-2,-8,-2), Vector3(4,12,4))).position_m[2] == 0.0,
@@ -337,6 +343,14 @@ func _lightweight_case(stage: Node3D, viewport: SubViewport, camera: Camera3D, e
 	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
 	camera.transform = original_view
 	var layer: MeshInstance3D = controller._local._layers[row.id]
+	var core := Settings.world_size(row)
+	test.check(core == Vector3(18, 1.5, 14) and layer.global_basis.get_scale().is_equal_approx(core + Vector3(6,0,6)),
+		"Default spill expands both horizontal axes while keeping authored size and height")
+	row.bank_margin_m = 0.0
+	controller.apply(environment, settings, stage)
+	test.check(layer.global_basis.get_scale().is_equal_approx(core), "Zero spill restores strict limits")
+	row.bank_margin_m = 3.0
+	controller.apply(environment, settings, stage)
 	var original := layer.material_override
 	row.wind_speed += 0.1
 	controller.apply(environment, settings, stage)
@@ -401,6 +415,21 @@ func _lightweight_case(stage: Node3D, viewport: SubViewport, camera: Camera3D, e
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--local-atmosphere-output="):
 			close.save_png(arg.trim_prefix("--local-atmosphere-output=").path_join("banks.png"))
+	var center := Settings.transform(row).origin
+	camera.position = center
+	camera.look_at(center + Vector3(1, -0.07, -1))
+	var inside := await _frame(viewport)
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = 32.0
+	camera.position = center + Vector3.UP * 20.0
+	camera.look_at(center, Vector3.FORWARD)
+	var overhead := await _frame(viewport)
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--local-atmosphere-output="):
+			var output := arg.trim_prefix("--local-atmosphere-output=")
+			inside.save_png(output.path_join("inside.png"))
+			overhead.save_png(output.path_join("overhead.png"))
+	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
 	camera.transform = original_view
 	viewport.size = saved_size
 	settings[Settings.KEY].surface_extinction = true
@@ -507,7 +536,7 @@ shader_type canvas_item;
 #include "res://scripts/shaders/local_atmosphere.gdshaderinc"
 uniform int reference_case;
 float bank_probe(vec3 p) {
-	return bank_weight(p, vec4(1,1,1,0), vec2(1,0.2), vec4(0), vec3(0), 0.0, peraviz_fake_smoke_noise);
+	return bank_weight(p, vec4(1,1,1,0), vec2(1,0.2), vec4(0), vec3(0), 0.0, 0.0, peraviz_fake_smoke_noise);
 }
 void fragment() {
 	float path = local_optical_depth(vec3(0), vec3(0,0,-20));
@@ -517,6 +546,9 @@ void fragment() {
 		&& bank_probe(vec3(0,-1,0)) == 1.0 && bank_probe(vec3(0,-1.01,0)) == 0.0
 		&& bank_probe(vec3(0.95,-1,0.95)) == 0.0 && bank_probe(vec3(0.95,-1,0)) == 1.0
 		&& bank_probe(vec3(0,1,0)) == 0.0
+		&& bank_coordinates(vec3(0,1,0)) == vec3(0,3,0)
+		&& abs(bank_coordinates(vec3(1,0,0)).y - 0.381966) < 0.00001
+		&& abs(bank_coordinates(vec3(0,0,-1)).y - 0.276393) < 0.00001
 		&& abs(path - 0.10) < 0.00002
 		&& abs(local_optical_depth(vec3(0,0,-8), vec3(0,0,-9)) - 0.02) < 0.00002
 		&& local_optical_depth(vec3(0), vec3(0)) == 0.0

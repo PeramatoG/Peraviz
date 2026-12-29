@@ -61,9 +61,15 @@ vec2 local_moments(vec3 origin, vec3 delta, vec2 interval, vec4 box, vec2 vertic
 	return vec2(total / 18.0, center + step * 5.0 * (c - a) / max(total, 1e-8));
 }
 
+// Sample an oblique slice through the periodic 3D field. Crossing either
+// horizontal tile advances to a different slice. Height still uses local Y.
+vec3 bank_coordinates(vec3 p) {
+	return vec3(p.x, 3.0 * p.y + 0.381966 * p.x - 0.276393 * p.z, p.z);
+}
+
 // A rounded footprint with a fixed base. Erode the roof and the sides using
 // a vertically compressed, offset slice of the existing periodic smoke field.
-float bank_weight(vec3 p, vec4 box, vec2 vertical, vec4 field, vec3 drift, float phase, sampler3D tex) {
+float bank_weight(vec3 p, vec4 box, vec2 vertical, vec4 field, vec3 drift, float phase, float lod, sampler3D tex) {
 	vec2 wall = box.xz - abs(p.xz);
 	float radius = min(box.x, box.z) * 0.52;
 	vec2 corner = radius - wall;
@@ -72,13 +78,13 @@ float bank_weight(vec3 p, vec4 box, vec2 vertical, vec4 field, vec3 drift, float
 	float height = p.y + box.y;
 	float cloud = 0.0;
 	if (field.x > 0.0) {
-		vec3 uv = p * vec3(1.7, 4.0, 1.7) * field.y + vec3(0.37, 0.13, 0.71) - drift;
+		vec3 uv = bank_coordinates(p) * field.y + vec3(0.37, 0.13, 0.71) - drift;
 		uv.xz += field.z * 0.075 * sin(TAU * (uv.zx * 3.0 + uv.y + phase));
-		cloud = field.x * clamp((textureLod(tex, uv, 0.0).r - 0.5134344) * 4.0, -1.0, 1.0);
+		cloud = field.x * clamp((textureLod(tex, uv, lod).r - 0.5134344) * 4.0, -1.0, 1.0);
 	}
 	float erosion = field.x - cloud;
 	float feather = min(box.w, min(box.x, box.z));
-	float side = smoothstep(0.0, max(0.001, feather), inset - erosion * 0.45 * feather);
+	float side = smoothstep(0.0, max(0.001, feather), inset - erosion * 0.28 * feather);
 	float roof = box.y * (2.0 - 0.40 * erosion);
 	float top = smoothstep(0.0, max(0.001, min(vertical.y, roof)), roof - height);
 	return side * top * pow(clamp(1.0 - height / roof, 0.0, 1.0), vertical.x * 0.68) * (1.0 + 0.87 * cloud);
@@ -93,10 +99,15 @@ vec2 bank_moments(int index, vec3 origin, vec3 delta, vec2 interval, vec4 box, v
 	float center = (interval.x + interval.y) * 0.5;
 	float step = (interval.y - interval.x) * 0.3872983346;
 	vec3 middle = origin + delta * center;
-	float b = bank_weight(middle, box, vertical, field, drift, phase, tex);
+	// From inside the layer a grazing ray can sweep a long distance between
+	// samples. Filter those chords gradually as the camera enters the volume.
+	vec3 clearance = box.xyz - abs(origin);
+	float inside = smoothstep(0.0, min(0.45, box.y), min(clearance.x, min(clearance.y, clearance.z)));
+	float lod = 1.8 * inside * smoothstep(0.15, 0.80, length(delta.xz) * (interval.y - interval.x) * field.y);
+	float b = bank_weight(middle, box, vertical, field, drift, phase, lod, tex);
 	if (step == 0.0) { return vec2(b, center); }
-	float a = bank_weight(middle - delta * step, box, vertical, field, drift, phase, tex);
-	float c = bank_weight(middle + delta * step, box, vertical, field, drift, phase, tex);
+	float a = bank_weight(middle - delta * step, box, vertical, field, drift, phase, lod, tex);
+	float c = bank_weight(middle + delta * step, box, vertical, field, drift, phase, lod, tex);
 	float total = 5.0 * (a + c) + 8.0 * b;
 	return vec2(total / 18.0, center + step * 5.0 * (c - a) / max(total, 1e-8));
 }
