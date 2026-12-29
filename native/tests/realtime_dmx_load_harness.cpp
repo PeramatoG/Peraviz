@@ -1,5 +1,6 @@
 #include "dmx_universe_cache.h"
 #include "artnet_receiver.h"
+#include "../peranet/tests/sacn_test_packet.h"
 #include "dmx_platform.h"
 #include "monitor_capture_budget.h"
 #include "runtime/realtime_dmx_coordinator.h"
@@ -156,13 +157,16 @@ int run_realtime_dmx_udp_load_harness(int argc, char **argv) {
     const int iterations = argc > 4 ? std::max(1, std::atoi(argv[4])) : 20;
     const bool monitor = argc > 5 && std::string(argv[5]) == "monitor-on";
     constexpr uint16_t kPort = 46510;
-    peranet::ArtNetReceiver receiver;
+    const bool sacn=argc>6 && std::string(argv[6])=="sacn";
+    auto adapter=sacn ? peranet::make_sacn_receiver() : peranet::make_artnet_receiver();
+    auto &receiver=*adapter;
+    std::vector<uint64_t> pump_times;
     receiver.set_monitor_capture_enabled(monitor);
     peraviz::runtime::PeravizVisualRuntimeCore runtime;
     runtime.install_compiled_scene(make_load_scene(2));
     peraviz::runtime::RealtimeDmxCoordinator coordinator;
     coordinator.install_subscription(runtime, receiver.realtime_mailbox());
-    if (!receiver.start("127.0.0.1", kPort)) return 10;
+    if (!receiver.start({"127.0.0.1", kPort})) return 10;
     const peranet::SocketHandle sender = static_cast<peranet::SocketHandle>(::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP));
 #ifdef _WIN32
     if (sender == static_cast<peranet::SocketHandle>(INVALID_SOCKET)) return 11;
@@ -174,11 +178,11 @@ int run_realtime_dmx_udp_load_harness(int argc, char **argv) {
     for (int iteration = 0; iteration < iterations; ++iteration) {
         for (int index = 0; index < unrelated; ++index) {
             const uint16_t universe = static_cast<uint16_t>(100 + (index % 32000));
-            if (!send_load_packet(sender, kPort, make_load_artdmx(universe, static_cast<uint8_t>(iteration)))) return 12;
+            if (!send_load_packet(sender, kPort, sacn ? sacn_data(universe,uint8_t(iteration),uint8_t(iteration)) : make_load_artdmx(universe, static_cast<uint8_t>(iteration)))) return 12;
             ++expected_packets;
         }
         for (int change = 0; change < burst; ++change) {
-            if (!send_load_packet(sender, kPort, make_load_artdmx(1, static_cast<uint8_t>(iteration + change + 1)))) return 13;
+            if (!send_load_packet(sender, kPort, sacn ? sacn_data(1,uint8_t(iteration+change+1),uint8_t(iteration*burst+change)) : make_load_artdmx(1, static_cast<uint8_t>(iteration + change + 1)))) return 13;
             ++expected_packets;
         }
         for (int wait = 0; wait < 400; ++wait) {
@@ -187,18 +191,22 @@ int run_realtime_dmx_udp_load_harness(int argc, char **argv) {
         }
         const uint64_t now_us = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
         const peraviz::runtime::RealtimePumpResult result = coordinator.pump(runtime, receiver.realtime_mailbox());
+        pump_times.push_back(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()-now_us);
         if (result.states_submitted != 1) return 14;
         if (result.oldest_receive_us > 0 && now_us >= result.oldest_receive_us) rx_to_native_us.push_back(now_us - result.oldest_receive_us);
         runtime.consume_latest_visual_frame();
     }
+    // sACN retires its session statistics on stop. Snapshot after the last drain.
+    const auto live_stats = receiver.get_stats(0, 0);
     receiver.stop();
     peranet::close_socket(sender);
-    const auto stats = receiver.get_stats(0, 0);
+    const auto stats = sacn ? live_stats : receiver.get_stats(0, 0);
     std::cout << "realtime_dmx_udp unrelated=" << unrelated << " burst=" << burst << " iterations=" << iterations
               << " monitor=" << (monitor ? "on" : "off") << '\n'
               << "rx_to_native_us_p50=" << percentile(rx_to_native_us, 0.50) << " rx_to_native_us_p95=" << percentile(rx_to_native_us, 0.95)
               << " rx_to_native_us_max=" << percentile(rx_to_native_us, 1.0) << '\n'
-              << "datagrams_received=" << stats.packets_received << " accepted_artdmx=" << stats.accepted_packets
+              << "protocol=" << (sacn?"sacn":"artnet") << " pump_us_p50=" << percentile(pump_times,0.50) << " pump_us_p95=" << percentile(pump_times,0.95) << '\n'
+              << "datagrams_received=" << stats.packets_received << (sacn?" accepted_sacn=":" accepted_artdmx=") << stats.accepted_packets
               << " relevant=" << stats.relevant_packets << " irrelevant=" << stats.irrelevant_packets
               << " overwrites=" << stats.mailbox_overwrites << " monitor_captures=" << stats.monitor_payload_captures
               << " monitor_skips=" << stats.monitor_payload_skipped_budget << " max_drain=" << stats.max_datagrams_drained_per_wake << '\n';

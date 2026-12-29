@@ -1,4 +1,5 @@
 #pragma once
+#include "dmx/input_mapping.h"
 #include "scene_model.h"
 #include "asset_cache.h"
 #include <atomic>
@@ -13,7 +14,7 @@ namespace peraviz {
 // Pure native result, transferred once from the single import task to the main thread.
 struct SceneSetupPreparation {
     SceneModel model;
-    int universe_offset = -1;
+    peraviz::dmx::InputMapping universe_offset = -1;
     double load_ms = 0, compile_ms = 0, controls_ms = 0, groups_ms = 0;
 #ifdef PERAVIZ_ENABLE_DMX
     gdtf_runtime::AutoSpanPolicy auto_span_policy=gdtf_runtime::AutoSpanPolicy::AutoSafe;
@@ -26,5 +27,5 @@ struct SceneSetupPreparation {
 // Progress is setup-only and monotonic; the main thread polls without sharing mutable scene data.
 enum class SceneSetupPhase : int32_t { ArchiveGeometry = 0, CompileMode, ControlGroups, RenderGroups, Complete };
 using SceneSetupProgress = std::shared_ptr<std::atomic<SceneSetupPhase>>;
-SceneSetupPreparation prepare_scene_setup(const std::string &path, int universe_offset, SceneSetupProgress progress = {}, GdtfModelDetail model_detail = GdtfModelDetail::Default, const std::string &auto_span_policy = "auto_safe");
+SceneSetupPreparation prepare_scene_setup(const std::string &path, peraviz::dmx::InputMapping universe_offset, SceneSetupProgress progress = {}, GdtfModelDetail model_detail = GdtfModelDetail::Default, const std::string &auto_span_policy = "auto_safe");
 }

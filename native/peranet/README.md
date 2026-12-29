@@ -1,7 +1,7 @@
 # PeraNet
 
-PeraNet is a C++17 library for receiving live DMX. Art-Net is the only production
-adapter. The module uses the repository's [GPL license](../../LICENSE.txt). It
+PeraNet is a C++17 library for receiving live DMX. It includes Art-Net and sACN
+receivers. The module uses the repository's [GPL license](../../LICENSE.txt). It
 depends on the standard library, threads and OS sockets. Windows links Winsock,
 Linux and macOS use POSIX sockets. No engine, GUI toolkit, fixture model, SDK or
 project file format is required.
@@ -48,7 +48,7 @@ input->stop();
   Identical starts are idempotent. Changing the endpoint stops the previous
   session before binding. Bind failure leaves the receiver stopped.
 - `UniverseRange::map` checks signed offset arithmetic before narrowing. A mailbox
-  key is a 16-bit delivery ID. The current adapter publishes wire IDs directly.
+  key is a 16-bit delivery ID. Each adapter publishes wire IDs directly.
   A host maps its logical patch into that domain once. Slot masks use indices
   0 through 511. The library has no MVR origin or default offset.
 - `RealtimeSubscription` combines duplicate interests. Empty masks do not
@@ -98,13 +98,14 @@ compact IDs to larger identities. Resolve sources before publishing. Quiesce
 callbacks before resetting the mailbox. Separate receivers own separate
 mailboxes. There is no implicit cross-protocol merge.
 
-For sACN, start with ESTA ANSI E1.31, test universes 1–63999, reconcile
-multicast interests per interface and exercise CID, priority, sequence,
-termination, loss and synchronization with multiple senders. Use the
-[ESTA catalogue](https://tsp.esta.org/tsp/documents/published_docs.php) to
-select the applicable editions before implementation. RDM belongs to ANSI
-E1.20 and RDMnet to ANSI E1.33. Output and management transactions should
-have dedicated APIs. None of those protocols or transmit paths is implemented.
+For [sACN](../../docs/sacn.md), call `make_sacn_receiver()`, subscribe to
+universes 1–63999 and pass the multicast interface IPv4 address and UDP port
+5568. The listener binds wildcard for unicast and group delivery. The worker
+compares immutable subscription snapshots after each wake or 10 ms timeout,
+including direct activation changes. A recomputed fallback has order zero.
+Use the diagnostic CID for cross-universe identity. Compact source handles
+identify a single stream lifetime. The independent socket test uses multicast
+loopback and UDP 46531. There is no transmission or management API.
 
 A future Perastage host can link the same target, compile its own interests and
 consume snapshots on its own scheduler. It need not link Peraviz, call Godot or

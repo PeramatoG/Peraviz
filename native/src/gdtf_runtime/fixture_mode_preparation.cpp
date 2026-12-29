@@ -56,7 +56,7 @@ bool mode_footprint_overlaps(const SceneModel &scene, const SceneModel::FixtureP
 // Prepare fixture-local geometry and real runtime programs while the installed scene stays untouched.
 FixtureModePreparation prepare_fixture_mode(
     const SceneModel &scene, const std::string &uuid, const std::string &name,
-    const GdtfModeCatalog &catalog, GdtfModelDetail detail, int universe_offset,
+    const GdtfModeCatalog &catalog, GdtfModelDetail detail, peraviz::dmx::InputMapping universe_offset,
     const RuntimeRoutingOptions &routing, FixtureTypeCache &cache,
     const SceneModel::FixturePatch *proposed, bool restore_unbound, bool restore_geometry, bool restore_legacy) {
     FixtureModePreparation out;

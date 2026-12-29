@@ -146,6 +146,7 @@ Dictionary PeravizLoader::diagnostics_build_info() const {
 
 // Registers class methods so they are callable from Godot scripts.
 void PeravizLoader::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("set_sacn_input", "enabled"), &PeravizLoader::set_sacn_input);
     ClassDB::bind_method(D_METHOD("diagnostics_build_info"), &PeravizLoader::diagnostics_build_info);
     ClassDB::bind_method(D_METHOD("commit_document_transforms", "document"), &PeravizLoader::commit_document_transforms);
     ClassDB::bind_method(D_METHOD("sync_document_inversions","values"), &PeravizLoader::sync_document_inversions);
@@ -227,7 +228,7 @@ bool PeravizLoader::begin_load_mvr(const String &path, int universe_offset) {
     prepared_.reset();
     load_metrics_.clear();
     load_progress_ = std::make_shared<std::atomic<peraviz::SceneSetupPhase>>(peraviz::SceneSetupPhase::ArchiveGeometry);
-    preparation_=std::async(std::launch::async, [native_path, universe_offset, progress=load_progress_, detail=model_detail_, policy=auto_span_policy_] {
+    preparation_=std::async(std::launch::async, [native_path, universe_offset=peraviz::dmx::InputMapping(universe_offset,sacn_input_), progress=load_progress_, detail=model_detail_, policy=auto_span_policy_] {
         return peraviz::prepare_scene_setup(native_path,universe_offset,progress,detail,policy);
     });
     return true;
@@ -500,11 +501,11 @@ Dictionary PeravizLoader::compile_visual_runtime_scene(int universe_offset) cons
 
     const auto compile_start = std::chrono::steady_clock::now();
     const auto policy=peraviz::gdtf_runtime::parse_auto_span_policy(auto_span_policy_);
-    const bool reuse_prepared=prepared_ && prepared_->universe_offset==universe_offset && prepared_->auto_span_policy==policy;
+    const bool reuse_prepared=prepared_ && prepared_->universe_offset.offset==universe_offset && prepared_->universe_offset.sacn==sacn_input_ && prepared_->auto_span_policy==policy;
     std::optional<peraviz::runtime::CompiledRuntimeScene> local_scene;
     if (!reuse_prepared) {
         peraviz::gdtf_runtime::RuntimeRoutingOptions routing; routing.policy=policy;
-        local_scene=peraviz::gdtf_runtime::compile_runtime_scene(last_scene_model_, universe_offset,routing,prepared_?prepared_->fixture_types.get():nullptr);
+        local_scene=peraviz::gdtf_runtime::compile_runtime_scene(last_scene_model_, {universe_offset,sacn_input_},routing,prepared_?prepared_->fixture_types.get():nullptr);
     }
     load_metrics_["auto_span_prepared_reused"]=reuse_prepared;
     const auto &scene=reuse_prepared ? prepared_->compiled : *local_scene;
@@ -904,7 +905,7 @@ Dictionary PeravizLoader::build_fixture_dmx_bindings(int universe_offset) {
 
     std::unordered_map<std::string, peraviz::dmx::FixtureControlBinding> lookup;
     const peraviz::dmx::FixtureBindingBuildResult result =
-        peraviz::dmx::build_fixture_control_bindings(patches, universe_offset, lookup);
+        peraviz::dmx::build_fixture_control_bindings(patches, {universe_offset,sacn_input_}, lookup);
 
     Array bindings;
     bindings.resize(static_cast<int64_t>(result.bindings.size()));
@@ -912,6 +913,7 @@ Dictionary PeravizLoader::build_fixture_dmx_bindings(int universe_offset) {
     for (const auto &binding : result.bindings) {
         Dictionary item;
         item["fixture_uuid"] = String::utf8(binding.fixture_uuid.c_str());
+        item["wire_universe_id"] = binding.artnet_universe_id;
         item["artnet_universe_id"] = binding.artnet_universe_id;
         item["dimmer_channel_index_0"] = binding.dimmer.coarse_dmx_channel_index_0;
         item["dimmer_fine_channel_index_0"] = binding.dimmer.fine_dmx_channel_index_0;

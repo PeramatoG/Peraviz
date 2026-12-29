@@ -232,6 +232,11 @@ bool test_auto_span() {
         patch_at(model,1,511); gdtf_runtime::RuntimeRoutingOptions off; off.policy=gdtf_runtime::AutoSpanPolicy::Off;
         const auto strict=gdtf_runtime::compile_runtime_scene(model,-1,off);
         require(strict.fixtures.size()==1 && strict.color_targets.empty() && std::all_of(strict.source_programs.begin(),strict.source_programs.end(),[](const auto &source){return source.sources.front().universe_id==0;}) && !strict.diagnostics.empty(),"Off must omit incomplete RGB groups without decoding missing bytes");
+        patch_at(model,63998,400);
+        const auto high=gdtf_runtime::compile_runtime_scene(model,{0,true},options);
+        require(high.fixtures.size()==1 && high.color_targets.size()==60,"sACN continuation to 63999");
+        patch_at(model,63999,400);
+        require(gdtf_runtime::compile_runtime_scene(model,{0,true},options).fixtures.empty(),"Reject sACN continuation beyond 63999");
         patch_at(model,32768,400); const auto overflow=gdtf_runtime::compile_runtime_scene(model,-1,options);
         require(overflow.fixtures.empty() && !overflow.diagnostics.empty() && overflow.diagnostics.back().message.find("Port-Address")!=std::string::npos,"Port-Address overflow must reject the complete fixture explicitly");
         patch_at(model,32768,1); require(gdtf_runtime::compile_runtime_scene(model,-1,options).fixtures.size()==1,"Highest valid Port-Address must remain usable");
@@ -247,6 +252,12 @@ bool test_auto_span() {
         require(colors(core.consume_latest_visual_frame()).size()==120,"Shared physical ranges must not merge output ownership");
         auto multibreak=strip_scene(root,1,true);
         const auto independent=gdtf_runtime::compile_runtime_scene(multibreak,-1); require(independent.fixtures.size()==1,"Strict explicit multibreak behavior regressed");
+        const auto high_breaks=gdtf_runtime::compile_runtime_scene(multibreak,{63995,true});
+        std::set<int> wires;
+        for(const auto &program:high_breaks.source_programs)
+            for(const auto &byte:program.sources) wires.insert(byte.universe_id);
+        require(wires==std::set<int>{63996,63999},"sACN must map explicit breaks independently");
+        require(gdtf_runtime::compile_runtime_scene(multibreak,{63996,true}).fixtures.empty(),"Reject overflowing secondary break");
         const auto unsupported=gdtf_runtime::compile_runtime_scene(multibreak,-1,options);
         require(unsupported.fixtures.empty() && unsupported.diagnostics.back().message.find("effective GDTF break")!=std::string::npos,"Auto Span must not reinterpret independent breaks");
         auto temporal=strip_scene(root,1,false,"Shutter1");

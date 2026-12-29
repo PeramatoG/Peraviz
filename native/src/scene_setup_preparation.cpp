@@ -8,7 +8,7 @@
 
 namespace peraviz {
 // Parses and classifies CPU-only data; no SceneTree, resources or RenderingServer access.
-SceneSetupPreparation prepare_scene_setup(const std::string &path, int universe_offset, SceneSetupProgress progress, GdtfModelDetail model_detail, const std::string &auto_span_policy) {
+SceneSetupPreparation prepare_scene_setup(const std::string &path, peraviz::dmx::InputMapping universe_offset, SceneSetupProgress progress, GdtfModelDetail model_detail, const std::string &auto_span_policy) {
     using Clock = std::chrono::steady_clock;
     const auto elapsed = [](Clock::time_point start) { return std::chrono::duration<double, std::milli>(Clock::now()-start).count(); };
     SceneSetupPreparation out;

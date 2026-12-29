@@ -51,7 +51,7 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/GodotCompatibility.cmake")
 set(GODOT_CPP_DIR "" CACHE PATH "Path to a local godot-cpp checkout")
 option(PERAVIZ_FETCH_GODOT_CPP "Fetch godot-cpp automatically when GODOT_CPP_DIR is not provided" ON)
 option(PERAVIZ_BUILD_GDEXTENSION "Build the Godot-facing peraviz_native shared library" ON)
-option(PERAVIZ_ENABLE_DMX "Enable DMX input (Art-Net RX)" ON)
+option(PERAVIZ_ENABLE_DMX "Enable DMX input (Art-Net and sACN RX)" ON)
 option(PERAVIZ_ENABLE_MVR_XCHANGE "Enable MVR-xchange discovery" ON)
 
 # Uses the standalone Peraviz repository root as the Godot project location.
@@ -512,7 +512,7 @@ if(BUILD_TESTING)
         src/runtime/wheel_runtime_core.cpp
         src/runtime/gobo_motion_evaluator.cpp
     )
-    target_include_directories(peraviz_native_gdtf_runtime_schema_tests PRIVATE
+    target_include_directories(peraviz_native_gdtf_runtime_schema_tests PRIVATE peranet/include
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
     )
     target_link_libraries(peraviz_native_gdtf_runtime_schema_tests PRIVATE

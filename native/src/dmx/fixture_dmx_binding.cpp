@@ -85,7 +85,7 @@ void reserve_gobo_wheel_channels_from_zoom(FixtureControlBinding &binding) {
 
 FixtureBindingBuildResult build_fixture_control_bindings(
     const std::vector<FixturePatch> &patches,
-    int universe_offset,
+    peraviz::dmx::InputMapping universe_offset,
     std::unordered_map<std::string, FixtureControlBinding> &fixture_lookup) {
     FixtureBindingBuildResult result;
     fixture_lookup.clear();
@@ -127,7 +127,7 @@ FixtureBindingBuildResult build_fixture_control_bindings(
         binding.gdtf_path = patch.gdtf_path;
         const auto wire = map_input(patch.mvr_universe, universe_offset);
         if (!wire) {
-            result.unbound.push_back({patch.fixture_uuid, "Resolved universe is outside the Art-Net Port-Address range."});
+            result.unbound.push_back({patch.fixture_uuid, (universe_offset.sacn ? "Resolved universe is outside the sACN universe range." : "Resolved universe is outside the Art-Net Port-Address range.")});
             continue;
         }
         binding.artnet_universe_id = *wire;
@@ -397,7 +397,7 @@ FixtureBindingBuildResult build_fixture_control_bindings(
 
 FixtureBindingBuildResult build_dimmer_bindings(
     const std::vector<FixturePatch> &patches,
-    int universe_offset,
+    peraviz::dmx::InputMapping universe_offset,
     std::unordered_map<std::string, FixtureControlBinding> &fixture_lookup) {
     return build_fixture_control_bindings(patches, universe_offset, fixture_lookup);
 }

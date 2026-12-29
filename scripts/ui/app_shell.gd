@@ -289,7 +289,7 @@ func _build_toolbar() -> void:
 			5: _performance_tools.open_diagnostics()
 	)
 	var dmx := _toolbar_group("DmxControls", 3)
-	_receiver_button = _button(dmx, "Art-Net", "Start / stop Art-Net reception", func() -> void:
+	_receiver_button = _button(dmx, "Art-Net", "Start / stop DMX reception", func() -> void:
 		if _owner._dmx_controller.is_dmx_enabled(): _owner._dmx_controller.stop_dmx()
 		else: _owner._dmx_controller.start_dmx())
 	_receiver_button.name = "ArtNetToggle"

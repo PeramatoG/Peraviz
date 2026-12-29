@@ -2,7 +2,7 @@
 
 **A standards-driven, real-time lighting visualizer for stage and entertainment lighting.**
 
-Peraviz loads MVR scenes, interprets GDTF fixture definitions and visualizes live Art-Net DMX. Its native C++ simulation core runs through a Godot GDExtension, while Godot provides the 3D presentation and user interface.
+Peraviz loads MVR scenes, interprets GDTF fixture definitions and visualizes live Art-Net or sACN DMX. Its native C++ simulation core runs through a Godot GDExtension, while Godot provides the 3D presentation and user interface.
 
 Peraviz is a standalone application and a companion to [Perastage](https://github.com/PeramatoG/Perastage). Perastage focuses on lighting design, technical planning and documentation; Peraviz focuses on live visualization, fixture behavior and selected scene adjustments.
 
@@ -36,7 +36,7 @@ Art-Net™ Designed by and Copyright Artistic Licence
 
 See [source selection and mapping](docs/realtime-dmx-runtime.md) for the latest-sender policy.
 
-- Live Art-Net DMX reception through [PeraNet](native/peranet/README.md), connection settings, universe offset, technical monitoring and fixture diagnostics.
+- Live Art-Net or sACN DMX reception through [PeraNet](native/peranet/README.md), connection settings, universe offset, technical monitoring and fixture diagnostics.
 - Selected-mode native compilation with supported multi-byte channels, multiple DMX breaks, GeometryReference instances and bounded ModeMaster evaluation.
 - Native Dimmer, Pan, Tilt and Zoom evaluation; partial additive and subtractive color, CIE/CCT/Tint and color-wheel support.
 - Independently addressed emitters, including supported RGB/RGBW pixel configurations and color-only intensity handling.
@@ -79,7 +79,7 @@ See [project data ownership](docs/peraviz-project-architecture.md), the [PVZ for
 
 ## Architecture and performance
 
-- **Native C++:** archive and fixture interpretation, Art-Net reception, compiled DMX evaluation, dependency scheduling, physical composition and compact render-state preparation.
+- **Native C++:** archive and fixture interpretation, Art-Net and sACN reception, compiled DMX evaluation, dependency scheduling, physical composition and compact render-state preparation.
 - **Godot:** scene resources, renderer-facing updates, temporal presentation where documented, camera, interaction and UI.
 - **Performance:** separate structural setup and live playback, dirty sectioned updates, adaptive native parallel evaluation, resource reuse, render grouping, instancing, bounded import preparation and runtime suspension.
 
@@ -125,7 +125,7 @@ cmake --build out/linux-debug
 ctest --test-dir out/linux-debug --output-on-failure
 ```
 
-The native build copies the extension into `bin/`. Open `project.godot` in the matching Godot editor and run the project. Open an MVR or PVZ file, then start Art-Net reception from the toolbar when needed.
+The native build copies the extension into `bin/`. Open `project.godot` in the matching Godot editor and run the project. Open an MVR or PVZ file, then choose Art-Net or [sACN](docs/sacn.md) and a local IPv4 interface under **Tools → DMX connection**. Start reception from the toolbar.
 
 See [Native build](docs/NATIVE_BUILD.md) for dependency configuration and test instructions, and [Windows export](docs/WINDOWS_EXPORT.md) for packaging.
 

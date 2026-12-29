@@ -108,7 +108,7 @@ void apply_physical_fallback(runtime::CompiledRuntimeScene &scene,
 // Builds ordered patch-adjusted source bytes for one parser-owned ChannelFunction program.
 std::vector<runtime::CompiledDmxByteSource> make_sources(const SceneModel::FixturePatch &patch,
                                                          const ChannelProgram &program,
-                                                         int universe_offset) {
+                                                         peraviz::dmx::InputMapping universe_offset) {
     std::vector<runtime::CompiledDmxByteSource> sources;
     const auto entry=source_patch(patch,program.dmx_break);
     const int universe=dmx::map_input(entry.universe, universe_offset).value();
@@ -225,7 +225,7 @@ void append_property(runtime::CompiledRuntimeScene &scene,
                      const CompiledGdtfFixtureType &fixture_type,
                      const ComponentBinding &component,
                      const std::vector<const ChannelProgram *> &programs,
-                     int universe_offset,
+                     peraviz::dmx::InputMapping universe_offset,
                      int32_t fixture_id,
                      int32_t &next_program_id) {
     if (programs.empty()) return;
@@ -281,7 +281,7 @@ bool color_channel_controls_beam(const GeometryInstance &channel_geometry, const
 void append_color_targets(runtime::CompiledRuntimeScene &scene,
                           const SceneModel::FixturePatch &patch,
                           const CompiledGdtfFixtureType &fixture_type,
-                          int universe_offset,
+                          peraviz::dmx::InputMapping universe_offset,
                           int32_t fixture_id,
                           int32_t &next_program_id) {
     std::unordered_map<int32_t, const AttributeIdentity *> attributes_by_id;
@@ -535,7 +535,7 @@ bool color_attribute_requires_wheel(const AttributeIdentity &attribute) {
 // Retains unsupported FX source bytes, ranges and activation without claiming a live evaluator.
 int32_t retain_unsupported_color_source(runtime::CompiledRuntimeScene &scene, const SceneModel::FixturePatch &patch,
         const ChannelProgram &parser_program, const std::unordered_map<int32_t,const GeometryInstance*> &geometries,
-        int universe, int32_t &next_program_id) {
+        peraviz::dmx::InputMapping universe, int32_t &next_program_id) {
     runtime::CompiledDmxSourceProgram program;
     program.program_id=next_program_id++;
     program.sources=make_sources(patch,parser_program,universe);
@@ -556,7 +556,7 @@ int32_t retain_unsupported_color_source(runtime::CompiledRuntimeScene &scene, co
 void append_wheel_targets(runtime::CompiledRuntimeScene &scene,
                           const SceneModel::FixturePatch &patch,
                           const CompiledGdtfFixtureType &fixture_type,
-                          int universe_offset,
+                          peraviz::dmx::InputMapping universe_offset,
                           int32_t fixture_id,
                           int32_t &next_program_id) {
     std::unordered_map<int32_t, const AttributeIdentity *> attributes_by_id;
@@ -773,7 +773,7 @@ const ChannelProgram *find_channel_program(const CompiledGdtfFixtureType &fixtur
 void append_activation_master_sources(runtime::CompiledRuntimeScene &scene,
                                       const SceneModel::FixturePatch &patch,
                                       const CompiledGdtfFixtureType &fixture_type,
-                                      int universe_offset,
+                                      peraviz::dmx::InputMapping universe_offset,
                                       size_t source_program_start,
                                       int32_t &next_program_id) {
     std::unordered_set<int32_t> compiled_parser_ids;
@@ -844,7 +844,7 @@ void finalize_fixture_activations(runtime::CompiledRuntimeScene &scene,
 
 // Compiles scene fixture patches and parser-owned GDTF ChannelFunctions into visual runtime programs.
 runtime::CompiledRuntimeScene compile_runtime_scene(const std::vector<SceneModel::FixturePatch> &patches,
-        const std::vector<SceneNode> &nodes, int universe_offset, const RuntimeRoutingOptions &routing,
+        const std::vector<SceneNode> &nodes, peraviz::dmx::InputMapping universe_offset, const RuntimeRoutingOptions &routing,
         FixtureTypeCache *cache) {
     runtime::CompiledRuntimeScene out;
     out.mvr_fixture_patches = static_cast<int32_t>(patches.size());
@@ -992,7 +992,7 @@ runtime::CompiledRuntimeScene compile_runtime_scene(const std::vector<SceneModel
 }
 
 // Route normal import through the same immutable inputs used by mode editing.
-runtime::CompiledRuntimeScene compile_runtime_scene(const SceneModel &scene, int universe_offset,
+runtime::CompiledRuntimeScene compile_runtime_scene(const SceneModel &scene, peraviz::dmx::InputMapping universe_offset,
         const RuntimeRoutingOptions &routing, FixtureTypeCache *cache) {
     return compile_runtime_scene(scene.fixture_patches, scene.nodes, universe_offset, routing, cache);
 }

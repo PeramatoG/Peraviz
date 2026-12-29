@@ -59,8 +59,7 @@ static func load_scene(app: Node, path: String, loaded_file_type: String, rememb
 			var settings_started := Time.get_ticks_usec()
 			app._restore_visual_project_settings(project_context.get("visual_settings", {}))
 			var saved_dmx: Dictionary = project_context.get("dmx_settings", {})
-			if saved_dmx.has("universe_offset"):
-				app._dmx_controller.set_universe_offset(int(saved_dmx["universe_offset"]), false)
+			app._dmx_controller.restore_input(saved_dmx)
 			project_settings_ms = (Time.get_ticks_usec() - settings_started) / 1000.0
 		budget.breadcrumb("project_settings_end")
 	var import_result: Dictionary = await app._scene_import_service.import_scene(

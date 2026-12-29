@@ -68,7 +68,10 @@ public:
     Variant get_runtime_table_cell(const String &table_id, const String &row_uuid, int column_index) const;
     bool set_runtime_table_cell_for_test(const String &table_id, const String &row_uuid, int column_index, const Variant &value);
 
+    // Protocol is snapshotted for each preparation job.
+    void set_sacn_input(bool enabled) { sacn_input_ = enabled; }
 private:
+    bool sacn_input_ = false;
     static PackedStringArray serialize_clipped_fixtures(const peraviz::runtime::CompiledRuntimeScene &scene);
     Dictionary serialize_compiled_scene(const peraviz::runtime::CompiledRuntimeScene &scene, int universe_offset,
         const peraviz::presentation::ControlGroupAnalysis &controls,

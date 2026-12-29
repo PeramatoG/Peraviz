@@ -231,7 +231,7 @@ func _resolve_fixture_binding_detail(binding: Dictionary, unbound: Dictionary, p
 	if not binding.is_empty():
 		if not patch.get("addresses", []).is_empty(): return "Bound to native DMX controls; canonical authored patch is shown separately."
 		var artnet_universe: String = _first_non_empty_string(binding, ["artnet_universe_id"])
-		return "Bound to Art-Net universe %s" % artnet_universe if not artnet_universe.is_empty() else "Bound to DMX controls"
+		return "Bound to DMX universe %s" % artnet_universe if not artnet_universe.is_empty() else "Bound to DMX controls"
 	if not unbound.is_empty():
 		return _format_unbound_reason(str(unbound.get("reason", "unspecified")))
 	var universe: String = _resolve_fixture_universe(patch, binding)

@@ -30,6 +30,10 @@ struct DmxUniverseMetadata {
     SourceId source = 0;
     uint32_t source_ipv4 = 0;
     uint16_t source_port = 0;
+    std::array<uint8_t,16> cid{};
+    std::array<char,65> name{};
+    uint8_t priority = 0;
+    uint16_t source_count = 0;
 };
 
 } // namespace peranet

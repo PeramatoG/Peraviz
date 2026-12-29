@@ -12,6 +12,8 @@ namespace godot {
 
 // Registers class methods so they are callable from Godot scripts.
 void PeravizDmxReceiver::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("clear_interests"), &PeravizDmxReceiver::clear_interests);
+    ClassDB::bind_method(D_METHOD("select_sacn", "enabled"), &PeravizDmxReceiver::select_sacn);
     ClassDB::bind_method(D_METHOD("start", "bind_ip", "port"), &PeravizDmxReceiver::start, DEFVAL(String("0.0.0.0")), DEFVAL(6454));
     ClassDB::bind_method(D_METHOD("stop"), &PeravizDmxReceiver::stop);
     ClassDB::bind_method(D_METHOD("is_running"), &PeravizDmxReceiver::is_running);
@@ -36,6 +38,17 @@ PeravizDmxReceiver::PeravizDmxReceiver()
 // Constructs the Godot-facing DMX receiver wrapper.
 PeravizDmxReceiver::~PeravizDmxReceiver() {
     stop();
+}
+
+// Keep the Godot object stable while retiring the old worker and all session state.
+void PeravizDmxReceiver::select_sacn(bool enabled) {
+    stop();
+    scene_states_consumed_ = 0;
+    receiver_ = enabled ? peranet::make_sacn_receiver() : peranet::make_artnet_receiver();
+    receiver_->set_monitor_capture_enabled(monitor_enabled_);
+    rx_to_native_ = {};
+    native_to_apply_ = {};
+    rx_to_apply_ = {};
 }
 
 // Starts the receiver thread and begins listening for Art-Net packets.
@@ -92,20 +105,29 @@ Dictionary PeravizDmxReceiver::get_stats() const {
     const peranet::ReceiverStats stats = receiver_->get_stats(now_us, 2000ULL * 1000ULL);
 
     Dictionary out;
+    const bool sacn = receiver_->protocol()==peranet::Protocol::Sacn;
+    out["protocol"] = sacn ? "sACN" : "Art-Net";
+    out["accepted_packets"] = int64_t(stats.accepted_packets);
+    out["terminated"] = int64_t(stats.terminated);
+    out["expired"] = int64_t(stats.expired);
+    out["rejected"] = int64_t(stats.rejected);
+    out["groups"] = int64_t(stats.groups);
+    out["failed_groups"] = int64_t(stats.failed_groups);
     out["running"] = stats.running;
-    out["accepted_artdmx_per_sec"] = static_cast<int64_t>(stats.accepted_per_second);
+    if (!sacn) out["accepted_artdmx_per_sec"] = static_cast<int64_t>(stats.accepted_per_second);
     out["packets_per_sec"] = static_cast<int64_t>(stats.accepted_per_second); // Deprecated compatibility alias.
     out["total_packets"] = static_cast<int64_t>(stats.accepted_packets); // Deprecated compatibility alias.
     out["packets_received"] = static_cast<int64_t>(stats.packets_received);
-    out["valid_artdmx_packets"] = static_cast<int64_t>(stats.valid_packets);
+    if (!sacn) out["valid_artdmx_packets"] = static_cast<int64_t>(stats.valid_packets);
     out["packets_parsed"] = static_cast<int64_t>(stats.valid_packets); // Deprecated compatibility alias.
     out["malformed_packets"] = static_cast<int64_t>(stats.packets_ignored_malformed);
     out["out_of_order_dropped"] = static_cast<int64_t>(stats.packets_dropped_out_of_order);
     out["drain_wake_count"] = static_cast<int64_t>(stats.drain_wake_count);
     out["max_datagrams_drained_per_wake"] = static_cast<int64_t>(stats.max_datagrams_drained_per_wake);
     out["overload_dropped"] = static_cast<int64_t>(0); // Deprecated compatibility alias; the drain loop does not infer packet loss.
-    out["valid_artdmx_accepted"] = static_cast<int64_t>(stats.accepted_packets);
+    if (!sacn) out["valid_artdmx_accepted"] = static_cast<int64_t>(stats.accepted_packets);
     out["frames_written"] = static_cast<int64_t>(stats.accepted_packets); // Deprecated compatibility alias.
+    out["sources_exceeded"] = int64_t(stats.sources_exceeded);
     out["source_changes"] = static_cast<int64_t>(stats.source_changes);
     out["relevant_packets"] = static_cast<int64_t>(stats.relevant_packets);
     out["irrelevant_packets"] = static_cast<int64_t>(stats.irrelevant_packets);
@@ -184,6 +206,7 @@ int PeravizDmxReceiver::pump_visual_runtime(Ref<PeravizVisualRuntime> runtime) {
 
 // Controls optional all-universe full-payload capture for the Technical Monitor.
 void PeravizDmxReceiver::set_monitor_capture_enabled(bool enabled) {
+    monitor_enabled_ = enabled;
     receiver_->set_monitor_capture_enabled(enabled);
 }
 
@@ -229,7 +252,7 @@ void PeravizDmxReceiver::append_latency(Dictionary &out, const String &prefix, c
 // Returns the latest DMX channel data for a universe as an array.
 PackedByteArray PeravizDmxReceiver::get_universe_data(int universe_id) const {
     PackedByteArray bytes;
-    if (!peraviz::dmx::input_range.map(universe_id, 0)) {
+    if (!(receiver_->protocol()==peranet::Protocol::Sacn ? peranet::sacn_universes : peranet::artnet_ports).map(universe_id, 0)) {
         return bytes;
     }
 
@@ -250,7 +273,7 @@ PackedByteArray PeravizDmxReceiver::get_universe_data(int universe_id) const {
 // Returns metadata for one universe without copying its DMX payload.
 Dictionary PeravizDmxReceiver::get_universe_metadata(int universe_id) const {
     Dictionary out;
-    if (!peraviz::dmx::input_range.map(universe_id, 0)) {
+    if (!(receiver_->protocol()==peranet::Protocol::Sacn ? peranet::sacn_universes : peranet::artnet_ports).map(universe_id, 0)) {
         return out;
     }
 
@@ -266,6 +289,14 @@ Dictionary PeravizDmxReceiver::get_universe_metadata(int universe_id) const {
     out["sequence"] = static_cast<int64_t>(metadata.sequence);
     out["content_hash"] = static_cast<int64_t>(metadata.content_hash);
     out["source_ipv4"] = static_cast<int64_t>(metadata.source_ipv4);
+    if (receiver_->protocol()==peranet::Protocol::Sacn) {
+        PackedByteArray cid;
+        for (auto byte : metadata.cid) cid.push_back(byte);
+        out["cid"] = cid.hex_encode();
+        out["source_name"] = String::utf8(metadata.name.data());
+        out["priority"] = int64_t(metadata.priority);
+        out["sources"] = int64_t(metadata.source_count);
+    }
     out["source_port"] = static_cast<int64_t>(metadata.source_port);
     return out;
 }

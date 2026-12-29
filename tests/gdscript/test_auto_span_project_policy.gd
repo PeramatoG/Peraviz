@@ -98,6 +98,69 @@ func _run() -> void:
 	test.check(controller.get_auto_span_policy() == "auto_safe" and panel.selector.selected == 1,"Reset restores automatic-safe project policy")
 	test.check(FileAccess.get_sha256(source) == archive_hash,"GUI, playback and persistence preserve the exact source MVR archive")
 	test.check(controller._dmx_receiver.get_stats().get("production_raw_bridge_bytes", -1) == 0,"Loopback playback keeps DMX payloads native")
+	controller._protocol_picker.select(1)
+	controller._protocol_picker.item_selected.emit(1)
+	await _settle()
+	var ip_picker: OptionButton = controller._ip_picker
+	for index in ip_picker.item_count:
+		if ip_picker.get_item_metadata(index) == "127.0.0.1":
+			ip_picker.select(index)
+			ip_picker.item_selected.emit(index)
+			break
+	await _settle()
+	test.check(controller.is_dmx_enabled() and controller.get_universe_offset() == 0, "Switch to sACN with independent default offset")
+	test.check(controller._ip_picker.get_selected_metadata() == "127.0.0.1", "Loopback interface selected")
+	controller._dmx_receiver.set_monitor_capture_enabled(true)
+	controller._on_dmx_monitor_pressed()
+	var acn := PacketPeerUDP.new()
+	test.check(acn.connect_to_host("127.0.0.1",5568) == OK, "sACN loopback")
+	var packet := PackedByteArray([0,16,0,0,65,83,67,45,69,49,46,49,55,0,0,0])
+	packet.resize(638)
+	for start in [16,38,115]:
+		packet[start] = 112 | ((638 - start) >> 8)
+		packet[start + 1] = (638 - start) & 255
+	packet[21] = 4
+	packet[37] = 5
+	packet[43] = 2
+	packet[44] = 65
+	packet[108] = 100
+	packet[114] = 2
+	packet[117] = 2
+	packet[118] = 161
+	packet[122] = 1
+	packet[123] = 2
+	packet[124] = 1
+	packet[135] = 255
+	test.check(acn.put_packet(packet) == OK, "Send sACN green")
+	await create_timer(0.08).timeout
+	await _settle()
+	var green := _material("other",0)
+	test.check(green.size() == 4 and green[1] > 0.99 and green[0] < 0.01, "Fresh sACN replaces old Art-Net in production presentation")
+	var rx = controller._dmx_receiver
+	test.check(rx.get_universe_metadata(2).get("source_name") == "A" and rx.get_universe_data(2).size() == 512, "Technical Monitor sACN capture")
+	test.check(rx.get_stats().production_raw_bridge_bytes == 0 and not rx.get_stats().has("valid_artdmx_accepted"), "Protocol-neutral sACN stats")
+	controller.set_universe_offset(63997)
+	await _settle()
+	packet[113] = 249
+	packet[114] = 255
+	packet[135] = 0
+	packet[134] = 255
+	acn.put_packet(packet)
+	await create_timer(0.08).timeout
+	await _settle()
+	test.check(_material("other",0) == other_before and not rx.get_universe_metadata(63999).is_empty(), "High sACN universe drives production rendering")
+	var sacn_path := ProjectSettings.globalize_path("user://sacn_settings.pvz")
+	var sacn_saved: Dictionary = app._project_archive.save_project(sacn_path,source,"test",app._visual_settings,app._collect_dmx_project_settings(),{})
+	test.check(sacn_saved.get("ok",false), "Save sACN settings")
+	var sacn_opened: Dictionary = app._project_archive.open_project(sacn_path)
+	var settings: Dictionary = sacn_opened.get("dmx_settings",{})
+	test.check(settings.input_protocol == "sacn" and settings.sacn_offset == 63997 and settings.universe_offset == -1, "PVZ retains independent protocol settings")
+	await controller._change_input(false, "0.0.0.0")
+	test.check(controller.get_universe_offset() == -1 and rx.get_universe_data(2).is_empty() and controller.is_dmx_enabled(), "Art-Net restored without sACN payloads")
+	_send(peer,1,second)
+	await _settle()
+	test.check(rx.get_stats().valid_artdmx_accepted > 0, "Art-Net resumes after switching")
+	acn.close()
 	controller.stop_dmx()
 	peer.close()
 	opened["source_path"] = ProjectSettings.globalize_path("user://automatic_policy.pvz")

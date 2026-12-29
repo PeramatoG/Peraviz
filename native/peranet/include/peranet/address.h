@@ -17,4 +17,5 @@ struct UniverseRange {
 };
 
 inline constexpr UniverseRange artnet_ports{0, 0x7fff};
+inline constexpr UniverseRange sacn_universes{1, 63999};
 } // namespace peranet
