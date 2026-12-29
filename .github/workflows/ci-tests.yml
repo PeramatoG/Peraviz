@@ -21,6 +21,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  windows-peranet:
+    name: Windows PeraNet Debug
+    if: inputs.cache_warm != true
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Configure standalone PeraNet with MSVC
+        run: cmake -S native/peranet -B out/peranet -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON -DCMAKE_CXX_COMPILER=cl
+      - name: Build PeraNet and test executables
+        run: cmake --build out/peranet --parallel 4
+      - name: Run PeraNet tests
+        run: ctest --test-dir out/peranet --output-on-failure --timeout 90
+
   linux-debug:
     name: Linux Debug
     runs-on: ubuntu-24.04
