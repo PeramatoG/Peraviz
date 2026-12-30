@@ -77,11 +77,10 @@ the existing transformed imported mesh AABBs, with a minimum 2000 m size and 20 
 margin on each horizontal side, without a maximum size cap. Its center follows the
 world bounds, including off-origin scenes. Imported transforms and
 `IMPORTED_CONTENT_SCALE` remain untouched. The plane resource is local to each scene
-instance. For imports, its height is 5 cm below the lower of world zero and the
-lowest imported bound, avoiding coplanar overlap with imported floors; the fallback
-may therefore be well below a scene with basements. This is a conservative bounds
-policy, not semantic floor detection or automatic hiding of imported floors. It
-cannot repair overlapping floors within the MVR itself. Extreme coordinate offsets
+instance. The fallback receiver stays at MVR Z = 0 (Godot Y = 0).
+Imported bounds control horizontal placement and coverage only. Geometry below zero
+can be hidden by the receiver and imported coplanar floors can overlap it.
+Extreme coordinate offsets
 and very large scenes still require a graphical precision check.
 
 The original near plane is retained pending close-up comparison: 0.1 m could clip

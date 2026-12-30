@@ -59,7 +59,7 @@ func run() -> void:
 	test.check(imported.transform == original, "Bounds/ground fitting preserves imported local transform")
 	test.check(absf(ground.global_position.x - imported.global_position.x) < 1.0, "Ground follows off-origin scene")
 	test.check(material.get_shader_parameter("stage_min").x < imported.global_position.x and material.get_shader_parameter("stage_max").x > imported.global_position.x, "Off-origin imported show protected from horizon tint")
-	test.check(ground.global_position.y < app._loaded_bounds.position.y, "Ground remains below imported floor")
+	test.check(is_zero_approx(ground.global_position.y), "Ground remains at MVR Z zero despite underground geometry")
 	preload("res://scripts/rendering/ambient_ground.gd").fit(ground, AABB(Vector3(-3000, 0, 8000), Vector3(30000, 10, 40000)), true)
 	test.check((ground.mesh as PlaneMesh).size == Vector2(30040, 40040), "Large stages are covered without size cap")
 	app._set_has_loaded_bounds(false)

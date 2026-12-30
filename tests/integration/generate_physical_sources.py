@@ -52,12 +52,25 @@ def generate(path):
         (beam("Tinted", 'ColorTemperature="3200"'), dim+channel(2,"Tint")),
         (beam("TintFilter", 'ColorTemperature="3200"'), dim+channel(2,"Tint",extra='Filter="Half"')),
     ]
+    bank = '<PhysicalDescriptions><Filters>' + ''.join(
+        f'<Filter Name="{name}" Color="{color}"><Measurement Physical="100" Transmission="0"/></Filter>'
+        for name, color in [('C','0.139,0.1355,12.21'), ('M','0.3195,0.1054,11.14'),
+                            ('Y','0.4588,0.5332,85.47'), ('Warm','0.423,0.399,50'),
+                            ('White','0.31,0.32,100.000015')]) + '</Filters></PhysicalDescriptions>'
+    cmy = ''.join(channel(i, "ColorSub_"+name, extra=f'Filter="{name}"') for i,name in enumerate("CMY",2))
+    cases += [(beam("Hybrid", kind="Spot"), dim+cmy+channel(5,"CTO",extra='Filter="Warm"',low=8000,high=3200)),
+              (beam("Opaque"), dim+cmy)]
     fixtures = []
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as mvr:
         for i, (members, controls) in enumerate(cases):
             cell = beam("Cell", 'ColorTemperature="3090"') if "GeometryReference" in members else ""
             alt = f'<DMXMode Name="Fixed" Geometry="Root"><DMXChannels>{dim}</DMXChannels></DMXMode>'
-            xml = f"""<GDTF DataVersion="1.2"><FixtureType Name="Source{i}">{photos}
+            physical = photos
+            if 'Name="Hybrid"' in members:
+                physical = bank
+            if 'Name="Opaque"' in members:
+                physical = bank.replace('Transmission="0"', 'Transmission="0.5"', 1)
+            xml = f"""<GDTF DataVersion="1.2"><FixtureType Name="Source{i}">{physical}
             <Models><Model Name="Lens" File="lens" Length="0.1" Width="0.1" Height="0.01"/></Models>
             <Geometries><Geometry Name="Root">{members}</Geometry>{cell}</Geometries>
             <DMXModes><DMXMode Name="Main" Geometry="Root"><DMXChannels>{controls}</DMXChannels></DMXMode>{alt}</DMXModes>

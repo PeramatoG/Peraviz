@@ -358,3 +358,9 @@ Software Vulkan validates images, not acceptable hardware cost. Keep the effect
 opt-in until the owner compares A/H and B/J on the RTX 3070. It can add fill/depth
 bandwidth and a depth copy when shafts are shown alone. If hardware cost is material,
 retain the default reference shader and investigate a cheaper intersection model.
+
+## Soft shaft occlusion
+
+For Forward+ open Wash, Fresnel and PC shafts with intersection enabled, the existing depth read limits the closest-axis sample to the opaque receiver. A visible entry shell alone does not establish that the bright axis is in front of a wall or floor. The shader uses the view-space depth ratio along the pixel ray, including parallel rays in orthographic views. The contact feather still uses the shell distance. Surface photometry and hotspot intensity are unchanged.
+
+Run `godot --rendering-method forward_plus --script tests/manual/wash_depth_audit.gd` with a graphical display. A black wall moves from behind the shaft to 1.5 m in front of its axis, leaving 0.5 m of the column visible. The test compares center-pixel values in both projections.

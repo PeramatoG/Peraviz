@@ -97,11 +97,7 @@ void vertex() {
 	optical_position = vec3(VERTEX.x, axial * cone_height, VERTEX.z);
 	mat4 world_to_local = inverse(MODEL_MATRIX);
 	vec3 camera_local = (world_to_local * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz;
-	#ifdef PERAVIZ_EXPLICIT_EXTINCTION
 	if (PROJECTION_MATRIX[3].w > 0.5) {
-	#else
-	if (peraviz_fake_smoke_enabled && peraviz_fake_smoke_sampling_quality > 0 && PROJECTION_MATRIX[3].w > 0.5) {
-	#endif
 		vec3 ortho_local = mat3(world_to_local) * -INV_VIEW_MATRIX[2].xyz;
 		optical_ortho_forward = vec3(ortho_local.x, -ortho_local.y * (use_normalized_gobo_topology ? cone_height : 1.0), ortho_local.z);
 	}
@@ -198,14 +194,42 @@ void fragment() {
 		float offset = dot(normal, optical_position.xz / max(fragment_radius, 0.0001));
 		topology_gain = texture(gobo_coverage, vec2(offset / 3.0 + 0.5, angle / 3.14159265)).r;
 	}
-	float transverse_sq = dot(ray.xz, ray.xz);
-	float t = max(-dot(optical_camera.xz, ray.xz) / max(transverse_sq, 0.000001), 0.0);
-	if (abs(ray.y) > 0.0001) {
-		float t0 = -optical_camera.y / ray.y;
-		float t1 = (cone_height - optical_camera.y) / ray.y;
+	vec3 sample_origin = optical_camera;
+	vec3 sample_ray = ray;
+	vec3 scene_view = vec3(0.0);
+	bool has_scene_depth = false;
+	float intersection_feather = 1.0;
+	#ifdef PERAVIZ_WASH_DEPTH
+	if (wash_intersection_width > 0.0) {
+		float depth = textureLod(scene_depth, SCREEN_UV, 0.0).r;
+		// Forward+ Vulkan Reverse-Z: zero is background, NDC Z is [0,1].
+		if (depth > 0.0) {
+			vec4 scene_h = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, depth, 1.0);
+			scene_view = scene_h.xyz / scene_h.w;
+			has_scene_depth = true;
+		}
+		// In orthographic views the ray starts at this pixel on the camera plane.
+		if (PROJECTION_MATRIX[3].w > 0.5) {
+			sample_ray = optical_ortho_forward * -VERTEX.z;
+			sample_origin = optical_position - sample_ray;
+		}
+	}
+	#endif // PERAVIZ_WASH_DEPTH
+	float transverse_sq = dot(sample_ray.xz, sample_ray.xz);
+	float t = max(-dot(sample_origin.xz, sample_ray.xz) / max(transverse_sq, 0.000001), 0.0);
+	if (abs(sample_ray.y) > 0.0001) {
+		float t0 = -sample_origin.y / sample_ray.y;
+		float t1 = (cone_height - sample_origin.y) / sample_ray.y;
 		t = max(clamp(t, min(t0, t1), max(t0, t1)), 0.0);
 	}
-	vec3 sample_pos = optical_camera + ray * t;
+	#ifdef PERAVIZ_WASH_DEPTH
+	// t=1 at the shell. Both projected points share a pixel, so their view Z
+	// ratio bounds the closest-axis sample to the visible side of the receiver.
+	if (has_scene_depth) {
+		t = min(t, scene_view.z / min(VERTEX.z, -0.000001));
+	}
+	#endif // PERAVIZ_WASH_DEPTH
+	vec3 sample_pos = sample_origin + sample_ray * t;
 	float axial = clamp(sample_pos.y, 0.0, cone_height);
 	float section_radius = mix(topology_near_radius, topology_far_radius, axial / cone_height);
 	if (!use_normalized_gobo_topology) {
@@ -237,37 +261,27 @@ void fragment() {
 	if (!has_gobo_energy) { topology_gain = sqrt(max(1.0 - radius * radius, 0.0)); }
 	float medium_density = peraviz_appearance_shaft_density >= 0.0 ? peraviz_appearance_shaft_density : haze_density;
 	float density = radial * decay * tail * max(medium_density, 0.0) * intensity_response * 0.8 * gobo_transmission * topology_gain;
-	vec3 scene_view = vec3(0.0);
-	bool has_scene_depth = false;
-	float intersection_feather = 1.0;
 	#ifdef PERAVIZ_WASH_DEPTH
-	if (wash_intersection_width > 0.0) {
-		float depth = textureLod(scene_depth, SCREEN_UV, 0.0).r;
-		// Forward+ Vulkan Reverse-Z: zero is background, NDC Z is [0,1].
-		if (depth > 0.0) {
-			vec4 scene_h = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, depth, 1.0);
-			scene_view = scene_h.xyz / scene_h.w;
-			has_scene_depth = true;
-			vec4 shell_h = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, FRAGCOORD.z, 1.0);
-			vec3 shell_view = shell_h.xyz / shell_h.w;
-			// Samples share a pixel. The view-space distance is valid for both
-			// perspective and orthographic cameras, with Reverse-Z resolved above.
-			vec3 delta = scene_view - shell_view;
-			float feather = delta.z > 0.0 ? 0.0 : smoothstep(0.0, wash_intersection_width, length(delta));
-			// A shallow band behind the optical plane can be the emitting
-			// fixture itself. Release its feather near the aperture while
-			// opaque depth testing continues to occlude the complete shaft.
-			float protected_length = clamp(topology_near_radius * 2.0, 0.015, 0.20);
-			if (delta.z <= 0.0 && d < protected_length) {
-				float scene_axial = optical_position.y + dot(delta, view_to_axial);
-				float band = clamp(topology_near_radius * 0.5, 0.004, 0.025);
-				float at_origin = smoothstep(-band, -band * 0.35, scene_axial)
-					* (1.0 - smoothstep(0.0, 0.0005, scene_axial));
-				float release = at_origin * (1.0 - smoothstep(protected_length * 0.35, protected_length, d));
-				feather = mix(feather, 1.0, release);
-			}
-			intersection_feather = feather;
+	if (has_scene_depth) {
+		vec4 shell_h = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, FRAGCOORD.z, 1.0);
+		vec3 shell_view = shell_h.xyz / shell_h.w;
+		// Samples share a pixel. The view-space distance is valid for both
+		// perspective and orthographic cameras, with Reverse-Z resolved above.
+		vec3 delta = scene_view - shell_view;
+		float feather = delta.z > 0.0 ? 0.0 : smoothstep(0.0, wash_intersection_width, length(delta));
+		// A shallow band behind the optical plane can be the emitting
+		// fixture itself. Release its feather near the aperture while
+		// opaque depth testing continues to occlude the complete shaft.
+		float protected_length = clamp(topology_near_radius * 2.0, 0.015, 0.20);
+		if (delta.z <= 0.0 && d < protected_length) {
+			float scene_axial = optical_position.y + dot(delta, view_to_axial);
+			float band = clamp(topology_near_radius * 0.5, 0.004, 0.025);
+			float at_origin = smoothstep(-band, -band * 0.35, scene_axial)
+				* (1.0 - smoothstep(0.0, 0.0005, scene_axial));
+			float release = at_origin * (1.0 - smoothstep(protected_length * 0.35, protected_length, d));
+			feather = mix(feather, 1.0, release);
 		}
+		intersection_feather = feather;
 	}
 	#endif // PERAVIZ_WASH_DEPTH
 	#ifdef PERAVIZ_LOCAL_ATMOSPHERE

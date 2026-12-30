@@ -778,6 +778,12 @@ PeravizVisualRuntimeCore::CookedEmitterColor PeravizVisualRuntimeCore::cook_emit
             has_additive = true;
             continue;
         }
+        // An absolute white point in kelvin is not a fractional filter insertion.
+        const auto semantic = input.binding.semantic;
+        if (raw > 1.0f && (semantic == CompiledSemantic::Cto || semantic == CompiledSemantic::Ctb || semantic == CompiledSemantic::Ctc)) {
+            cct_kelvin = raw;
+            continue;
+        }
         if (filter_it != filter_resources_by_id_.end() && filter_it->second.valid) {
             const auto &filter = filter_it->second;
             const double pass = 1.0 + (std::clamp(filter.fallback_transmission,0.0,1.0)-1.0)*v;

@@ -29,7 +29,7 @@ func xy(v: PackedFloat32Array) -> Vector2:
 func inspect(stage: String, level: int = -1) -> void:
 	var adapter: RefCounted = app._fixture_light_apply_service._dense_adapter
 	var cells := 0
-	test.check(adapter._binding_records.size() == 29, stage + " all physical Beams")
+	test.check(adapter._binding_records.size() == 31, stage + " all physical Beams")
 	for i in adapter._binding_records.size():
 		var rec: Dictionary = adapter._binding_records[i]
 		var key: String = rec.geometry_key.get_file()
@@ -56,7 +56,11 @@ func inspect(stage: String, level: int = -1) -> void:
 		if key in ["Ambient","Lens","Black"]: test.check(v[11] == 0, label + " non-projecting")
 		if key == "RGBW" and stage == "mode": test.check(xy(v).distance_to(XY[2700]) < .004, label)
 		if stage == "setup" and key in ["RGBW","Whites","NoDimmer","Extra"]: test.check(v[10] == 0, label)
+		if key == "Hybrid" and stage == "mix":
+			test.check(xy(v).distance_to(XY[3200]) < .004 and v[10] == 1, label + " absolute linked CTO")
 		if stage == "live":
+			if key == "Hybrid": test.check(v[1] == 1 and v[2] < .05 and v[3] < .05 and v[10] > 0 and v[11] == 1, label + " red CMY")
+			if key == "Opaque": test.check(v[10] == 0 and v[11] == 0, label + " genuine zero transmission")
 			if key in ["RGBW","Whites"]: test.check(xy(v).distance_to(XY[2700]) < .004, label)
 			if key == "NoDimmer": test.check(v[1] == 1 and v[2] == 0 and v[3] == 0 and v[11] == 1, label)
 			if key == "Extra": test.check(v[1] < .1 and v[2] == 1, label)
@@ -98,7 +102,7 @@ func inspect(stage: String, level: int = -1) -> void:
 	test.check(cells == 2, stage + " GeometryReference instances")
 
 func publish(level: int) -> void:
-	for i in 26: packet[18+i*8] = level
+	for i in 28: packet[18+i*8] = level
 	test.check(peer.put_packet(packet) == OK, "Publish ArtDMX")
 	await create_timer(0.08).timeout
 	for i in 15: await process_frame
@@ -120,8 +124,14 @@ func run() -> void:
 	packet.resize(530)
 	for i in [14,15]: packet[18+i*8+4] = 255
 	for i in [16,17,18,19,20,22,24,25]: packet[18+i*8+1] = 255
+	for i in [26,27]:
+		packet[18+i*8+2] = 255
+		packet[18+i*8+3] = 255
 	await publish(255)
 	inspect("live",255)
+	packet[18+26*8+2] = 0
+	packet[18+26*8+3] = 0
+	packet[18+26*8+4] = 255
 	packet[18+14*8+4] = 0
 	packet[18+14*8+1] = 255
 	packet[18+14*8+3] = 255

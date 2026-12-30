@@ -104,8 +104,9 @@ bool parse_color_cie_value(const std::string &raw, PhysicalColorCIE &out) {
     for (char &ch : value) if (ch == ',' || ch == ';') ch = ' ';
     std::istringstream stream(value);
     if (!(stream >> out.x >> out.y >> out.Y) || !(stream >> std::ws).eof() ||
-            out.x + out.y > 1.000001 || out.Y > 100.0) return false;
-    if (out.Y > 1.0) out.Y *= 0.01;
+            out.x + out.y > 1.000001 || out.Y > 100.0001) return false;
+    // Allow float export roundoff at 100 percent without amplifying the source.
+    if (out.Y > 1.0) out.Y = std::min(out.Y, 100.0) * 0.01;
     out.valid = std::isfinite(out.x) && std::isfinite(out.y) && std::isfinite(out.Y) && out.x >= 0.0 && out.y > 0.0 && out.Y >= 0.0;
     return out.valid;
 }

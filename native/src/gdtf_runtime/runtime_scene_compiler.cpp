@@ -932,6 +932,11 @@ runtime::CompiledRuntimeScene compile_runtime_scene(const std::vector<SceneModel
         const int wire_universe = dmx::map_input(base_universe, universe_offset).value();
         auto resources_it = physical_resources.find(cache_key);
         if (resources_it == physical_resources.end()) {
+            if (has_placeholder_filter_bank(fixture_type)) {
+                out.diagnostics.push_back({"PVZ-GDTF-FILTER-BANK-ZERO", "warning",
+                    "Every visible filter reports only zero transmission at full insertion without a spectrum. Linked channels use normalized ColorCIE Y.",
+                    patch.gdtf_path});
+            }
             auto resources=compile_physical_resource_templates(fixture_type);
             resources_it = physical_resources.emplace(cache_key, std::move(resources)).first;
         }

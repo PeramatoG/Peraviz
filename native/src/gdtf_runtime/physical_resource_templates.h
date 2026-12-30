@@ -6,6 +6,17 @@
 
 namespace peraviz::gdtf_runtime {
 using PhysicalResourceTemplates = std::pair<std::vector<runtime::CompiledEmitterResource>, std::vector<runtime::CompiledFilterResource>>;
+// Recognize exporters that write a placeholder zero across an entire visible
+// filter bank. A single blackout, a curve or spectral data must remain authoritative.
+inline bool has_placeholder_filter_bank(const CompiledGdtfFixtureType &type) {
+    return type.filters.size() >= 3 && std::all_of(type.filters.begin(), type.filters.end(), [](const PhysicalFilterResource &filter) {
+        if (!filter.color.valid || filter.color.Y <= 0.0 || filter.measurements.size() != 1) return false;
+        const auto &m = filter.measurements.front();
+        return m.physical_state == ParsedNumericState::Valid && m.physical_percent == 100.0 &&
+               m.transmission_state == ParsedNumericState::Valid && m.transmission == 0.0 && m.spectral_points.empty();
+    });
+}
+
 // Integrates immutable spectra and fallback colors once per selected definition;
 // resource IDs remain definition-local until the scene compiler binds each fixture UUID.
 inline PhysicalResourceTemplates compile_physical_resource_templates(const CompiledGdtfFixtureType &fixture_type) {
@@ -53,6 +64,7 @@ inline PhysicalResourceTemplates compile_physical_resource_templates(const Compi
         compiled.valid = xyz.valid;
         resources.first.push_back(std::move(compiled));
     }
+    const bool placeholder_bank = has_placeholder_filter_bank(fixture_type);
     for (const PhysicalFilterResource &filter : fixture_type.filters) {
         runtime::CompiledFilterResource compiled;
         compiled.resource_id = filter.id;
@@ -78,7 +90,7 @@ inline PhysicalResourceTemplates compile_physical_resource_templates(const Compi
         compiled.fallback_transmission = compiled.color.valid ? compiled.color.Y : 1.0;
         for (size_t n=compiled.measurements.size(); n>0; --n) {
             const auto &cm = compiled.measurements[n-1];
-            if (filter.measurements[n-1].transmission_state == ParsedNumericState::Valid) {
+            if (!placeholder_bank && filter.measurements[n-1].transmission_state == ParsedNumericState::Valid) {
                 compiled.fallback_transmission = cm.transmission;
                 transmission = true;
             }

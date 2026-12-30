@@ -1,5 +1,6 @@
 # Peraviz v0.x.x
 
+- Restored MAC Axiom Hybrid output for GDTFs with contradictory filter measurements and absolute temperature controls. The fallback floor stays at stage zero. Forward+ soft shafts with intersection enabled stop sampling behind opaque receivers.
 - Fixed white sources now follow each GDTF Beam’s EmitterSpectrum or ColorTemperature, including dimmer-only fixtures. Linked emitters and filters retain their physical color through native playback. Temperature controls set the resulting white point.
 - Fixed beams without DMX Zoom widening or narrowing to 25° on the first DMX update. Each emitter keeps its GDTF aperture, including fixtures with a shared dimmer and multiple beam widths.
 - Choose Art-Net or sACN in DMX connection. Select the local IPv4 interface, keep independent project offsets and inspect sACN sources and multicast groups in Technical Monitor. [Setup and limitations](sacn.md).
@@ -91,7 +92,7 @@
 
 - Refined the ambient theatre baseline with a 20000 m minimum opaque matte grey ground while preserving the original day/night sky, adaptive off-origin coverage and optical receiving. Removed the temporary studio-background default and selector; saved temporary studio flags cannot disable the sky. Removed ineffective legacy rendering keys without changing effective fixture atlas/fog defaults. Extended the same audit with shadow/geometry/material/LOD isolation, targeted camera views and optional GPU timing. Shadow aliasing and flat-surface noise remain pending controlled Windows graphical comparisons.
 
-- Added a conservative ambient rendering baseline: SMAA at native resolution, Soft Medium directional shadows without default PCSS, and SSAO disabled across environment quality presets. The fallback ground no longer casts shadows and follows imported world bounds below imported floors. Import transforms, shadow range and optical settings are preserved. Added reversible rendering comparisons and headless regression coverage; graphical quality and target GPU costs remain unverified. See `docs/rendering-quality-baseline.md`.
+- Added a conservative ambient rendering baseline: SMAA at native resolution, Soft Medium directional shadows without default PCSS, and SSAO disabled across environment quality presets. The fallback ground no longer casts shadows and uses imported bounds for horizontal coverage. Import transforms, shadow range and optical settings are preserved. Added reversible rendering comparisons and headless regression coverage; graphical quality and target GPU costs remain unverified. See `docs/rendering-quality-baseline.md`.
 
 - Added Advanced DMX Auto Span project policies: Off (strict), default Automatic — only if free, and Allow overlaps. Native setup analyzes authored footprints and all proposed continuations before admission; overlaps never suppress another fixture or alter incoming DMX. Strict fallback retains complete direct controls while omitting incomplete byte/Color/dependency groups. The policy persists in PVZ, restores before preparation and rebuilds consistently with held-state replay. MVR/GDTF sources, explicit break identities and unsupported semantic guards remain intact.
 
