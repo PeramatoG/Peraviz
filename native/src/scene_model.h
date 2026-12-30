@@ -73,6 +73,8 @@ struct SceneNode {
     bool has_luminous_flux = false;
     float luminous_flux = 10000.0F;
 
+    std::string emitter_spectrum;
+    bool invalid_temperature = false;
     bool has_color_temperature = false;
     float color_temperature = 6000.0F;
 

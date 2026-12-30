@@ -1,64 +1,49 @@
 # Uniform physical GDTF color pipeline
 
-Peraviz keeps the uniform color pipeline native: GDTF/MVR data is parsed into immutable C++ resources, compiled into target-oriented Beam color programs, evaluated in the native visual runtime, and emitted to Godot only as the existing `EmitterColor` row with renderer-ready sRGB chromaticity and linear `color_gain`.
+## Specification and production audit
 
-## Implemented standard physical paths
+The [GDTF 1.2 source](https://github.com/mvrdevelopment/spec/blob/098d3791f77f0895bd859adf01864b4826e2006f/gdtf-spec.md) defines Emitter, Filter and Measurement in tables 16–19, Beam in table 41 and ChannelFunction in table 60. The [official attribute descriptions](https://github.com/mvrdevelopment/spec/blob/098d3791f77f0895bd859adf01864b4826e2006f/gdtf_attributes_with_description.json#L1247-L1284) specify **resulting** temperature in Kelvin for CTO, CTB and CTC. The conversion, gamut limits and rendering choices below are Peraviz approximations.
 
-- GDTF `PhysicalDescriptions/Emitters/Emitter` resources are parsed with `Color`, `DominantWaveLength`, `Measurement`, `LuminousIntensity`, `InterpolationTo`, and `MeasurementPoint` spectra.
-- GDTF `PhysicalDescriptions/Filters/Filter` resources are parsed with `Color`, `Measurement`, `Transmission`, `InterpolationTo`, and `MeasurementPoint` spectra.
-- `ChannelFunction` `Emitter`, `Filter`, and `ColorSpace` links are resolved during fixture compilation to stable integer resource IDs. Invalid links produce compilation diagnostics and are not rebound by similar names.
-- Linked emitter ColorCIE data replaces generic additive RGB approximations for the affected channel. Linked filter ColorCIE/transmission data replaces CMY arithmetic for the affected channel.
-- Direct `CIE_X`, `CIE_Y`, and `CIE_Brightness` channels cook a target-level xyY result once all three components are present.
-- `CTO`, `CTB`, and `CTC` physical values are treated as resulting Kelvin values and applied natively as a bounded CCT white transform.
-- `Tint` uses linked physical filter data first. Without physical data it uses the isolated Peraviz green/magenta fallback described below.
+At main `d926ad2`, the application imported the Beam temperature but initialized static dense RGB to (1,1,1). A loopback ArtDMX capture of the synthetic MVR gave that same result for every dimmer-only source from 2700 to 8000 K. Only DMX color programs could change it. Beam.EmitterSpectrum retained a legacy wavelength lookup. The compiler cached measured XYZ but the evaluator used fallback colors. Packed setup retained resource IDs without the corresponding Emitter and Filter records. A linked half-transmission filter produced generic cyan at full gain. Direct filters could also apply CIE Y twice. The 0.04 temperature strength in load_scene.gd belongs to the legacy path without render-ready values. It cannot correct native rows.
 
-## Fallback priority
+## Source and setup
 
-Additive channels use this priority:
+* Each expanded Beam retains its selected-mode identity, emitter link, Kelvin value, temperature provenance and source method. Missing temperature uses the GDTF default 6000 K. Malformed, non-finite or non-positive values use 6000 K with an invalid-fallback warning. Positive values are retained even outside the fit range.
+* An exact Beam.EmitterSpectrum link defines the white source for subtractive mixing. Peraviz prefers the highest usable measured spectrum, then explicit CIE xy, then an approximate visible dominant wavelength. Missing or unusable named links have separate diagnostics and fall back to the blackbody. No link selects the standard blackbody directly. Neither lamp names nor manufacturers influence this selection.
+* The blackbody approximation uses the Kang et al. (2002) piecewise Planckian locus fit in CIE 1931 xy, bounded to 1667–25000 K. xyY maps to XYZ via X=xY/y and Z=(1−x−y)Y/y. The existing D65 linear sRGB matrix converts XYZ. Negative out-of-gamut channels are clipped. 6500 K blackbody and D65 differ slightly.
+* The setup manifest carries the initial renderer sRGB and gain. Dense state seeds each physical member, including emission-only None and Glow. Additive outputs start dark. Fixture reactivation resets to the binding source. Replaced modes install fresh sources while unchanged members replay held values. Static-only sources have no color consumer, synthetic channel or periodic color work.
+* Packed setup v13 includes compact numeric emitter/filter coefficients and the source for dynamic color or wheel targets. Older layouts retain their legacy defaults. Wheel-only targets start with their nominal linear base. Serial and parallel prefetch share the same color kernel. The live EmitterColor row remains sRGB plus linear gain. Godot binds the result to shafts, lens materials or MultiMesh data, Custom Footprints and enabled native lights. Control and render grouping compare resolved source values in addition to existing controls, aperture and energy checks.
 
-1. Linked Emitter measurement/spectrum when prevalidated and usable.
-2. Linked Emitter ColorCIE.
-3. Linked Emitter DominantWaveLength in the supported visible observer range.
-4. Attribute/default color approximation.
-5. Centralized Peraviz additive fallback for legacy MVP attributes.
+## Composition and energy
 
-Subtractive channels use this priority:
+1. Valid linked additive emitters supply linear contributions. Full-output spectral shape takes priority over CIE xy and dominant wavelength. Full-scale relative Y scales each characterized contribution before addition. Physical resource Y above one uses the existing percentage convention. Valid zero Y can contribute zero. A missing relative Y uses unit luminance for the characterized shape. The evaluator preserves measured candela metadata without inferring a lumen conversion or calibrating independent measurement curves.
+2. Uncharacterized R/G/B use linear primaries. RY and GY retain the existing amber and lime approximations. W uses explicit Beam temperature only without an EmitterSpectrum link, otherwise neutral RGB. WW, CW, C, M, Y, GC, BC, BM and RM require linked emitters. RGB receives no blanket Beam tint. A complete direct CIE_X/Y/Brightness overrides the mix. The RGB-without-Dimmer intensity rule is unchanged.
+3. An absolute CTO/CTB/CTC value replaces nominal white and uncharacterized W once. For arbitrary additive or direct colors the bounded approximation modulates the linear components relative to neutral RGB. Multiple active controls use the last compiled result. A linked physical filter takes precedence for its input. CMY attenuation and measured filter shape/transmission act on the resulting source. Full insertion uses measured Transmission when available, otherwise relative Y or unity. Shape is peak-normalized separately. Partial insertion interpolates shape and scalar from identity. Unlinked Tint uses the existing bounded green/magenta shift. Ordered seated wheel layers multiply the target-local base once. Wheel metadata never adds a second uniform color.
+4. Nominal source chromaticity has unit peak so temperature alone does not change nominal color gain or authored Beam lumens. This preserves existing renderer scale and does not guarantee constant perceived brightness. Additive contributions are summed in linear light. The renderer decomposition stores the maximum component as gain and encodes the remaining normalized RGB to sRGB. Wheel composition reconstructs linear color including gain before applying its layers. Exact black remains zero. Flux scales, Dimmer, shutter modulation, the existing perceptual shaft gain and user lens/surface/shaft multipliers retain separate ownership.
 
-1. Linked Filter measurement/spectrum and transmission when prevalidated and usable.
-2. Linked Filter ColorCIE and relative Y/transmission.
-3. Attribute/default color approximation.
-4. Centralized Peraviz CMY arithmetic fallback for legacy MVP attributes.
+Spectra must have finite, increasing wavelengths, non-negative energy and a usable visible result. Compilation integrates samples with trapezoidal spacing against the existing analytic CIE observer approximation. A single full-output shape and bounded RGB transmission cannot reproduce arbitrary spectral interactions. ChannelFunction ColorSpace names are parsed but custom primary transforms and gamut mapping remain unsupported. Spatial splits, temporal wheel effects, filament behavior and CRI simulation remain outside this model.
 
-Tint fallback is explicitly non-standard. It maps the evaluated physical range to a conservative green/magenta axis, preserves energy unless linked filter data says otherwise, and remains isolated so it can be replaced by a more exact future model.
+## Reproduction and hardware check
 
-## Color science
+Run `test_physical_sources.gd` under headless Godot 4.8 with Forward+ and a built extension. It generates an original MVR, sends ArtDMX, converts renderer sRGB back to xy and checks physical rows, shaft uniforms, material and footprint values. Use `PERAVIZ_NATIVE_EVALUATION=serial` and `parallel` for both evaluation paths. Existing wheel, shutter, activation and group tests exercise the shared consumers.
 
-- Physical `ColorCIE` values are parsed as CIE 1931 xyY. Emitter and Filter Y values use percentage-style normalization when authors provide values above `1.0`, preserving GDTF's relative-output/transmission meaning for Beam luminous flux context.
-- xyY converts to XYZ with `X = x * Y / y` and `Z = (1 - x - y) * Y / y`; invalid, negative, or non-finite input is rejected.
-- XYZ converts to renderer working RGB with the documented sRGB/D65 matrix.
-- Spectral measurements are validated for finite, strictly ascending wavelengths and non-negative energy, then integrated to XYZ with a deterministic repository-owned CIE 1931 observer approximation. Converted measurement XYZ values are cached in the compiled scene instead of integrated per DMX tick.
-- Dominant wavelength fallback uses the same observer path and rejects non-visible wavelengths instead of inventing visible UV colors.
-- Final linear RGB is decomposed exactly once: `gain = max(linear_r, linear_g, linear_b, 0)`. The normalized linear chromaticity is converted to nonlinear sRGB, while `color_gain` remains a separate scalar.
+On the Windows RTX 3070 machine, run `python tests/integration/generate_physical_sources.py sources.mvr` and import the result. Select Forward+ and Vector Gobo Prism. Fix the camera, exposure, atmosphere, receiver material, throw and all gains. Send Art-Net universe 0 with slots 1, 9, 17, 25, 33 and 41 equal. Capture the six sources at 64, 128 and 255, then 0 and 255 again. Check a smooth warm-to-cool progression, matching lens/shaft/footprint hues and complete blackout. Switch from Custom Footprints to native lights, reload the project and compare at the same settings. Record GPU frame times separately with the GPU profiler.
 
-## Composition order
+## Regression and CPU measurements
 
-For each exact Beam output, Peraviz composes color deterministically in this order:
+Local Linux debug validation passed all 21 native CTests. The physical source application test passed with serial and forced parallel evaluation. It checks 29 physical emitters including two GeometryReference instances, 2700/3090/3200/5600/6500/8000 K, invalid and missing data, linked spectra and CIE, warm/cool emitters, additive zero, filters, Tint and absolute corrections. The source xy tolerance is 0.004. At full insertion the synthetic filter now preserves the 3200 K source within that tolerance with gain 0.5. Blackout and recovery via Dimmer alone produced no additional color evaluations.
 
-1. Additive source composition.
-2. Direct subtractive filters and CMY fallback filters.
-3. CCT correction from CTO/CTB/CTC resulting Kelvin values.
-4. Tint physical filter or fallback correction.
-5. Ordered color-wheel layers for the same exact Beam target, sorted by compiled binding order as the deterministic fallback for ambiguous fixture ordering.
-6. Final gain/chromaticity decomposition and dirty-only `EmitterColor` emission.
+The same Godot 4.8 headless Forward+ `test_render_emitter_groups.gd` ran on main and the changed build, pinned to logical CPU 2. The grouped workload changes one RGB channel on 20 heads of 50 members over 60 ticks. The second workload uses independently addressed RGB pixels. Times are accumulated CPU-side intervals from the existing diagnostics. The first changed run captured both intervals but later exceeded the five-second asynchronous poll deadline under concurrent load. A repeat with the same CPU affinity and deadline passed. Both runs had identical work counts. The times below show the range of both runs on a shared host. They do not establish a speedup or a stable frame-time bound.
 
-The runtime stores base/source color separately from the final composed renderer color. Wheel layers update persistent target-local optical state, then the target is recomposed once so one DMX snapshot emits at most one authoritative `EmitterColor` row per Beam. `WheelSelection` rows remain metadata for selected/indexed slots and future spatial rendering; they are not a competing uniform color authority in Godot.
+| Counter or interval | d926ad2 | Physical sources |
+| --- | ---: | ---: |
+| Native inputs / targets cooked / color rows | 60000 / 60000 / 60000 | 60000 / 60000 / 60000 |
+| Renderer rows / lens material writes | 1200 / 60000 | 1200 / 60000 |
+| Color evaluation / composition (ms) | 114.44 / 122.88 | 88.04–111.36 / 114.53–117.92 |
+| Physical presentation / reduction / materials (ms) | 87.87 / 26.75 / 64.69 | 77.81–274.36 / 22.63–25.22 / 58.21–66.99 |
+| Aggregate shafts created / individual shafts / custom projectors | 20 / 0 / 1000 | 20 / 0 / 1000 |
+| Independent shafts / instanced lenses / MultiMesh nodes | 1000 / 960 / 60 | 1000 / 960 / 60 |
+| Independent dynamic shaft writes / topology rebuilds | 6000 / 0 | 6000 / 0 |
+| Independent lens packing (ms) | 3.65 | 3.02–3.68 |
 
-Godot does not receive CIE data, spectra, emitter/filter IDs, Kelvin values, Tint values, DMX ranges, or physical resource metadata.
-
-## Deferred features
-
-Spatial color-wheel split rendering on beam/lens/footprint, color-wheel motion/audio, animation wheels, prisms, HSB controls, full gamut clipping, calibrated spectral rendering, and CRI simulation remain unsupported or deferred. Bounded static seated gobo support is documented in [GDTF gobo control](GDTF_GOBO_CONTROL.md); gobo motion, moving multi-wheel composition, and surface projection remain deferred.
-
-### Color-wheel transmission compatibility
-
-For linked wheel Filters, relative spectra have shape priority, valid `Measurement.Transmission` has scalar priority, Filter ColorCIE is the shape/scalar fallback, Slot ColorCIE is used only when linked Filter data cannot be used, and open/broken data falls back to diagnosable identity. Energy is never multiplied from both ColorCIE Y and Transmission. An explicit zero normally remains black. The separately documented `PVZ-GDTF-WHEEL-FILTER-CONTRADICTORY-ZERO` Peraviz fallback applies only to a lone full-insertion zero without spectrum that conflicts with visible linked Filter and Slot ColorCIE; normalized Filter Y then supplies positive physical gain without a brightness floor.
+Allocation counts describe renderer resources, excluding general heap traffic. The native dense-state test separately checks warmed allocations. No GPU timings or hardware images were available.

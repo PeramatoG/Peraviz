@@ -204,6 +204,9 @@ int main() {
         axes.model.nodes.push_back(axis);
     }
     check(groups(axes).size()==50,"Different mechanical Axis lineages remain independent");
+    auto sources=make_rig();
+    sources.scene.beam_profiles[0].source_rgb={1,.5,.1};
+    check(groups(sources).size()==2,"Distinct nominal sources cannot share a render representative");
     auto optics=make_rig(); optics.scene.beam_profiles[0].beam_angle_deg=40;
     check(groups(optics).size()==2,"Incompatible optical angles stay in separate renderer sources");
     optics.scene.beam_profiles[0].beam_angle_deg=25.1;

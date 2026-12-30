@@ -103,7 +103,8 @@ bool parse_color_cie_value(const std::string &raw, PhysicalColorCIE &out) {
     std::string value = raw;
     for (char &ch : value) if (ch == ',' || ch == ';') ch = ' ';
     std::istringstream stream(value);
-    if (!(stream >> out.x >> out.y >> out.Y)) return false;
+    if (!(stream >> out.x >> out.y >> out.Y) || !(stream >> std::ws).eof() ||
+            out.x + out.y > 1.000001 || out.Y > 100.0) return false;
     if (out.Y > 1.0) out.Y *= 0.01;
     out.valid = std::isfinite(out.x) && std::isfinite(out.y) && std::isfinite(out.Y) && out.x >= 0.0 && out.y > 0.0 && out.Y >= 0.0;
     return out.valid;
@@ -271,9 +272,13 @@ void parse_physical_measurements(tinyxml2::XMLElement *resource, const std::stri
         if (!interpolation.empty()) parsed.interpolation_to = interpolation;
         for (tinyxml2::XMLElement *point : dmx::collect_direct_children_by_name(measurement, "measurementpoint")) {
             PhysicalSpectralPoint spectral;
-            if (read_float_attr(point, "WaveLength", "wavelength", spectral.wavelength_nm) && read_float_attr(point, "Energy", "energy", spectral.energy)) {
-                parsed.spectral_points.push_back(spectral);
+            if (read_bounded_double_attr(point, "WaveLength", "wavelength", 0, 1e9, spectral.wavelength_nm) != ParsedNumericState::Valid ||
+                    read_bounded_double_attr(point, "Energy", "energy", 0, 1e30, spectral.energy) != ParsedNumericState::Valid) {
+                parsed.spectral_points.clear();
+                fixture.diagnostics.push_back({"PVZ-GDTF-SPECTRUM-INVALID", "warning", "Malformed measurement point invalidates its spectrum.", resource_name});
+                break;
             }
+            parsed.spectral_points.push_back(spectral);
         }
         measurements.push_back(parsed);
     }

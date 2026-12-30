@@ -102,6 +102,8 @@ void PeravizVisualRuntimeCore::install_compiled_scene(const CompiledRuntimeScene
             }
         }
     }
+    std::unordered_map<int32_t,const CompiledBeamOpticalProfile *> beams;
+    for (const auto &beam : scene.beam_profiles) beams.emplace(beam.render_target_id,&beam);
     for (const CompiledColorTargetProgram &target : scene.color_targets) {
         if (target.fixture_id <= 0 || target.beam_render_target_id <= 0 || target.inputs.empty()) {
             diagnostics_.push_back({"PVZ-RUNTIME-INVALID-COLOR-TARGET", "warning", "Color target has no valid physical identity or inputs.", std::to_string(target.beam_render_target_id)});
@@ -111,6 +113,12 @@ void PeravizVisualRuntimeCore::install_compiled_scene(const CompiledRuntimeScene
         bool valid_target = true;
         ColorTargetRuntime runtime_target;
         runtime_target.target = target;
+        if (const auto it=beams.find(target.beam_render_target_id); it!=beams.end()) {
+            const auto &beam=*it->second;
+            runtime_target.nominal = beam.source_rgb;
+            if (beam.temperature_source=="explicit" && beam.emitter_spectrum.empty())
+                runtime_target.white = beam.source_rgb;
+        }
         runtime_target.inputs.reserve(target.inputs.size());
         for (const CompiledColorInputBinding &input : target.inputs) {
             auto program_it = source_programs_by_id_.find(input.source_program_id);
@@ -149,6 +157,16 @@ void PeravizVisualRuntimeCore::install_compiled_scene(const CompiledRuntimeScene
             continue;
         }
         UniverseState &universe = universes_[program_it->second.program.sources.front().universe_id];
+        // Wheel-only fixtures have no upstream Color row to populate the base.
+        if (const auto it=beams.find(binding.beam_render_target_id); it!=beams.end()) {
+            auto &base = base_color_state_by_target_[binding.beam_render_target_id];
+            const auto &rgb = it->second->source_rgb;
+            base.linear_red = rgb[0];
+            base.linear_green = rgb[1];
+            base.linear_blue = rgb[2];
+            base.gain = it->second->additive_source ? 0 : 1;
+            base.initialized = true;
+        }
         const int wheel_index = static_cast<int>(universe.wheel_bindings.size());
         universe.wheel_bindings.push_back({binding});
         universe.color_fixture_by_target.emplace(binding.beam_render_target_id,binding.fixture_id);

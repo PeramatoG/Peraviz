@@ -7,6 +7,7 @@
 #include "gdtf_runtime/resolved_dmx_addresses.h"
 #include "gdtf_runtime/shutter_compilation.h"
 #include "gdtf_runtime/physical_resource_templates.h"
+#include "gdtf_runtime/beam_source.h"
 
 #include <algorithm>
 #include <cmath>
@@ -46,6 +47,10 @@ runtime::CompiledSemantic semantic_for_attribute(const AttributeIdentity &attrib
     if (lower == "coloradd_w") return runtime::CompiledSemantic::ColorAddWhite;
     if (lower == "coloradd_ry") return runtime::CompiledSemantic::ColorAddAmber;
     if (lower == "coloradd_gy") return runtime::CompiledSemantic::ColorAddLime;
+    if (lower == "coloradd_ww" || lower == "coloradd_cw" || lower == "coloradd_c" ||
+        lower == "coloradd_m" || lower == "coloradd_y" || lower == "coloradd_gc" ||
+        lower == "coloradd_bc" || lower == "coloradd_bm" || lower == "coloradd_rm")
+        return runtime::CompiledSemantic::ColorAddLinked;
     if (lower == "cie_x") return runtime::CompiledSemantic::CieX;
     if (lower == "cie_y") return runtime::CompiledSemantic::CieY;
     if (lower == "cie_brightness") return runtime::CompiledSemantic::CieBrightness;
@@ -66,7 +71,7 @@ runtime::CompiledSemantic semantic_for_attribute(const AttributeIdentity &attrib
 
 // Returns true when the corrected color slice supports this semantic end to end.
 bool is_supported_color_semantic(runtime::CompiledSemantic semantic) {
-    return semantic == runtime::CompiledSemantic::ColorAddRed || semantic == runtime::CompiledSemantic::ColorAddGreen || semantic == runtime::CompiledSemantic::ColorAddBlue || semantic == runtime::CompiledSemantic::ColorAddWhite || semantic == runtime::CompiledSemantic::ColorAddAmber || semantic == runtime::CompiledSemantic::ColorAddLime || semantic == runtime::CompiledSemantic::ColorSubCyan || semantic == runtime::CompiledSemantic::ColorSubMagenta || semantic == runtime::CompiledSemantic::ColorSubYellow || semantic == runtime::CompiledSemantic::CieX || semantic == runtime::CompiledSemantic::CieY || semantic == runtime::CompiledSemantic::CieBrightness || semantic == runtime::CompiledSemantic::Cto || semantic == runtime::CompiledSemantic::Ctb || semantic == runtime::CompiledSemantic::Ctc || semantic == runtime::CompiledSemantic::Tint;
+    return semantic == runtime::CompiledSemantic::ColorAddLinked || semantic == runtime::CompiledSemantic::ColorAddRed || semantic == runtime::CompiledSemantic::ColorAddGreen || semantic == runtime::CompiledSemantic::ColorAddBlue || semantic == runtime::CompiledSemantic::ColorAddWhite || semantic == runtime::CompiledSemantic::ColorAddAmber || semantic == runtime::CompiledSemantic::ColorAddLime || semantic == runtime::CompiledSemantic::ColorSubCyan || semantic == runtime::CompiledSemantic::ColorSubMagenta || semantic == runtime::CompiledSemantic::ColorSubYellow || semantic == runtime::CompiledSemantic::CieX || semantic == runtime::CompiledSemantic::CieY || semantic == runtime::CompiledSemantic::CieBrightness || semantic == runtime::CompiledSemantic::Cto || semantic == runtime::CompiledSemantic::Ctb || semantic == runtime::CompiledSemantic::Ctc || semantic == runtime::CompiledSemantic::Tint;
 }
 
 // Finds a parser-owned attribute identity by ID.
@@ -165,7 +170,8 @@ void resolve_luminous_flux(runtime::CompiledRuntimeScene &out, runtime::Compiled
 }
 
 // Appends exact Beam profiles, retaining authored/default optical provenance at setup.
-void append_beam_profiles(runtime::CompiledRuntimeScene &out, const std::vector<const SceneNode *> &beams, const SceneModel::FixturePatch &patch, int32_t fixture_id) {
+void append_beam_profiles(runtime::CompiledRuntimeScene &out, const std::vector<const SceneNode *> &beams, const SceneModel::FixturePatch &patch, int32_t fixture_id,
+        const std::vector<runtime::CompiledEmitterResource> &emitters) {
     for (const SceneNode *node_ptr : beams) {
         const SceneNode &node = *node_ptr;
         runtime::CompiledBeamOpticalProfile profile;
@@ -183,7 +189,7 @@ void append_beam_profiles(runtime::CompiledRuntimeScene &out, const std::vector<
         profile.beam_radius_m = node.has_beam_radius ? node.beam_radius : profile.beam_radius_m;
         profile.throw_ratio = node.has_throw_ratio ? node.throw_ratio : profile.throw_ratio;
         profile.rectangle_ratio = node.has_rectangle_ratio ? node.rectangle_ratio : profile.rectangle_ratio;
-        profile.color_temperature = node.has_color_temperature ? node.color_temperature : profile.color_temperature;
+        resolve_beam_source(profile, node, emitters, out.diagnostics);
         profile.beam_angle_source = node.beam_angle_invalid ? "invalid-fallback" : node.has_beam_angle ? "explicit" : "gdtf-default";
         profile.field_angle_source = node.field_angle_invalid ? "invalid-fallback" : node.has_field_angle ? "explicit" : "gdtf-default";
         profile.beam_radius_source = node.has_beam_radius ? "explicit" :
@@ -295,6 +301,11 @@ void append_color_targets(runtime::CompiledRuntimeScene &scene,
         if (attribute_it == attributes_by_id.end() || geometry_it == geometries_by_id.end()) continue;
         const runtime::CompiledSemantic semantic = semantic_for_attribute(*attribute_it->second);
         if (!is_supported_color_semantic(semantic)) continue;
+        if (semantic == runtime::CompiledSemantic::ColorAddLinked && parser_program.emitter_resource_id <= 0) {
+            scene.diagnostics.push_back({"PVZ-GDTF-ADDITIVE-UNCHARACTERIZED","warning",
+                "This additive primary requires a physical Emitter.",patch.fixture_uuid+" "+parser_program.attribute_name});
+            continue;
+        }
         runtime::CompiledDmxSourceProgram runtime_program;
         runtime_program.program_id = next_program_id++;
         runtime_program.semantic = semantic;
@@ -326,7 +337,7 @@ void append_color_targets(runtime::CompiledRuntimeScene &scene,
                 target.geometry_name = beam.geometry_path;
                 target.geometry_key = beam.geometry_key;
             }
-            const bool additive = semantic == runtime::CompiledSemantic::ColorAddRed || semantic == runtime::CompiledSemantic::ColorAddGreen || semantic == runtime::CompiledSemantic::ColorAddBlue || semantic == runtime::CompiledSemantic::ColorAddWhite || semantic == runtime::CompiledSemantic::ColorAddAmber || semantic == runtime::CompiledSemantic::ColorAddLime;
+            const bool additive = semantic == runtime::CompiledSemantic::ColorAddLinked || semantic == runtime::CompiledSemantic::ColorAddRed || semantic == runtime::CompiledSemantic::ColorAddGreen || semantic == runtime::CompiledSemantic::ColorAddBlue || semantic == runtime::CompiledSemantic::ColorAddWhite || semantic == runtime::CompiledSemantic::ColorAddAmber || semantic == runtime::CompiledSemantic::ColorAddLime;
             target.additive_source = target.additive_source || additive;
             const bool valid_additive_physical = !additive || (parser_program.physical_from >= 0.0 && parser_program.physical_from <= 1.0 && parser_program.physical_to >= 0.0 && parser_program.physical_to <= 1.0);
             target.inputs.push_back({runtime_program.program_id, semantic, 0.0, !valid_additive_physical, runtime_program.emitter_resource_id, runtime_program.filter_resource_id});
@@ -936,7 +947,7 @@ runtime::CompiledRuntimeScene compile_runtime_scene(const std::vector<SceneModel
         out.fixtures.back().invert_pan=patch.invert_pan.value;out.fixtures.back().invert_tilt=patch.invert_tilt.value;
         const size_t source_program_start = out.source_programs.size();
         const size_t motion_binding_start = out.gobo_motion_bindings.size();
-        append_beam_profiles(out, beams_by_fixture[patch.fixture_uuid], patch, fixture_id);
+        append_beam_profiles(out, beams_by_fixture[patch.fixture_uuid], patch, fixture_id, resources_it->second.first);
         std::unordered_map<int32_t, std::vector<const ChannelProgram *>> programs_by_component;
         for (const ChannelProgram &program : fixture_type.channel_programs) programs_by_component[program.component_id].push_back(&program);
         const size_t property_start = out.properties.size();
@@ -979,6 +990,10 @@ runtime::CompiledRuntimeScene compile_runtime_scene(const std::vector<SceneModel
     }
     runtime::classify_additive_intensity(out);
     retain_strict_controls(out,unavailable);
+    std::unordered_set<int32_t> additive_beams;
+    for (const auto &target : out.color_targets)
+        if (target.additive_source) additive_beams.insert(target.beam_render_target_id);
+    for (auto &beam : out.beam_profiles) beam.additive_source = additive_beams.count(beam.render_target_id) != 0;
     out.strict_overflow_retained=!unavailable.empty();
     for (const auto &property : out.properties) {
         check_generated_id(generated_ids, out, property.property_id, std::to_string(property.fixture_id));

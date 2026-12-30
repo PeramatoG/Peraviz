@@ -659,7 +659,7 @@ SemanticParameter PeravizVisualRuntimeCore::semantic_parameter_for_compiled(Comp
 
 // Returns true when a compiled semantic belongs to the corrected color target slice.
 bool PeravizVisualRuntimeCore::is_color_semantic(CompiledSemantic semantic) {
-    return semantic == CompiledSemantic::ColorAddRed || semantic == CompiledSemantic::ColorAddGreen || semantic == CompiledSemantic::ColorAddBlue || semantic == CompiledSemantic::ColorAddWhite || semantic == CompiledSemantic::ColorAddAmber || semantic == CompiledSemantic::ColorAddLime || semantic == CompiledSemantic::ColorSubCyan || semantic == CompiledSemantic::ColorSubMagenta || semantic == CompiledSemantic::ColorSubYellow || semantic == CompiledSemantic::CieX || semantic == CompiledSemantic::CieY || semantic == CompiledSemantic::CieBrightness || semantic == CompiledSemantic::Cto || semantic == CompiledSemantic::Ctb || semantic == CompiledSemantic::Ctc || semantic == CompiledSemantic::Tint;
+    return semantic == CompiledSemantic::ColorAddLinked || semantic == CompiledSemantic::ColorAddRed || semantic == CompiledSemantic::ColorAddGreen || semantic == CompiledSemantic::ColorAddBlue || semantic == CompiledSemantic::ColorAddWhite || semantic == CompiledSemantic::ColorAddAmber || semantic == CompiledSemantic::ColorAddLime || semantic == CompiledSemantic::ColorSubCyan || semantic == CompiledSemantic::ColorSubMagenta || semantic == CompiledSemantic::ColorSubYellow || semantic == CompiledSemantic::CieX || semantic == CompiledSemantic::CieY || semantic == CompiledSemantic::CieBrightness || semantic == CompiledSemantic::Cto || semantic == CompiledSemantic::Ctb || semantic == CompiledSemantic::Ctc || semantic == CompiledSemantic::Tint;
 }
 
 // Returns the maximum assembled raw DMX value for an ordered source width.
@@ -739,9 +739,10 @@ bool PeravizVisualRuntimeCore::nearly_equal(float a, float b, float epsilon) { r
 
 // Selects normalized or physical color input values for the supported fallback color slice.
 float PeravizVisualRuntimeCore::color_value_from_evaluation(CompiledSemantic semantic, const EvaluationResult &evaluated) {
-    const bool unit_physical = semantic == CompiledSemantic::ColorAddRed || semantic == CompiledSemantic::ColorAddGreen || semantic == CompiledSemantic::ColorAddBlue || semantic == CompiledSemantic::ColorAddWhite || semantic == CompiledSemantic::ColorAddAmber || semantic == CompiledSemantic::ColorAddLime || semantic == CompiledSemantic::CieX || semantic == CompiledSemantic::CieY || semantic == CompiledSemantic::CieBrightness || semantic == CompiledSemantic::Tint;
+    const bool unit_physical = semantic == CompiledSemantic::ColorAddLinked || semantic == CompiledSemantic::ColorAddRed || semantic == CompiledSemantic::ColorAddGreen || semantic == CompiledSemantic::ColorAddBlue || semantic == CompiledSemantic::ColorAddWhite || semantic == CompiledSemantic::ColorAddAmber || semantic == CompiledSemantic::ColorAddLime || semantic == CompiledSemantic::CieX || semantic == CompiledSemantic::CieY || semantic == CompiledSemantic::CieBrightness || semantic == CompiledSemantic::Tint;
     if (unit_physical && evaluated.physical_value >= -1.0f && evaluated.physical_value <= 1.0f) return evaluated.physical_value;
-    if ((semantic == CompiledSemantic::Cto || semantic == CompiledSemantic::Ctb || semantic == CompiledSemantic::Ctc) && evaluated.physical_value > 0.0f) return evaluated.physical_value;
+    if (semantic == CompiledSemantic::Cto || semantic == CompiledSemantic::Ctb || semantic == CompiledSemantic::Ctc)
+        return evaluated.physical_value > 1.0f ? evaluated.physical_value : 0.0f;
     return std::clamp(evaluated.normalized_value, 0.0f, 1.0f);
 }
 
@@ -754,8 +755,9 @@ int64_t PeravizVisualRuntimeCore::wheel_physical_key(int32_t beam_target_id, int
 // Composes one complete color target once into renderer-ready sRGB plus linear gain.
 PeravizVisualRuntimeCore::CookedEmitterColor PeravizVisualRuntimeCore::cook_emitter_color(const ColorTargetRuntime &target,const float *overrides) const {
     runtime::LinearRgb add;
+    double white_level = 0;
     float sub_c = 0.0f, sub_m = 0.0f, sub_y = 0.0f;
-    std::vector<std::pair<const CompiledFilterResource *, float>> physical_filters;
+    runtime::LinearRgb transmission{1,1,1};
     bool has_additive = target.target.additive_source;
     bool has_cie_x = false, has_cie_y = false, has_cie_brightness = false;
     float cie_x = 0.0f, cie_y = 0.0f, cie_brightness = 0.0f;
@@ -777,14 +779,21 @@ PeravizVisualRuntimeCore::CookedEmitterColor PeravizVisualRuntimeCore::cook_emit
             continue;
         }
         if (filter_it != filter_resources_by_id_.end() && filter_it->second.valid) {
-            physical_filters.push_back({&filter_it->second, v});
+            const auto &filter = filter_it->second;
+            const double pass = 1.0 + (std::clamp(filter.fallback_transmission,0.0,1.0)-1.0)*v;
+            transmission.r *= pass * (1.0 + (filter.fallback_linear_r-1.0)*v);
+            transmission.g *= pass * (1.0 + (filter.fallback_linear_g-1.0)*v);
+            transmission.b *= pass * (1.0 + (filter.fallback_linear_b-1.0)*v);
             continue;
         }
         switch (input.binding.semantic) {
             case CompiledSemantic::ColorAddRed: add.r += v; has_additive = true; break;
             case CompiledSemantic::ColorAddGreen: add.g += v; has_additive = true; break;
             case CompiledSemantic::ColorAddBlue: add.b += v; has_additive = true; break;
-            case CompiledSemantic::ColorAddWhite: add.r += v; add.g += v; add.b += v; has_additive = true; break;
+            case CompiledSemantic::ColorAddWhite:
+                white_level += v;
+                has_additive = true;
+                break;
             case CompiledSemantic::ColorAddAmber: add.r += v; add.g += v * 0.45f; has_additive = true; break;
             case CompiledSemantic::ColorAddLime: add.g += v; add.r += v * 0.15f; has_additive = true; break;
             case CompiledSemantic::ColorSubCyan: sub_c = std::max(sub_c, v); break;
@@ -800,27 +809,31 @@ PeravizVisualRuntimeCore::CookedEmitterColor PeravizVisualRuntimeCore::cook_emit
             default: break;
         }
     }
-    runtime::LinearRgb linear = has_additive ? add : runtime::LinearRgb{1.0, 1.0, 1.0};
-    if (has_cie_x && has_cie_y && has_cie_brightness) {
-        linear = runtime::xyz_to_linear_srgb(runtime::cie_xyy_to_xyz({cie_x, cie_y, cie_brightness, true}));
+    // CTO/CTB/CTC specify the resulting white point. Replace nominal white once.
+    // For colored additive/direct mixtures retain their channels with a bounded neutral-relative correction.
+    const bool direct = has_cie_x && has_cie_y && has_cie_brightness;
+    runtime::LinearRgb linear{target.nominal[0],target.nominal[1],target.nominal[2]};
+    if (has_additive) linear = add;
+    if (direct) linear = runtime::xyz_to_linear_srgb(runtime::cie_xyy_to_xyz({cie_x,cie_y,cie_brightness,true}));
+    runtime::LinearRgb independent_white{target.white[0],target.white[1],target.white[2]};
+    if (cct_kelvin > 0 && std::isfinite(cct_kelvin)) {
+        const auto white = runtime::cct_to_linear_srgb(cct_kelvin);
+        independent_white = white;
+        if (!has_additive && !direct) linear = white;
+        else {
+            linear.r *= white.r;
+            linear.g *= white.g;
+            linear.b *= white.b;
+        }
     }
-    for (const auto &entry : physical_filters) {
-        const CompiledFilterResource &filter = *entry.first;
-        const double insertion = std::clamp<double>(entry.second, 0.0, 1.0);
-        const double transmission = 1.0 + (std::clamp(filter.fallback_transmission, 0.0, 1.0) - 1.0) * insertion;
-        linear.r *= transmission * (1.0 + (std::clamp(filter.fallback_linear_r, 0.0, 1.0) - 1.0) * insertion);
-        linear.g *= transmission * (1.0 + (std::clamp(filter.fallback_linear_g, 0.0, 1.0) - 1.0) * insertion);
-        linear.b *= transmission * (1.0 + (std::clamp(filter.fallback_linear_b, 0.0, 1.0) - 1.0) * insertion);
+    if (!direct && white_level > 0) {
+        linear.r += independent_white.r * white_level;
+        linear.g += independent_white.g * white_level;
+        linear.b += independent_white.b * white_level;
     }
-    linear.r *= 1.0f - std::clamp(sub_c, 0.0f, 1.0f);
-    linear.g *= 1.0f - std::clamp(sub_m, 0.0f, 1.0f);
-    linear.b *= 1.0f - std::clamp(sub_y, 0.0f, 1.0f);
-    if (cct_kelvin > 0.0f && std::isfinite(cct_kelvin)) {
-        const runtime::LinearRgb white = runtime::cct_to_linear_srgb(cct_kelvin);
-        linear.r *= white.r;
-        linear.g *= white.g;
-        linear.b *= white.b;
-    }
+    linear.r *= transmission.r * (1.0 - sub_c);
+    linear.g *= transmission.g * (1.0 - sub_m);
+    linear.b *= transmission.b * (1.0 - sub_y);
     if (has_tint) {
         const double shift = std::clamp<double>(tint_value, -1.0, 1.0) * 0.08;
         linear.g *= 1.0 + shift;

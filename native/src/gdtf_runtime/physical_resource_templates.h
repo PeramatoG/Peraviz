@@ -31,10 +31,26 @@ inline PhysicalResourceTemplates compile_physical_resource_templates(const Compi
             cm.xyz_x = xyz.x; cm.xyz_y = xyz.y; cm.xyz_z = xyz.z;
             compiled.measurements.push_back(cm);
         }
-        const runtime::CieXyz xyz = compiled.color.valid ? runtime::cie_xyy_to_xyz({compiled.color.x, compiled.color.y, compiled.color.Y, true}) : runtime::dominant_wavelength_to_xyz(compiled.dominant_wavelength_nm);
-        const runtime::LinearRgb rgb = runtime::xyz_to_linear_srgb(xyz);
-        compiled.fallback_linear_r = rgb.r; compiled.fallback_linear_g = rgb.g; compiled.fallback_linear_b = rgb.b;
-        compiled.valid = xyz.valid || !compiled.measurements.empty();
+        // Highest usable measured shape wins. Relative Y belongs to the channel, never to the Beam twice.
+        runtime::CieXyz xyz;
+        for (auto it=compiled.measurements.rbegin(); it!=compiled.measurements.rend(); ++it) {
+            if (it->has_spectrum_xyz) {
+                xyz = {it->xyz_x/it->xyz_y, 1, it->xyz_z/it->xyz_y, true};
+                break;
+            }
+        }
+        if (!xyz.valid && compiled.color.valid)
+            xyz = runtime::cie_xyy_to_xyz({compiled.color.x, compiled.color.y, 1, true});
+        if (!xyz.valid && compiled.has_dominant_wavelength) {
+            const auto sample = runtime::dominant_wavelength_to_xyz(compiled.dominant_wavelength_nm);
+            if (sample.valid && sample.y > 0) xyz = {sample.x/sample.y,1,sample.z/sample.y,true};
+        }
+        const auto rgb = runtime::xyz_to_linear_srgb(xyz);
+        const double relative = compiled.color.valid ? compiled.color.Y : 1.0;
+        compiled.fallback_linear_r = std::max(rgb.r,0.0)*relative;
+        compiled.fallback_linear_g = std::max(rgb.g,0.0)*relative;
+        compiled.fallback_linear_b = std::max(rgb.b,0.0)*relative;
+        compiled.valid = xyz.valid;
         resources.first.push_back(std::move(compiled));
     }
     for (const PhysicalFilterResource &filter : fixture_type.filters) {
@@ -56,11 +72,27 @@ inline PhysicalResourceTemplates compile_physical_resource_templates(const Compi
             cm.xyz_x = xyz.x; cm.xyz_y = xyz.y; cm.xyz_z = xyz.z;
             compiled.measurements.push_back(cm);
         }
-        const runtime::CieXyz xyz = runtime::cie_xyy_to_xyz({compiled.color.x, compiled.color.y, compiled.color.Y, compiled.color.valid});
-        const runtime::LinearRgb rgb = runtime::xyz_to_linear_srgb(xyz);
-        compiled.fallback_linear_r = rgb.r; compiled.fallback_linear_g = rgb.g; compiled.fallback_linear_b = rgb.b;
-        compiled.fallback_transmission = compiled.color.valid ? std::clamp(compiled.color.Y, 0.0, 1.0) : 1.0;
-        compiled.valid = xyz.valid || !compiled.measurements.empty();
+        // A passive filter has a relative shape and a single independent transmission scalar.
+        auto xyz = runtime::cie_xyy_to_xyz({compiled.color.x, compiled.color.y, 1, compiled.color.valid});
+        bool transmission = false;
+        compiled.fallback_transmission = compiled.color.valid ? compiled.color.Y : 1.0;
+        for (size_t n=compiled.measurements.size(); n>0; --n) {
+            const auto &cm = compiled.measurements[n-1];
+            if (filter.measurements[n-1].transmission_state == ParsedNumericState::Valid) {
+                compiled.fallback_transmission = cm.transmission;
+                transmission = true;
+            }
+            if (cm.has_spectrum_xyz) xyz = {cm.xyz_x/cm.xyz_y,1,cm.xyz_z/cm.xyz_y,true};
+            if (cm.has_spectrum_xyz || transmission) break;
+        }
+        if (xyz.valid) {
+            double peak;
+            const auto rgb = runtime::normalize_color_gain(runtime::xyz_to_linear_srgb(xyz),peak);
+            compiled.fallback_linear_r = std::max(rgb.r,0.0);
+            compiled.fallback_linear_g = std::max(rgb.g,0.0);
+            compiled.fallback_linear_b = std::max(rgb.b,0.0);
+        }
+        compiled.valid = xyz.valid || transmission;
         resources.second.push_back(std::move(compiled));
     }
     return resources;

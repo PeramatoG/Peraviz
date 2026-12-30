@@ -23,6 +23,15 @@ static void check(bool condition, const char *message) {
 static bool near(float a, float b) { return std::abs(a-b) < 0.0001f; }
 // Exercises generation identity, bounded independent updates, reset and canonical gain parity.
 int main() {
+    DensePresentationState colors;
+    check(colors.install({{1,1,25,{1,.5f,.2f,1}},{2,1,25,{.5f,.7f,1,1}}}, {{2,1,0},{2,1,1}}), "Install sources");
+    check(!colors.install_groups({0,0}), "Reject incompatible source representatives");
+    float dimmer[]={.5f,1,1,1,1};
+    colors.update_target(colors.generation(),2,1,VisualChangeDimmer,dimmer);
+    colors.invalidate_renderer();
+    colors.prepare_snapshot();
+    check(colors.render_values(0)[Blue]==.2f && colors.render_values(1)[Blue]==1 &&
+          colors.render_values(0)[ColorGain]==1, "Static source survives shared dimmer and invalidation");
     DensePresentationState optics;
     const std::vector<OutputBinding> profiles{{1,1,12},{2,1,14},{3,1,25},{4,1,18}};
     check(optics.install(profiles, {{2,1,0},{2,1,1},{2,1,2},{4,10,3}}), "Install physical apertures");

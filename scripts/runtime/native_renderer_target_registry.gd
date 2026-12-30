@@ -213,10 +213,9 @@ func reset_fixture_mode_effects(uuid: String, old_outputs: Array, reuse_geometry
 				var params: Dictionary = object.get_meta("peraviz_beam_last_params", {})
 				params["gobo_rotation_deg"] = 0.0
 				object.set_meta("peraviz_beam_last_params", params)
-				object.light_color = Color.WHITE
 				object.light_energy = 0.0
 		for entry: Dictionary in record.lens_material_targets:
-			entry.material.emission = Color.WHITE
+			entry.material.emission = record.beam_optical_profile.get("initial_source", Color.WHITE)
 			entry.material.emission_energy_multiplier = 0.0
 
 func install_mode_gobo_assets(rows: Array) -> void:
@@ -590,6 +589,8 @@ func _resolve_beam_output_record(fixture_uuid: String, emitter_node: Node3D, fal
 	var previous: Dictionary = _reusable_outputs.get(geometry_key, {})
 	if previous.get("emitter_node") == emitter_node and previous.get("beam_render_target_id") == beam_render_target_id:
 		var reused := previous.duplicate()
+		# The same physical geometry can change between additive and static modes.
+		reused["beam_optical_profile"] = profile
 		reused["presentation_control_group"] = int(profile.get("presentation_control_group", 0))
 		_beam_output_records_by_geometry_key[geometry_key] = reused
 		_beam_output_records_by_id[beam_render_target_id] = reused
@@ -757,6 +758,10 @@ func _apply_initial_optics_profile(emitter_anchors: Array, optical_profile: Dict
 		params["beam_angle"] = float(optical_profile.get("beam_angle", params.get("beam_angle", 25.0)))
 		params["field_angle"] = float(optical_profile.get("field_angle", params.get("field_angle", 0.0)))
 		params["profile_beam_angle"] = float(optical_profile.get("beam_angle", params.get("beam_angle", 25.0)))
+		if optical_profile.has("initial_source"):
+			var source: Color = optical_profile.initial_source
+			params["beam_color"] = Color(source.r, source.g, source.b)
+			light.light_color = params["beam_color"]
 		params["lens_radius"] = render_radius
 		params["render_near_radius_m"] = render_radius
 		params["official_beam_radius_m"] = float(optical_profile.get("official_beam_radius_m", params.get("official_beam_radius_m", 0.0)))
@@ -900,19 +905,19 @@ func _prepare_mesh_lens_material_targets(mesh_instance: MeshInstance3D, output_t
 		var surface_index: int = -1 if whole_override else index
 		var original_override: Material = mesh_instance.material_override if whole_override else mesh_instance.get_surface_override_material(index)
 		var material: Material = original_override if original_override != null else mesh_instance.mesh.surface_get_material(index)
-		var prepared: BaseMaterial3D = _prepare_lens_emissive_material(material)
+		var prepared: BaseMaterial3D = _prepare_lens_emissive_material(material, _profile_for_geometry_key(owner_key).get("initial_source", Color.WHITE))
 		if prepared == null: continue
 		if whole_override: mesh_instance.material_override = prepared
 		else: mesh_instance.set_surface_override_material(index, prepared)
 		output_targets.append({"mesh": mesh_instance, "surface": surface_index, "material": prepared, "individual_material": prepared, "source_material": material, "original_override": original_override, "geometry_key": owner_key, "beam_optical_profile": _profile_for_geometry_key(owner_key)})
 
-func _prepare_lens_emissive_material(material: Material) -> BaseMaterial3D:
+func _prepare_lens_emissive_material(material: Material, source: Color = Color.WHITE) -> BaseMaterial3D:
 	# Unknown shader/pass behavior keeps its authored appearance and exact fallback.
 	if material != null and (not material is BaseMaterial3D or material.next_pass != null): return null
 	var prepared: BaseMaterial3D = material.duplicate(false) as BaseMaterial3D if material != null else StandardMaterial3D.new()
 	if prepared == null: return null
 	prepared.emission_enabled = true
-	prepared.emission = Color.WHITE
+	prepared.emission = Color(source.r, source.g, source.b)
 	prepared.emission_energy_multiplier = 0.0
 	return prepared
 
