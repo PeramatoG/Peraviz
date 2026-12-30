@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <cmath>
 #include <filesystem>
 #include <functional>
 #include <fstream>
@@ -169,6 +170,21 @@ void read_beam_radius(tinyxml2::XMLElement *geometry, peraviz::SceneNode &node) 
     node.beam_radius = parsed;
 }
 
+// Keep invalid authored angles distinct from missing attributes and reject numeric prefixes.
+bool read_beam_angle(tinyxml2::XMLElement *geometry, const char *name, const char *alternate,
+                     float &value, bool &invalid) {
+    const char *raw = geometry->Attribute(name);
+    if (!raw) raw = geometry->Attribute(alternate);
+    if (!raw) return false;
+    char *end = nullptr;
+    const float parsed = std::strtof(raw, &end);
+    while (*end && std::isspace(static_cast<unsigned char>(*end))) ++end;
+    invalid = end == raw || *end || !std::isfinite(parsed) || parsed <= 0;
+    if (!invalid) value = parsed;
+    return !invalid;
+}
+
+// Parse scalar attributes outside the Beam angle contract.
 bool parse_float_attr(tinyxml2::XMLElement *node, const char *name,
                       const char *alt_name, float &out_value) {
     const char *raw = node->Attribute(name);
@@ -413,10 +429,10 @@ GdtfGeometryBuildResult build_fixture_geometry_nodes(const GdtfBuildRequest &req
                                                       node.luminous_flux);
             node.has_color_temperature = parse_float_attr(
                 geometry, "ColorTemperature", "colortemperature", node.color_temperature);
-            node.has_beam_angle = parse_float_attr(geometry, "BeamAngle", "beamangle",
-                                                   node.beam_angle);
-            node.has_field_angle = parse_float_attr(geometry, "FieldAngle", "fieldangle",
-                                                    node.field_angle);
+            node.has_beam_angle = read_beam_angle(geometry, "BeamAngle", "beamangle",
+                                                   node.beam_angle, node.beam_angle_invalid);
+            node.has_field_angle = read_beam_angle(geometry, "FieldAngle", "fieldangle",
+                                                    node.field_angle, node.field_angle_invalid);
             read_beam_radius(geometry, node);
             const char *beam_type = geometry->Attribute("BeamType");
             if (!beam_type) beam_type = geometry->Attribute("beamtype");

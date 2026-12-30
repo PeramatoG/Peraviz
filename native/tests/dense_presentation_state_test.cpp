@@ -23,6 +23,30 @@ static void check(bool condition, const char *message) {
 static bool near(float a, float b) { return std::abs(a-b) < 0.0001f; }
 // Exercises generation identity, bounded independent updates, reset and canonical gain parity.
 int main() {
+    DensePresentationState optics;
+    const std::vector<OutputBinding> profiles{{1,1,12},{2,1,14},{3,1,25},{4,1,18}};
+    check(optics.install(profiles, {{2,1,0},{2,1,1},{2,1,2},{4,10,3}}), "Install physical apertures");
+    check(!optics.install_groups({0,0,2,3}), "Different apertures cannot share a representative");
+    const auto angles = [&] {
+        for (size_t i=0;i<3;++i) {
+            const auto v=optics.render_values(i);
+            check(near(v[FullAngle],profiles[i].beam_angle) && near(v[HalfAngle],profiles[i].beam_angle/2),
+                  "Static beam aperture survives topology and dimmer rows");
+        }
+    };
+    angles();
+    float zoom[]={17,34,0.5f}, level[]={1,1,1,1,1};
+    check(optics.update_target(optics.generation(),4,10,VisualChangeZoom,zoom), "Addressed Zoom");
+    check(optics.update_target(optics.generation(),2,1,VisualChangeDimmer,level), "Shared dimmer");
+    optics.invalidate_renderer();
+    optics.prepare_snapshot();
+    angles();
+    check(near(optics.render_values(3)[FullAngle],34), "Dynamic Zoom survives invalidation");
+    const auto held=optics.capture_outputs();
+    check(optics.install({{1,1,29},{4,1,18}},{{4,10,1}}), "Mode replacement");
+    optics.restore_outputs(held,{1});
+    check(near(optics.render_values(0)[FullAngle],29) && near(optics.render_values(1)[FullAngle],34),
+          "Only unchanged emitters recover held angles");
     constexpr uint32_t count = 1095;
     std::vector<OutputBinding> outputs;
     std::vector<TargetBinding> targets;

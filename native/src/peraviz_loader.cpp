@@ -706,6 +706,8 @@ Dictionary PeravizLoader::serialize_compiled_scene(const peraviz::runtime::Compi
             optical["beam_type_explicit"] = profile.beam_type_explicit;
             optical["beam_angle_explicit"] = profile.beam_angle_explicit;
             optical["field_angle_explicit"] = profile.field_angle_explicit;
+            optical["beam_angle_source"] = String::utf8(profile.beam_angle_source.c_str());
+            optical["field_angle_source"] = String::utf8(profile.field_angle_source.c_str());
             optical["beam_angle"] = profile.beam_angle_deg;
             optical["field_angle"] = profile.field_angle_deg;
             optical["official_beam_radius_m"] = profile.beam_radius_m;

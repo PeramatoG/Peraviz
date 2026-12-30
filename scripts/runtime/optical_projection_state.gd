@@ -180,8 +180,8 @@ func apply_shaft(beam: MeshInstance3D) -> void:
 
 func diagnostic(params: Dictionary) -> String:
 	var type_source := "explicit" if bool(params.get("beam_type_explicit", false)) else "gdtf-default"
-	var beam_source := "explicit" if bool(params.get("beam_angle_explicit", false)) else "gdtf-default"
-	var field_source := "explicit" if bool(params.get("field_angle_explicit", false)) else "gdtf-default"
+	var beam_source := str(params.get("beam_angle_source", "explicit" if bool(params.get("beam_angle_explicit", false)) else "gdtf-default"))
+	var field_source := str(params.get("field_angle_source", "explicit" if bool(params.get("field_angle_explicit", false)) else "gdtf-default"))
 	var base_angle := base_beam_angle_deg
 	var source := "zoom" if not is_equal_approx(base_angle, source_full_angle_deg) else beam_source
 	var review: bool = str(params.get("beam_type", "Wash")).to_lower() == "spot" and bool(params.get("beam_type_explicit", false)) and radial_profile.anchored and radial_profile.field_ratio > 3.0

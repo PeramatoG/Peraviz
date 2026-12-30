@@ -13,6 +13,7 @@ namespace peraviz::presentation {
 struct OutputBinding {
     int32_t canonical_id = 0;
     float projected_scale = 1.0f;
+    float beam_angle = 25.0f; // Full aperture of this physical Beam before any Zoom row.
 };
 struct TargetBinding {
     int32_t section = 0;

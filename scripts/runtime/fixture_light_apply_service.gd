@@ -415,7 +415,6 @@ func apply_beam_optics(loader: Node, fixture_uuid: String, optics_target_id: int
 	if _performance_trace_enabled:
 		_visual_apply_counters["fixtures_applied"] += 1
 		_visual_apply_counters["beam_optics_rows"] += 1
-	_set_fixture_beam_angles(fixture_uuid, beam_half_angle, beam_angle)
 	var target_record: Dictionary = loader._get_native_optics_target_record(optics_target_id) if loader.has_method("_get_native_optics_target_record") else {}
 	var output_records: Array = target_record.get("beam_output_records", [])
 	var emitter_lights: Array = target_record.get("emitter_anchors", [])
@@ -428,6 +427,7 @@ func apply_beam_optics(loader: Node, fixture_uuid: String, optics_target_id: int
 		if spot == null or not is_instance_valid(spot):
 			continue
 		var desired: Dictionary = _light_desired_for(spot)
+		desired["zoom_angle"] = beam_angle
 		_update_desired_light_state(spot, float(desired.get("energy", spot.light_energy)), beam_half_angle, desired.get("color", spot.light_color), bool(desired.get("visible", false)))
 		_apply_desired_light_state(loader, spot)
 		var last_params: Dictionary = spot.get_meta("peraviz_beam_last_params", {}) if spot.has_meta("peraviz_beam_last_params") else {}
@@ -589,7 +589,7 @@ func _apply_beam_output_record(loader: Node, fixture_uuid: String, output_record
 		last_visibility_diagnostics["visual_beam_gain"] = visual_beam_gain
 	return {"lights_mutated": lights_mutated, "beams_mutated": beams_mutated, "materials_mutated": materials_mutated, "visible_light": visible_light, "visible_beam": visible_beam, "visibility_diagnostics": last_visibility_diagnostics}
 
-func _apply_intensity_to_light(loader: Node, fixture_uuid: String, light: SpotLight3D, photometric: Dictionary, changed_mask: int, dimmer_norm: float, beam_energy: float, spot_energy: float, beam_intensity: float, material_energy: float, beam_color: Color) -> Dictionary:
+func _apply_intensity_to_light(loader: Node, _fixture_uuid: String, light: SpotLight3D, photometric: Dictionary, changed_mask: int, dimmer_norm: float, beam_energy: float, spot_energy: float, beam_intensity: float, material_energy: float, beam_color: Color) -> Dictionary:
 	if not _has_projected_beam(photometric):
 		var hidden_mutations: int = _hide_beam_for_light(loader, light)
 		return {"lights_mutated": 0, "beams_mutated": hidden_mutations, "beam_visible": false, "visibility_diagnostics": {"emission_only": true}}
@@ -598,8 +598,9 @@ func _apply_intensity_to_light(loader: Node, fixture_uuid: String, light: SpotLi
 	var scaled_spot_energy: float = _scaled_projected_value(spot_energy, photometric)
 	var scaled_beam_intensity: float = _clamped_beam_intensity(_scaled_projected_value(beam_intensity, photometric))
 	var visible: bool = dimmer_norm > 0.0001 and projected_scale > 0.0 and beam_intensity > 0.000001
-	var beam_half_angle: float = _fixture_beam_half_angle(fixture_uuid)
-	var beam_angle: float = _fixture_beam_angle(fixture_uuid)
+	# Only a Zoom row addressed to this light may override its profile.
+	var beam_angle := float(_light_desired_for(light).get("zoom_angle", photometric.get("beam_angle", 25.0)))
+	var beam_half_angle := beam_angle * 0.5
 	var light_energy: float = scaled_spot_energy if scaled_spot_energy > 0.0 else scaled_beam_energy
 	_update_desired_light_state(light, light_energy, beam_half_angle, beam_color, visible and light_energy > 0.0)
 	var light_writes: int = _apply_desired_light_state(loader, light)
@@ -762,24 +763,6 @@ func _target_dimmer(target_id: int, fixture_uuid: String) -> float:
 
 func _fixture_state_key(fixture_uuid: String) -> String:
 	return "section_state:" + fixture_uuid
-
-func _fixture_state(fixture_uuid: String) -> Dictionary:
-	var key: String = _fixture_state_key(fixture_uuid)
-	if not _diagnostic_info_keys.has(key):
-		# The retired fixed row no longer supplies fixture-wide lighting/gobo state.
-		_diagnostic_info_keys[key] = {"beam_half_angle":12.5,"beam_angle":25.0}
-	return _diagnostic_info_keys[key]
-
-func _set_fixture_beam_angles(fixture_uuid: String, beam_half_angle: float, beam_angle: float) -> void:
-	var state: Dictionary = _fixture_state(fixture_uuid)
-	state["beam_half_angle"] = beam_half_angle
-	state["beam_angle"] = beam_angle
-
-func _fixture_beam_half_angle(fixture_uuid: String) -> float:
-	return float(_fixture_state(fixture_uuid).get("beam_half_angle", 12.5))
-
-func _fixture_beam_angle(fixture_uuid: String) -> float:
-	return float(_fixture_state(fixture_uuid).get("beam_angle", 25.0))
 
 func _beam_is_visible(light: SpotLight3D, fallback_intensity: float) -> bool:
 	var beam_params: Dictionary = light.get_meta("peraviz_beam_last_params", {}) if light.has_meta("peraviz_beam_last_params") else {}

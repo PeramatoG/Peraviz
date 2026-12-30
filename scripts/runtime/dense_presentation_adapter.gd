@@ -231,7 +231,12 @@ func install(loader: Node, service: RefCounted, registry: RefCounted, budget: Sc
 		signature[0].sort()
 		signature[2].sort()
 	_surface_counts = SurfacePolicy.Counters.new()
+	# Physical output order also indexes the native state, including reused mode bindings.
+	var angles := PackedFloat32Array()
 	for record in bindings["outputs"]:
+		var profile: Dictionary = record.get("beam_optical_profile", {})
+		var angle := float(profile.get("beam_angle", 25.0))
+		angles.append(angle)
 		if budget != null and not await budget.checkpoint(): return false
 		var previous: OutputHandle = reusable.get(int(record["beam_render_target_id"]))
 		if previous != null:
@@ -273,9 +278,12 @@ func install(loader: Node, service: RefCounted, registry: RefCounted, budget: Sc
 			handle.output_index = _outputs.size() - 1
 			# Resolve static defaults, params and resources once, before live snapshots.
 			if handle.projected and not light.has_meta("peraviz_beam_last_params"):
-				service._apply_visual_frame_initial_light_state(loader, light, record.get("beam_optical_profile", {}), 0.0, Color.WHITE, 0.0, 0.0, 12.5, 25.0, 0.0, 0.0)
+				service._apply_visual_frame_initial_light_state(loader, light, profile, 0.0, Color.WHITE, 0.0, 0.0, angle * 0.5, angle, 0.0, 0.0)
 			handle.realtime_visibility_known = false
 			handle.params = light.get_meta("peraviz_beam_last_params", {})
+			# Some backends defer shaft creation. Projectors still need optics before DMX.
+			if handle.projected and not handle.projection.configured:
+				handle.projection.configure(handle.params, light.get_meta("peraviz_gobo_texture") as Texture2D if light.has_meta("peraviz_gobo_texture") else null)
 			_refresh_surface_profile_count(handle)
 			handle.beam = loader._get_beam_resource_for_light(light)
 			handle.debug_axis = light.get_meta("peraviz_beam_debug_axis") as MeshInstance3D if light.has_meta("peraviz_beam_debug_axis") else null
@@ -292,7 +300,7 @@ func install(loader: Node, service: RefCounted, registry: RefCounted, budget: Sc
 			light.tree_entered.connect(handle.visibility_callback)
 			output.lights.append(handle)
 			_lights_by_id[light.get_instance_id()] = handle
-	_generation = _native.install(bindings["ids"], bindings["scales"], bindings["routes"])
+	_generation = _native.install(bindings["ids"], bindings["scales"], bindings["routes"], angles)
 	if budget != null:
 		if not await budget.checkpoint(true): return false
 		budget.phase = "aggregate_resources"

@@ -751,6 +751,8 @@ func _apply_initial_optics_profile(emitter_anchors: Array, optical_profile: Dict
 		var beam_range := clampf(float(params.get("beam_visual_length_m", params.get("beam_range", light.spot_range))), 1.0, 150.0)
 		for key in ["beam_type_explicit", "beam_angle_explicit", "field_angle_explicit"]:
 			params[key] = bool(optical_profile.get(key, false))
+		for key in ["beam_angle_source", "field_angle_source"]:
+			if optical_profile.has(key): params[key] = optical_profile[key]
 		params["beam_type"] = str(optical_profile.get("beam_type", params.get("beam_type", "Wash")))
 		params["beam_angle"] = float(optical_profile.get("beam_angle", params.get("beam_angle", 25.0)))
 		params["field_angle"] = float(optical_profile.get("field_angle", params.get("field_angle", 0.0)))

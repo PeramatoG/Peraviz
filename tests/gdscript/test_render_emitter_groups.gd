@@ -246,7 +246,10 @@ func _run() -> void:
 		await process_frame
 		quit(0 if test.failures.is_empty() else 1)
 		return
-	await _load(_generate(false))
+	await _load(_generate(false, false, false, true))
+	for output in adapter._outputs:
+		if output.lights[0].projected:
+			test.check(adapter._native.physical_values(output.index)[9] == 28.0, "Aggregate members retain authored angles before Zoom")
 	var sizes: Dictionary = adapter.diagnostics()
 	test.check(sizes["physical_outputs"] == 51 and sizes["render_rows"] == 2 and sizes["aggregated_members"] == 50, "51 canonical outputs bind one aggregate shaft plus independent emission-only row")
 	if int(sizes.get("aggregated_groups", 0)) != 1:

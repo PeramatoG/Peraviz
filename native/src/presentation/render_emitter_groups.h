@@ -12,7 +12,6 @@ struct AggregationPolicy {
     static constexpr size_t minimum_members = 3;
     static constexpr double minimum_packing_density = 0.45;
     static constexpr double maximum_direction_spread_degrees = 2.0;
-    static constexpr double maximum_angle_difference_degrees = 0.25;
     static constexpr double maximum_radius_ratio = 12.0;
 };
 struct EmitterSpatialDescriptor {

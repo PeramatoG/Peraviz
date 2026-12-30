@@ -10,6 +10,24 @@ The GDTF Beam geometry origin is the rendered beam origin, normally the lens/out
 
 [Official GDTF 1.2 Beam attributes](https://gdtf-share.com/help/developers/gdtf_1_2/file-format-definition/index.html#geometry-type-beam)
 
+## Static apertures and DMX Zoom
+
+[Table 41 of the official GDTF 1.2 source](https://github.com/mvrdevelopment/spec/blob/098d3791f77f0895bd859adf01864b4826e2006f/gdtf-spec.md#user-content-table-41) gives independent defaults of 25° for both angles, 0.05 m for the radius and Wash for the type. The selected mode keeps one profile per physical Beam. Missing angles use `gdtf-default`. Valid authored angles use `explicit`. Peraviz flags malformed, non-finite or non-positive angles and labels the replacement 25° value `invalid-fallback`. The rendering limits, [radial fit](vector-light-profile.md), finite-source correction and measured lens fallback are Peraviz approximations. The outer support cone can extend beyond both photometric angles.
+
+Run `tests/gdscript/test_static_photometry.gd` headlessly with the native extension built. The test generates an MVR, loads the application scene and sends ArtDMX on loopback. On main at `ab138ee`, the setup manifest and initial projection were correct. Every dense output already held 12.5° half / 25° full. On first publication, topology replay passed that full angle to the renderer. The radial model then scaled the field from the wrong beam width. Static outputs receive no Zoom row to correct this.
+
+| Synthetic Beam | Setup beam / field (°) | First DMX before (°) | First DMX after (°) |
+| --- | ---: | ---: | ---: |
+| Wash CP60 | 12 / 20 | 25 / 40.803 | 12 / 20 |
+| Wash CP61 | 14 / 23 | 25 / 40.341 | 14 / 23 |
+| Wash CP62 | 25 / 39 | 25 / 39 | 25 / 39 |
+| Spot D | 9 / 15 | 25 / 40.695 | 9 / 15 |
+| Spot E | 32 / 45 | 25 / 35.515 | 32 / 45 |
+
+The Wash radii stayed at 0.0887 m. The two Spots share a dimmer. Another fixture combines a fixed 14° / 23° beam with a 16-bit Zoom on a separate 18° / 30° beam. At DMX 0x8000 the latter resolves to 30.00046° / 48.77°.
+
+Installation now seeds both dense angles from the physical output profile before snapshot preparation. Only addressed Zoom changes override them. Unchanged outputs can replay held values while a replaced mode starts from its own profile. The script compatibility path stores Zoom per light. Shared controls retain physical output bindings, and render representatives require matching beam and field angles, type, aperture and Zoom authority. Vector Gobo Prism, Custom Footprints and native projectors continue to derive geometry from the shared optical projection. No extra DMX rows or per-frame profile evaluation are required.
+
 ## Peraviz visual length
 
 `beam_visual_length_m` is a Peraviz-specific renderer setting, not a GDTF property. It defaults to 75 m and is clamped to the supported 1-150 m range. `BeamRadius` controls only the near aperture. Zoom changes the full angle and far spread only; Dimmer changes intensity and visibility only.
