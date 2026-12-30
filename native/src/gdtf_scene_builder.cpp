@@ -170,8 +170,8 @@ void read_beam_radius(tinyxml2::XMLElement *geometry, peraviz::SceneNode &node) 
     node.beam_radius = parsed;
 }
 
-// Keep invalid authored angles distinct from missing attributes and reject numeric prefixes.
-bool read_beam_angle(tinyxml2::XMLElement *geometry, const char *name, const char *alternate,
+// Keep invalid authored optical values distinct from missing attributes and reject numeric prefixes.
+bool read_positive_scalar(tinyxml2::XMLElement *geometry, const char *name, const char *alternate,
                      float &value, bool &invalid) {
     const char *raw = geometry->Attribute(name);
     if (!raw) raw = geometry->Attribute(alternate);
@@ -427,11 +427,11 @@ GdtfGeometryBuildResult build_fixture_geometry_nodes(const GdtfBuildRequest &req
         if (lower_ascii(geometry_tag) == "beam") {
             node.has_luminous_flux = parse_float_attr(geometry, "LuminousFlux", "luminousflux",
                                                       node.luminous_flux);
-            node.has_color_temperature = parse_float_attr(
-                geometry, "ColorTemperature", "colortemperature", node.color_temperature);
-            node.has_beam_angle = read_beam_angle(geometry, "BeamAngle", "beamangle",
+            node.has_color_temperature = read_positive_scalar(
+                geometry, "ColorTemperature", "colortemperature", node.color_temperature, node.invalid_temperature);
+            node.has_beam_angle = read_positive_scalar(geometry, "BeamAngle", "beamangle",
                                                    node.beam_angle, node.beam_angle_invalid);
-            node.has_field_angle = read_beam_angle(geometry, "FieldAngle", "fieldangle",
+            node.has_field_angle = read_positive_scalar(geometry, "FieldAngle", "fieldangle",
                                                     node.field_angle, node.field_angle_invalid);
             read_beam_radius(geometry, node);
             const char *beam_type = geometry->Attribute("BeamType");
@@ -450,6 +450,7 @@ GdtfGeometryBuildResult build_fixture_geometry_nodes(const GdtfBuildRequest &req
                 emitter_spectrum = geometry->Attribute("emitterspectrum");
             }
             if (emitter_spectrum) {
+                node.emitter_spectrum = emitter_spectrum;
                 auto emitter_it = emitter_wavelength_by_name.find(emitter_spectrum);
                 if (emitter_it != emitter_wavelength_by_name.end()) {
                     node.has_dominant_wavelength = true;

@@ -93,12 +93,11 @@ Dictionary PeravizPresentationState::apply_fixture_activation(const Ref<PeravizV
     if (!runtime->set_fixture_activation(resolved,receiver)) return {};
     deferred_domains_=runtime->native_core().held_domain_replay();
     constexpr float dimmer[5]={};
-    constexpr float color[4]={1,1,1,1};
     for (int64_t i=0;i<outputs.size();++i) {
         const uint32_t index=uint32_t(outputs[i]);
         shutters_.suspend(index);
         state_.update(uint64_t(generation),index,2,peraviz::runtime::VisualChangeBeamTopology,dimmer);
-        state_.update(uint64_t(generation),index,3,peraviz::runtime::VisualChangeColor,color);
+        state_.update(uint64_t(generation),index,3,peraviz::runtime::VisualChangeColor,state_.bindings()[index].source.data());
     }
     state_.prepare_snapshot();
     projection_.prepare(state_);

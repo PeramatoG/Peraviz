@@ -30,7 +30,7 @@ public:
     bool apply_document_mode(const Ref<PeravizVisualRuntime> &runtime, int64_t generation,
                              PeravizLoader *loader, const Ref<PeravizMvrDocument> &document, uint64_t command_token,bool suspended);
     int64_t install(const PackedInt32Array &ids, const PackedFloat32Array &scales, const PackedInt32Array &routes,
-        const PackedFloat32Array &angles = PackedFloat32Array());
+        const PackedFloat32Array &angles = PackedFloat32Array(), const PackedFloat32Array &sources = PackedFloat32Array());
     bool install_groups(const PackedInt32Array &representatives);
     bool install_render_rows(const PackedInt32Array &membership, const PackedInt32Array &classes);
     bool install_materials(const Array &rids, const PackedInt32Array &owners, const PackedFloat32Array &scales, const PackedInt32Array &routes);

@@ -25,7 +25,7 @@ void PeravizPresentationState::_bind_methods() {
     ClassDB::bind_method(D_METHOD("apply_document_patch", "runtime", "generation", "loader"), &PeravizPresentationState::apply_document_patch);
     ClassDB::bind_method(D_METHOD("apply_fixture_activation","runtime","receiver","generation","changes","outputs"),&PeravizPresentationState::apply_fixture_activation);
     ClassDB::bind_method(D_METHOD("set_fixture_inversions","runtime","generation","triples"),&PeravizPresentationState::set_fixture_inversions);
-    ClassDB::bind_method(D_METHOD("install", "ids", "scales", "routes", "angles"), &PeravizPresentationState::install, DEFVAL(PackedFloat32Array()));
+    ClassDB::bind_method(D_METHOD("install", "ids", "scales", "routes", "angles", "sources"), &PeravizPresentationState::install, DEFVAL(PackedFloat32Array()), DEFVAL(PackedFloat32Array()));
     ClassDB::bind_method(D_METHOD("replay_presentation_gains", "shafts", "surfaces", "surface_gain", "trace"), &PeravizPresentationState::replay_presentation_gains);
     ClassDB::bind_method(D_METHOD("invalidate_renderer"), &PeravizPresentationState::invalidate_renderer);
     ClassDB::bind_method(D_METHOD("install_groups", "representatives"), &PeravizPresentationState::install_groups);
@@ -63,16 +63,19 @@ void PeravizPresentationState::_bind_methods() {
 }
 // Installs canonical physical routes; renderer-sized buffers are allocated only after render setup.
 int64_t PeravizPresentationState::install(const PackedInt32Array &ids, const PackedFloat32Array &scales, const PackedInt32Array &routes,
-        const PackedFloat32Array &angles) {
+        const PackedFloat32Array &angles, const PackedFloat32Array &sources) {
     retire_async(false); clear_beams(); clear_lenses(); clear_footprints();
     const String mode=OS::get_singleton()->get_environment("PERAVIZ_NATIVE_EVALUATION");
     async_disabled_=mode=="serial"; async_forced_=mode=="parallel";
     displayed_physical_.clear(); held_renderer_.clear(); held_renderer_valid_.clear(); gain_rows_.clear(); deferred_domains_={}; resume_pending_=false;
-    if (ids.size()!=scales.size() || (!angles.is_empty() && angles.size()!=ids.size()) || routes.size()%3!=0) return -1;
+    if ((!sources.is_empty() && sources.size()!=ids.size()*4) || ids.size()!=scales.size() || (!angles.is_empty() && angles.size()!=ids.size()) || routes.size()%3!=0) return -1;
     std::vector<OutputBinding> outputs;
     std::vector<TargetBinding> targets;
     outputs.reserve(ids.size()); targets.reserve(routes.size()/3);
-    for (int64_t i=0;i<ids.size();++i) outputs.push_back({ids[i],scales[i],angles.is_empty()?25.0f:angles[i]});
+    for (int64_t i=0;i<ids.size();++i) {
+        outputs.push_back({ids[i],scales[i],angles.is_empty()?25.0f:angles[i]});
+        if (!sources.is_empty()) std::copy_n(sources.ptr()+4*i,4,outputs.back().source.begin());
+    }
     for (int64_t i=0;i<routes.size();i+=3) targets.push_back({routes[i],routes[i+1],uint32_t(routes[i+2])});
     if (!state_.install(outputs,targets)) return -1;
     shutters_.install(outputs);

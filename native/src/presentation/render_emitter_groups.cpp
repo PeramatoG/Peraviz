@@ -59,7 +59,7 @@ bool compatible(const runtime::CompiledRuntimeScene &scene, const runtime::Compi
         const std::vector<std::vector<int32_t>> *zooms, size_t ai, size_t bi) {
     return x.reliable && y.reliable && a.fixture_id == b.fixture_id && x.anchor_geometry_key == y.anchor_geometry_key &&
         x.axis_lineage == y.axis_lineage && x.shutter_authority == y.shutter_authority && a.beam_type == b.beam_type && a.beam_angle_explicit == b.beam_angle_explicit &&
-        a.field_angle_explicit == b.field_angle_explicit && a.color_temperature == b.color_temperature &&
+        a.field_angle_explicit == b.field_angle_explicit && a.color_temperature == b.color_temperature && a.source_rgb == b.source_rgb &&
         a.beam_angle_deg == b.beam_angle_deg && a.field_angle_deg == b.field_angle_deg &&
         a.beam_radius_m == b.beam_radius_m &&
         (zooms ? (*zooms)[ai] == (*zooms)[bi] : zoom_authority(scene,a) == zoom_authority(scene,b)) && dot(x.direction,y.direction) >= std::cos(AggregationPolicy::maximum_direction_spread_degrees*3.141592653589793/180.0);

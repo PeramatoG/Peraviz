@@ -1,6 +1,7 @@
 #include "runtime/compiled_runtime_scene_codec.h"
 
 #include <limits>
+#include <unordered_set>
 #include <cmath>
 
 namespace peraviz::runtime {
@@ -140,6 +141,28 @@ PackedCompiledRuntimeScene encode_compiled_runtime_scene(const CompiledRuntimeSc
                  {v.binding_id, v.fixture_id, v.beam_render_target_id, v.wheel_id, v.wheel_instance_index, v.source_program_id,
                   static_cast<int32_t>(v.semantic_kind), static_cast<int32_t>(v.controlled_scope), push_float(f, v.physical_from),
                   push_float(f, v.physical_to), v.scalar_evaluable ? 1 : 0, v.rendered ? 1 : 0, v.physical_unit == "Angle" ? 1 : 0});
+    // Numeric setup only. Static-only outputs already carry renderer-ready values in their bindings.
+    if (scene.contract_version >= 13) {
+        std::unordered_set<int32_t> dynamic;
+        for (const auto &v : scene.color_targets) dynamic.insert(v.beam_render_target_id);
+        for (const auto &v : scene.wheel_bindings) dynamic.insert(v.beam_render_target_id);
+        const size_t count = i.size();
+        i.push_back(0);
+        for (const auto &v : scene.beam_profiles) {
+            if (!dynamic.count(v.render_target_id)) continue;
+            ++i[count];
+            i.insert(i.end(),{v.render_target_id, int32_t(v.temperature_source == "explicit" && v.emitter_spectrum.empty()),
+                int32_t(v.additive_source), push_float(f,v.source_rgb[0]),push_float(f,v.source_rgb[1]),push_float(f,v.source_rgb[2])});
+        }
+        i.push_back(int32_t(scene.emitter_resources.size()));
+        for (const auto &v : scene.emitter_resources)
+            i.insert(i.end(),{v.resource_id,int32_t(v.valid),push_float(f,v.fallback_linear_r),
+                push_float(f,v.fallback_linear_g),push_float(f,v.fallback_linear_b)});
+        i.push_back(int32_t(scene.filter_resources.size()));
+        for (const auto &v : scene.filter_resources)
+            i.insert(i.end(),{v.resource_id,int32_t(v.valid),push_float(f,v.fallback_linear_r),
+                push_float(f,v.fallback_linear_g),push_float(f,v.fallback_linear_b),push_float(f,v.fallback_transmission)});
+    }
     for (const auto &v:scene.shutter_bindings) {
         i.insert(i.end(),{v.fixture_id,v.beam_target_id,v.shutter_index,v.source_program_id,int32_t(v.wave),v.status,
             int32_t(v.dmx_from),int32_t(v.dmx_to),push_float(f,v.duration),push_float(f,v.duty),push_float(f,v.offset),push_float(f,v.physical_from),push_float(f,v.physical_to),int32_t(v.mode_from),int32_t(v.mode_to),v.activation_function_id});
@@ -355,6 +378,46 @@ CompiledRuntimeSceneDecodeResult decode_compiled_runtime_scene(const std::vector
         v.rendered = d.read() != 0;
         v.physical_unit = d.read() == 1 ? "Angle" : "None";
         result.scene.gobo_motion_bindings.push_back(v);
+    }
+    if (version >= 13 && d.valid) {
+        const auto component = [&]() {
+            const int32_t index = d.read();
+            if (index < 0 || size_t(index) >= floats.size() || !std::isfinite(floats[index])) {
+                d.fail("Invalid physical color component");
+                return 0.0;
+            }
+            return double(floats[index]);
+        };
+        const int32_t beams = d.read();
+        if (!valid_count(d,beams) || !d.require(size_t(beams)*6)) goto done;
+        for (int n=0; n<beams; ++n) {
+            auto &v = result.scene.beam_profiles.emplace_back();
+            v.render_target_id = d.read();
+            if (d.read()) v.temperature_source = "explicit";
+            v.additive_source = d.read() != 0;
+            v.source_rgb = {component(),component(),component()};
+        }
+        const int32_t emitters = d.read();
+        if (!valid_count(d,emitters) || !d.require(size_t(emitters)*5)) goto done;
+        for (int n=0; n<emitters; ++n) {
+            auto &v = result.scene.emitter_resources.emplace_back();
+            v.resource_id = d.read();
+            v.valid = d.read() != 0;
+            v.fallback_linear_r = component();
+            v.fallback_linear_g = component();
+            v.fallback_linear_b = component();
+        }
+        const int32_t filters = d.read();
+        if (!valid_count(d,filters) || !d.require(size_t(filters)*6)) goto done;
+        for (int n=0; n<filters; ++n) {
+            auto &v = result.scene.filter_resources.emplace_back();
+            v.resource_id = d.read();
+            v.valid = d.read() != 0;
+            v.fallback_linear_r = component();
+            v.fallback_linear_g = component();
+            v.fallback_linear_b = component();
+            v.fallback_transmission = component();
+        }
     }
     for (int n=0;n<shutter_count && d.require(version>=11?23:version>=9?16:13);++n) {
         CompiledShutterBinding v;

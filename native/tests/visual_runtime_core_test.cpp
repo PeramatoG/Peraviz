@@ -1,5 +1,6 @@
 #include "runtime/peraviz_visual_runtime.h"
 #include "runtime/color_science.h"
+#include "runtime/compiled_runtime_scene_codec.h"
 #include "gdtf_runtime/runtime_scene_compiler.h"
 #include "gdtf_runtime/compiled_gdtf_fixture.h"
 #include "runtime/gobo_motion_evaluator.h"
@@ -614,6 +615,17 @@ bool test_color_inheritance_compiles_to_beam_targets() {
 
 // Verifies native CIE conversion and gain decomposition reference values.
 bool test_physical_color_science_references() {
+    // Published blackbody xy references, independent of sRGB peak and exposure.
+    for (const auto &sample : std::vector<std::array<double,3>>{
+            {2700,.459,.410},{3090,.430,.402},{3200,.423,.399},
+            {5600,.331,.341},{6500,.3135,.324},{8000,.295,.305}}) {
+        const auto c = peraviz::runtime::cct_to_linear_srgb(sample[0]);
+        const double x=.4124564*c.r+.3575761*c.g+.1804375*c.b;
+        const double y=.2126729*c.r+.7151522*c.g+.0721750*c.b;
+        const double sum=x+y+.0193339*c.r+.1191920*c.g+.9503041*c.b;
+        if (std::abs(x/sum-sample[1])>.003 || std::abs(y/sum-sample[2])>.003 ||
+            std::abs(std::max({c.r,c.g,c.b})-1)>.00001) return fail("Planckian source chromaticity and unit gain");
+    }
     const peraviz::runtime::CieXyz white = peraviz::runtime::cie_xyy_to_xyz({0.3127, 0.3290, 1.0, true});
     if (!white.valid || std::fabs(white.x - 0.9504) > 0.001 || std::fabs(white.y - 1.0) > 0.001 || std::fabs(white.z - 1.0889) > 0.002) return fail("Expected D65 xyY to convert to reference XYZ");
     const peraviz::runtime::LinearRgb rgb = peraviz::runtime::xyz_to_linear_srgb(white);
@@ -663,7 +675,14 @@ bool test_physical_emitter_filter_runtime_contract() {
     target.inputs.push_back({11, peraviz::runtime::CompiledSemantic::ColorSubCyan, 0.0, false, 0, 201});
     scene.color_targets.push_back(target);
     peraviz::runtime::PeravizVisualRuntimeCore runtime;
-    runtime.install_compiled_scene(scene);
+    auto packed = peraviz::runtime::encode_compiled_runtime_scene(scene);
+    const auto decoded = peraviz::runtime::decode_compiled_runtime_scene(packed.integers,packed.floats);
+    if (!decoded.valid || decoded.scene.emitter_resources.size()!=1 || decoded.scene.filter_resources.size()!=1)
+        return fail("Numeric setup must retain physical resources");
+    runtime.install_compiled_scene(decoded.scene);
+    packed.integers.pop_back();
+    if (peraviz::runtime::decode_compiled_runtime_scene(packed.integers,packed.floats).valid)
+        return fail("Truncated physical resources rejected");
     std::vector<uint8_t> frame(512, 0);
     frame[1] = 255;
     frame[2] = 255;
@@ -1096,7 +1115,13 @@ bool test_exact_color_wheel_slot_resolution() {
         const float red = row.floats[color_offset];
         const float green = row.floats[color_offset + 1];
         const float blue = row.floats[color_offset + 2];
-        if (dominance == 'w' && !(red > 0.99f && green > 0.99f && blue > 0.99f)) return fail("Expected identity white slot output") == 0;
+        if (dominance == 'w') {
+            const auto nominal = peraviz::runtime::cct_to_linear_srgb(6000);
+            if (std::abs(red - peraviz::runtime::srgb_encode(nominal.r)) > .0001 ||
+                std::abs(green - peraviz::runtime::srgb_encode(nominal.g)) > .0001 ||
+                std::abs(blue - peraviz::runtime::srgb_encode(nominal.b)) > .0001)
+                return fail("Open slot must transmit the default 6000 K Beam source unchanged") == 0;
+        }
         if (dominance == 'g' && !(green > red && green > blue)) return fail("Expected green-dominant slot output") == 0;
         if (dominance == 'a' && !(red > blue && green > blue)) return fail("Expected amber slot output") == 0;
         if (dominance == 'b' && !(blue > red && blue > green)) return fail("Expected blue-dominant slot output") == 0;

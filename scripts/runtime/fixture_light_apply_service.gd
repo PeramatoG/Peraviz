@@ -540,13 +540,14 @@ func _wheel_visual_beam_gain(physical_gain: float) -> float:
 func _apply_beam_output_record(loader: Node, fixture_uuid: String, output_record: Dictionary, changed_mask: int, state: Dictionary) -> Dictionary:
 	var output_id: int = _output_id_from_record(output_record, int(output_record.get("target_id", 0)))
 	var dimmer_norm: float = float(state.get("dimmer", 0.0))
-	var beam_color: Color = state.get("beam_color", Color.WHITE)
-	var color_gain: float = max(float(state.get("color_gain", 1.0)), 0.0)
 	var photometric: Dictionary = output_record.get("beam_optical_profile", {})
 	if photometric.is_empty():
 		var records: Array = output_record.get("emitter_records", [])
 		if not records.is_empty() and records[0] is Dictionary:
 			photometric = records[0]
+	var source: Color = photometric.get("initial_source", Color.WHITE)
+	var beam_color: Color = state.get("beam_color", Color(source.r, source.g, source.b))
+	var color_gain: float = maxf(float(state.get("color_gain", source.a)), 0.0)
 	var visual_beam_gain: float = _wheel_visual_beam_gain(color_gain)
 	var final_beam_energy: float = float(state.get("beam_energy", 0.0)) * color_gain
 	var final_spot_energy: float = float(state.get("spot_energy", 0.0)) * color_gain
@@ -734,8 +735,6 @@ func _target_state(target_id: int, fixture_uuid: String) -> Dictionary:
 			"spot_energy": 0.0,
 			"beam_intensity": 0.0,
 			"material_energy": 0.0,
-			"beam_color": Color.WHITE,
-			"color_gain": 1.0,
 		}
 	return _target_states[target_id]
 

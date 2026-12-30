@@ -1,5 +1,6 @@
 # Peraviz v0.x.x
 
+- Fixed white sources now follow each GDTF Beam’s EmitterSpectrum or ColorTemperature, including dimmer-only fixtures. Linked emitters and filters retain their physical color through native playback. Temperature controls set the resulting white point.
 - Fixed beams without DMX Zoom widening or narrowing to 25° on the first DMX update. Each emitter keeps its GDTF aperture, including fixtures with a shared dimmer and multiple beam widths.
 - Choose Art-Net or sACN in DMX connection. Select the local IPv4 interface, keep independent project offsets and inspect sACN sources and multicast groups in Technical Monitor. [Setup and limitations](sacn.md).
 - Moved Art-Net reception into PeraNet. Existing project offsets and source selection are preserved. Restarting or changing the receiver endpoint clears stale monitor and scene input. Invalid Port-Addresses are rejected before cache access.

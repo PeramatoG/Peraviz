@@ -86,7 +86,8 @@ CieXyz spectrum_to_xyz(const std::vector<SpectralSample> &samples) {
         const SpectralSample &sample = samples[index];
         if (!std::isfinite(sample.wavelength_nm) || !std::isfinite(sample.energy) || sample.energy < 0.0 || (index > 0 && sample.wavelength_nm <= previous_wavelength)) return {};
         const CieXyz obs = observer_xyz(sample.wavelength_nm);
-        const double width = index == 0 ? std::max(1.0, samples[1].wavelength_nm - sample.wavelength_nm) : sample.wavelength_nm - previous_wavelength;
+        const double next = index+1 < samples.size() ? samples[index+1].wavelength_nm : sample.wavelength_nm;
+        const double width = (next - previous_wavelength) * 0.5;
         x += obs.x * sample.energy * width;
         y += obs.y * sample.energy * width;
         z += obs.z * sample.energy * width;
@@ -96,13 +97,19 @@ CieXyz spectrum_to_xyz(const std::vector<SpectralSample> &samples) {
     return {x, y, z, valid};
 }
 
-// Approximates a Planckian white point for CCT correction in linear sRGB.
+// Kang et al. (2002) Planckian locus fit in CIE 1931 xy, bounded to its published range.
+// Unit peak keeps nominal source gain independent of the Beam lumen and dimmer scales.
 LinearRgb cct_to_linear_srgb(double kelvin) {
-    const double t = kelvin / 100.0;
-    double r = t <= 66.0 ? 1.0 : std::clamp(1.292936186 * std::pow(t - 60.0, -0.1332047592), 0.0, 1.0);
-    double g = t <= 66.0 ? std::clamp(0.3900815788 * std::log(t) - 0.6318414438, 0.0, 1.0) : std::clamp(1.129890861 * std::pow(t - 60.0, -0.0755148492), 0.0, 1.0);
-    double b = t >= 66.0 ? 1.0 : (t <= 19.0 ? 0.0 : std::clamp(0.5432067891 * std::log(t - 10.0) - 1.1962540891, 0.0, 1.0));
-    return {r, g, b};
+    const double t = std::clamp(kelvin, 1667.0, 25000.0);
+    const double u = 1000.0 / t;
+    const double x = t <= 4000 ? ((-0.2661239*u - 0.2343589)*u + 0.8776956)*u + 0.179910 :
+                                 ((-3.0258469*u + 2.1070379)*u + 0.2226347)*u + 0.240390;
+    const double y = t <= 2222 ? ((-1.1063814*x - 1.34811020)*x + 2.18555832)*x - 0.20219683 :
+                     t <= 4000 ? ((-0.9549476*x - 1.37418593)*x + 2.09137015)*x - 0.16748867 :
+                                 (( 3.0817580*x - 5.87338670)*x + 3.75112997)*x - 0.37001483;
+    double peak;
+    auto rgb = normalize_color_gain(xyz_to_linear_srgb(cie_xyy_to_xyz({x,y,1,true})), peak);
+    return {std::max(0.0,rgb.r), std::max(0.0,rgb.g), std::max(0.0,rgb.b)};
 }
 
 // Splits linear color into normalized chromaticity and scalar gain without folding gain into sRGB.

@@ -22,7 +22,7 @@ struct ControlSignature {
     std::vector<ShutterAuthority> shutters;
     std::vector<WheelControlSignature> wheels;
     bool additive = false;
-    std::tuple<std::string, bool, bool, double, double, double, double, double, double, double, double, double, double> optics;
+    std::tuple<std::string, bool, bool, double, double, double, double, double, double, double, double, double, double, std::array<double,3>> optics;
     // Orders exact setup authority and optics without hashing collisions or live values.
     bool operator<(const ControlSignature &other) const {
         return std::tie(fixture, dimmer, zoom, approximated_effects, color, shutters, wheels, additive, optics) <
@@ -63,7 +63,7 @@ ControlGroupAnalysis analyze_control_groups(const runtime::CompiledRuntimeScene 
         s.approximated_effects=beam.approximated_color_source_programs;
         s.optics = {beam.beam_type, beam.beam_angle_explicit, beam.field_angle_explicit, beam.effective_luminous_flux_lm, beam.beam_angle_deg, beam.field_angle_deg, beam.beam_radius_m,
             beam.throw_ratio, beam.rectangle_ratio, beam.color_temperature, beam.luminous_flux,
-            beam.projected_lumen_scale, beam.emission_lumen_scale};
+            beam.projected_lumen_scale, beam.emission_lumen_scale, beam.source_rgb};
         bool safe = beam.valid && beam.has_projected_beam && (beam.beam_type == "Wash" || beam.beam_type == "Spot");
         for (double value : {beam.beam_angle_deg, beam.field_angle_deg, beam.beam_radius_m,
                 beam.throw_ratio, beam.rectangle_ratio, beam.color_temperature, beam.luminous_flux,

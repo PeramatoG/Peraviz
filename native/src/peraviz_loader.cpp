@@ -6,6 +6,7 @@
 #include <algorithm>
 #include "scene_setup_options.h"
 #include "runtime/compiled_runtime_scene_codec.h"
+#include "runtime/color_science.h"
 #include "runtime/shutter_diagnostics_godot.h"
 
 #include "mvr_scene_loader.h"
@@ -722,6 +723,14 @@ Dictionary PeravizLoader::serialize_compiled_scene(const peraviz::runtime::Compi
             optical["projected_lumen_scale"] = profile.projected_lumen_scale;
             optical["emission_lumen_scale"] = profile.emission_lumen_scale;
             optical["color_temperature"] = profile.color_temperature;
+            optical["temperature_source"] = String::utf8(profile.temperature_source.c_str());
+            optical["source_method"] = String::utf8(profile.source_method.c_str());
+            optical["emitter_spectrum"] = String::utf8(profile.emitter_spectrum.c_str());
+            // Setup uses the live row convention. No additive light until a channel contributes.
+            const auto &rgb = profile.source_rgb;
+            const bool dark = profile.additive_source || (rgb[0]+rgb[1]+rgb[2] == 0);
+            optical["initial_source"] = dark ? Color(0,0,0,0) : Color(peraviz::runtime::srgb_encode(rgb[0]),
+                peraviz::runtime::srgb_encode(rgb[1]),peraviz::runtime::srgb_encode(rgb[2]),1);
             optical["has_projected_beam"] = profile.has_projected_beam;
             optical["valid"] = profile.valid;
             target["presentation_control_group"] = control_group_by_physical_id[profile.render_target_id];

@@ -123,6 +123,8 @@ private:
         std::vector<ColorInputRuntime> inputs;
         // Generation-owned authority is published once and retained by native presentation.
         bool intensity_published = false;
+        std::array<double,3> nominal{1,1,1};
+        std::array<double,3> white{1,1,1};
     };
 
     struct WheelBindingRuntime {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <set>
 #include <string>
@@ -10,7 +11,7 @@
 
 namespace peraviz::runtime {
 
-constexpr int32_t kCompiledRuntimeSceneContractVersion = 12;
+constexpr int32_t kCompiledRuntimeSceneContractVersion = 13;
 
 enum VisualChangeMask : uint32_t {
     VisualChangeNone = 0,
@@ -48,6 +49,7 @@ enum class CompiledSemantic : int32_t {
     ColorSubCyan,
     ColorSubMagenta,
     ColorSubYellow,
+    ColorAddLinked,
 };
 struct CompiledDmxByteSource {
     int32_t universe_id = -1;
@@ -319,6 +321,11 @@ struct CompiledBeamOpticalProfile {
     double emission_lumen_scale = 1.0;
     std::string luminous_flux_source = "gdtf_default";
     double color_temperature = 6000.0;
+    std::array<double,3> source_rgb{1,1,1}; // Unit-peak linear sRGB.
+    std::string temperature_source = "gdtf-default";
+    std::string source_method = "planckian";
+    std::string emitter_spectrum;
+    bool additive_source = false;
     std::string beam_angle_source = "gdtf-default";
     std::string field_angle_source = "gdtf-default";
     std::string beam_radius_source = "gdtf-default";
