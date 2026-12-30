@@ -206,6 +206,11 @@ int main() {
     check(groups(axes).size()==50,"Different mechanical Axis lineages remain independent");
     auto optics=make_rig(); optics.scene.beam_profiles[0].beam_angle_deg=40;
     check(groups(optics).size()==2,"Incompatible optical angles stay in separate renderer sources");
+    optics.scene.beam_profiles[0].beam_angle_deg=25.1;
+    check(groups(optics).size()==2,"Distinct authored apertures cannot share a shaft");
+    optics.scene.beam_profiles[0].beam_angle_deg=25;
+    optics.scene.beam_profiles[0].field_angle_deg=25.1;
+    check(groups(optics).size()==2,"Distinct field angles cannot share a shaft");
     auto uncertain=make_rig(); uncertain.scene.beam_profiles[0].beam_radius_source="fallback";
     const auto uncertain_groups=groups(uncertain);
     check(uncertain_groups.size()==2 && uncertain_groups[0].rejection_reason=="beam_radius_provenance","An unproven aperture is reported without disabling reliable peers");

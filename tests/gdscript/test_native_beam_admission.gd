@@ -17,6 +17,8 @@ func run() -> void:
 		loader._visual_settings = {"beam_presentation":1,"footprint_backend":"custom","enable_realtime_spotlights":false,"beam_multiplier":20.0,"footprint_multiplier":0.6}
 		root.add_child(loader)
 		await process_frame
+		for i in count:
+			loader.outputs[i].beam_optical_profile.beam_angle = 12.0 if i % 2 == 0 else 14.0
 		var service := Service.new()
 		loader.dense_service = service; loader._fixture_light_apply_service = service
 		var bindings := Bindings.new(); bindings.loader = loader
@@ -58,6 +60,9 @@ func run() -> void:
 				var actual: Array = []
 				for output in adapter._outputs:
 					var handle = output.lights[0]
+					var expected := 12.0 if output.index % 2 == 0 else 14.0
+					test.check(adapter._native.physical_values(output.index)[9] == expected, "Native and script retain each aperture")
+					test.check(handle.projection.source_full_angle_deg == expected, "Shared shaft and footprint angle")
 					actual.append([handle.beam.visible,handle.beam.get_instance_shader_parameter("beam_dynamic_state"),adapter._native.physical_values(output.index),adapter._native.footprint_values(adapter._footprints.volumes[output.index].material_override.get_rid())])
 				if reference.is_empty(): reference = actual
 				else: test.check(actual == reference, "Native/script paths preserve exact final physical, beam and footprint values")

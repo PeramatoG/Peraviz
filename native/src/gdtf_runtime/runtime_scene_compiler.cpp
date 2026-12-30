@@ -184,14 +184,14 @@ void append_beam_profiles(runtime::CompiledRuntimeScene &out, const std::vector<
         profile.throw_ratio = node.has_throw_ratio ? node.throw_ratio : profile.throw_ratio;
         profile.rectangle_ratio = node.has_rectangle_ratio ? node.rectangle_ratio : profile.rectangle_ratio;
         profile.color_temperature = node.has_color_temperature ? node.color_temperature : profile.color_temperature;
-        profile.beam_angle_source = node.has_beam_angle ? "explicit" : "gdtf-default";
-        profile.field_angle_source = node.has_field_angle ? "explicit" : "gdtf-default";
+        profile.beam_angle_source = node.beam_angle_invalid ? "invalid-fallback" : node.has_beam_angle ? "explicit" : "gdtf-default";
+        profile.field_angle_source = node.field_angle_invalid ? "invalid-fallback" : node.has_field_angle ? "explicit" : "gdtf-default";
         profile.beam_radius_source = node.has_beam_radius ? "explicit" :
             node.beam_radius_authored ? "malformed" : "gdtf-default";
         profile.beam_radius_raw = node.beam_radius_raw;
         profile.has_projected_beam = is_projected_beam_type(profile.beam_type);
         resolve_luminous_flux(out, profile, node, patch);
-        if (profile.beam_radius_source == "malformed" || !std::isfinite(profile.beam_radius_m) || profile.beam_radius_m <= 0.0 || profile.beam_angle_deg < 0.0 || profile.rectangle_ratio <= 0.0) {
+        if (node.beam_angle_invalid || node.field_angle_invalid || profile.beam_radius_source == "malformed" || !std::isfinite(profile.beam_radius_m) || profile.beam_radius_m <= 0.0 || profile.beam_angle_deg < 0.0 || profile.rectangle_ratio <= 0.0) {
             profile.valid = false;
             out.diagnostics.push_back({"PVZ-GDTF-BEAM-PROFILE-INVALID", "warning", "Beam geometry profile contains invalid optical values.", patch.fixture_uuid + " geometry=" + node.gdtf_geometry_path});
         }

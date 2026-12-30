@@ -76,6 +76,7 @@ struct SceneNode {
     bool has_color_temperature = false;
     float color_temperature = 6000.0F;
 
+    bool beam_angle_invalid = false, field_angle_invalid = false;
     bool has_beam_angle = false;
     float beam_angle = 25.0F;
 

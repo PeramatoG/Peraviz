@@ -28,7 +28,8 @@ bool DensePresentationState::install(const std::vector<OutputBinding> &outputs, 
     std::unordered_set<int32_t> ids;
     for (const auto &output : outputs) {
         if (output.canonical_id <= 0 || !ids.insert(output.canonical_id).second ||
-                !std::isfinite(output.projected_scale) || output.projected_scale < 0.0f) return false;
+                !std::isfinite(output.projected_scale) || output.projected_scale < 0.0f ||
+                !std::isfinite(output.beam_angle) || output.beam_angle <= 0.0f) return false;
     }
     std::unordered_map<uint64_t, std::vector<uint32_t>> routes;
     for (const auto &target : targets) {
@@ -40,6 +41,11 @@ bool DensePresentationState::install(const std::vector<OutputBinding> &outputs, 
     clear();
     bindings_ = outputs;
     states_.resize(outputs.size());
+    // Topology replay can precede DMX. Static emitters never get a Zoom row.
+    for (size_t i = 0; i < outputs.size(); ++i) {
+        states_[i].full_angle = outputs[i].beam_angle;
+        states_[i].half_angle = outputs[i].beam_angle * 0.5f;
+    }
     dirty_.reserve(outputs.size());
     prepared_.reserve(outputs.size());
     routes_ = std::move(routes);
@@ -51,7 +57,8 @@ bool DensePresentationState::install_groups(const std::vector<int32_t> &represen
     for (size_t i = 0; i < representatives.size(); ++i) {
         const int32_t r = representatives[i];
         if (r < -1 || r >= int32_t(states_.size()) || (r >= 0 &&
-                (representatives[r] != r || bindings_[i].projected_scale != bindings_[r].projected_scale))) return false;
+                (representatives[r] != r || bindings_[i].projected_scale != bindings_[r].projected_scale ||
+                 bindings_[i].beam_angle != bindings_[r].beam_angle))) return false;
     }
     representatives_ = representatives;
     group_masks_.assign(states_.size(), 0);

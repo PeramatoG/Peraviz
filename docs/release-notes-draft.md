@@ -1,5 +1,6 @@
 # Peraviz v0.x.x
 
+- Fixed beams without DMX Zoom widening or narrowing to 25° on the first DMX update. Each emitter keeps its GDTF aperture, including fixtures with a shared dimmer and multiple beam widths.
 - Choose Art-Net or sACN in DMX connection. Select the local IPv4 interface, keep independent project offsets and inspect sACN sources and multicast groups in Technical Monitor. [Setup and limitations](sacn.md).
 - Moved Art-Net reception into PeraNet. Existing project offsets and source selection are preserved. Restarting or changing the receiver endpoint clears stale monitor and scene input. Invalid Port-Addresses are rejected before cache access.
 - Ground Fog uses less repetitive noise and a soft 3 m side margin for new and existing lightweight banks. Set Side margin to zero to confine it to the editing box.
