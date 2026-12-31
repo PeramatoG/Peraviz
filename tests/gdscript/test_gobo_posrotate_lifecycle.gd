@@ -82,10 +82,10 @@ func _test_rotation_lifecycle(failures: PackedStringArray) -> void:
 	_check(is_equal_approx(RotationPresentationScript.physical_angle(beam), 225.0), "Open-slot motion must resume at the current phase.", failures)
 	registry.apply_selection(77, 12, 2, 1, 101, 0, target)
 	registry.apply_rotation_state(77, 12, 2, 2, 1, 10.0, -20.0, 5.0, 5.0, target, 1000000)
-	var deferred: Dictionary = registry.apply_rotation_state(77, 11, 1, 2, 2, 225.0, 30.0, 5.0, 5.0, target, 7000000)
-	_check(bool(deferred.get("unsupported_moving_composition", false)), "Independent motion with two visible layers must remain explicitly deferred.", failures)
+	var layered: Dictionary = registry.apply_rotation_state(77, 11, 1, 2, 2, 225.0, 30.0, 5.0, 5.0, target, 7000000)
+	_check(bool(layered.get("dynamic_pair", false)), "Two visible layers must use independent mask poses.", failures)
 	var counters: Dictionary = registry.counters()
-	_check(int(counters.get("active_continuous_layers", 0)) == 2 and int(counters.get("deferred_multi_wheel_warnings", 0)) > 0, "Motion diagnostics must expose active and deferred multi-layer state.", failures)
+	_check(int(counters.get("active_continuous_layers", 0)) == 2 and counters.dynamic_pairs == 1 and counters.deferred_multi_wheel_warnings == 0, "Two commands must share one optical pair without deferral.", failures)
 	registry.reset_scene_state()
 	_check(int(registry.counters().get("active_continuous_layers", -1)) == 0, "A true new-scene reset must clear obsolete motion state.", failures)
 	# Exercise the production clock entry point, without any further DMX publication.

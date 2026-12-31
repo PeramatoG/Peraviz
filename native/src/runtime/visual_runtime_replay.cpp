@@ -225,6 +225,48 @@ SectionedVisualFrame PeravizVisualRuntimeCore::held_domain_replay() const {
         ++wheel_count;
     }
     if (wheel_count) frame.descriptors.insert(frame.descriptors.end(),{int32_t(VisualSectionType::WheelSelection),wheel_count,int_offset,float_offset,0});
+    // A renderer change can retire an unread asynchronous bank. Replay each
+    // held layer once in target/instance order with its original time origin.
+    if (has_gobo_domains_) {
+        std::map<int64_t,const CompiledGoboSelectionBinding *> selections;
+        std::map<int64_t,const CompiledGoboMotionBinding *> motions;
+        for (const auto &[id,universe] : universes_) {
+            for (const auto &[key,indices] : universe.gobo_binding_indices_by_layer) {
+                auto it = gobo_selection_state_by_layer_.find(key);
+                if (it == gobo_selection_state_by_layer_.end() || !it->second.initialized) continue;
+                for (int i : indices) {
+                    const auto &binding = universe.gobo_bindings[i].binding;
+                    if (binding.binding_id == it->second.contributing_binding_id) selections[key] = &binding;
+                }
+            }
+            for (const auto &[key,indices] : universe.gobo_motion_indices_by_layer) {
+                auto it = gobo_rotation_state_by_layer_.find(key);
+                if (it == gobo_rotation_state_by_layer_.end() || !it->second.initialized) continue;
+                const auto &state = it->second;
+                const int active = state.pos_rotate_active ? state.pos_rotate_binding_id : state.pos_binding_id;
+                for (int i : indices) {
+                    const auto &binding = universe.gobo_motion_bindings[i].binding;
+                    if (!active || binding.binding_id == active) { motions[key] = &binding; break; }
+                }
+            }
+        }
+        if (!selections.empty()) frame.descriptors.insert(frame.descriptors.end(),{int32_t(VisualSectionType::GoboSelection),
+            int32_t(selections.size()),int32_t(frame.integers.size()),int32_t(frame.floats.size()),0});
+        for (const auto &[key,b] : selections) {
+            const auto &state = gobo_selection_state_by_layer_.at(key);
+            frame.integers.insert(frame.integers.end(),{b->fixture_id,b->beam_render_target_id,b->wheel_id,b->wheel_instance_index,
+                state.slot_index,state.asset_id,int32_t(b->mode),int32_t(VisualChangeGobo | VisualChangeBeamTopology),state.revision});
+            frame.floats.push_back(0);
+        }
+        if (!motions.empty()) frame.descriptors.insert(frame.descriptors.end(),{int32_t(VisualSectionType::GoboRotation),
+            int32_t(motions.size()),int32_t(frame.integers.size()),int32_t(frame.floats.size()),0});
+        for (const auto &[key,b] : motions) {
+            const auto &state = gobo_rotation_state_by_layer_.at(key);
+            frame.integers.insert(frame.integers.end(),{b->fixture_id,b->beam_render_target_id,b->wheel_id,b->wheel_instance_index,
+                int32_t(state.mode),int32_t(VisualChangeGoboRotation),state.revision});
+            frame.floats.insert(frame.floats.end(),{float(state.phase_degrees),float(state.angular_velocity_dps),float(state.reference_seconds)});
+        }
+    }
     replay_shutters(frame);
     return frame;
 }

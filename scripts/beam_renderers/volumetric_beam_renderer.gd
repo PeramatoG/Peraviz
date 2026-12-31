@@ -47,6 +47,7 @@ var _proxy_controller: ShaderBeamProxyController = ShaderBeamProxyControllerScri
 
 const BEAM_SHADER_PATH := "res://scripts/shaders/volumetric_beam.gdshader"
 static var _soft_intersection_shader: Shader
+static var _mask_depth_shader: Shader
 static var _base_shader_code := ""
 static var _explicit_extinction := false
 static var _local_atmosphere := false
@@ -62,6 +63,8 @@ static func set_explicit_extinction(enabled: bool, local_atmosphere: bool = fals
 	var defines := "#define PERAVIZ_EXPLICIT_EXTINCTION\n" if enabled else ""
 	if local_atmosphere: defines += "#define PERAVIZ_LOCAL_ATMOSPHERE\n"
 	beam_shader.code = defines + _base_shader_code
+	if _mask_depth_shader != null:
+		_mask_depth_shader.code = _mask_shader_code(beam_shader.code)
 	if _soft_intersection_shader != null:
 		_soft_intersection_shader.code = _depth_shader_code(beam_shader.code)
 
@@ -77,7 +80,19 @@ static func soft_intersection_shader() -> Shader:
 		_soft_intersection_shader.code = _depth_shader_code(beam_shader.code)
 	return _soft_intersection_shader
 
+# The exit face can be behind an opaque receiver when the camera is inside.
+# Clip the ray against scene depth in the shader instead of rejecting the shell.
+static func _mask_shader_code(code: String) -> String:
+	return _depth_shader_code(code).replace("depth_draw_never,", "depth_draw_never, depth_test_disabled,")
+
+static func mask_depth_shader() -> Shader:
+	if _mask_depth_shader == null:
+		_mask_depth_shader = Shader.new()
+		_mask_depth_shader.code = _mask_shader_code(load(BEAM_SHADER_PATH).code)
+	return _mask_depth_shader
+
 func _compatible_shader(shader: Shader) -> bool:
+	if _mask_depth_shader != null and shader == _mask_depth_shader: return true
 	return shader == _beam_material_template.shader or (_soft_intersection_shader != null and shader == _soft_intersection_shader)
 
 func _init() -> void:
@@ -274,6 +289,8 @@ func _sync_intersection_policy(beam: MeshInstance3D, params: Dictionary) -> void
 	var material: ShaderMaterial = beam.material_override as ShaderMaterial
 	if material != null and _compatible_shader(material.shader):
 		var expected: Shader = soft_intersection_shader() if width > 0.0 and not artwork else _beam_material_template.shader
+		if artwork and RenderingServer.get_current_rendering_method() == "forward_plus" and light.has_meta(&"peraviz_mask_envelope"):
+			expected = mask_depth_shader()
 		if material.shader != expected: material.shader = expected
 		if material.get_shader_parameter("wash_intersection_width") != width:
 			material.set_shader_parameter("wash_intersection_width", width)
@@ -530,6 +547,7 @@ func bind_control_group(beams: Array) -> ShaderMaterial:
 		if not _compatible_shader(beam.material_override.shader): return null
 		if beam.material_override.next_pass != null: return null
 		if beam.material_override.render_priority != beams[0].material_override.render_priority: return null
+		if beam.material_override.get_shader_parameter("mask_pair") == true: return null
 		if beam.material_override.get_shader_parameter("has_gobo_energy") == true: return null
 		if beam.material_override.get_shader_parameter("gobo_coverage") != null: return null
 		if beam.material_override.get_shader_parameter("gobo_mask") != null: return null
@@ -554,7 +572,7 @@ func supports_native_dynamic(light: SpotLight3D, beam: MeshInstance3D) -> bool:
 	if _presentation_mode != PRESENTATION_VECTOR_PRISM or not is_instance_valid(light) or not is_instance_valid(beam) or beam.mesh == null: return false
 	if not beam.material_override is ShaderMaterial: return false
 	var material := beam.material_override as ShaderMaterial
-	return _compatible_shader(material.shader) and material.next_pass == null and not beam.has_meta(&"peraviz_control_group_material") and material.get_shader_parameter("has_gobo_energy") != true and material.get_shader_parameter("gobo_coverage") == null and material.get_shader_parameter("gobo_mask") == null
+	return _compatible_shader(material.shader) and material.get_shader_parameter("mask_pair") != true and material.next_pass == null and not beam.has_meta(&"peraviz_control_group_material") and material.get_shader_parameter("has_gobo_energy") != true and material.get_shader_parameter("gobo_coverage") == null and material.get_shader_parameter("gobo_mask") == null
 
 # Immutable standard-resource description; unknown/custom resources retain their eager path.
 func shaft_compatibility(light: SpotLight3D) -> PackedInt64Array:

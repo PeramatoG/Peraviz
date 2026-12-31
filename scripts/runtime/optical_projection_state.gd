@@ -29,6 +29,7 @@ var texture_id: int = 0
 var configured: bool = false
 var radial_profile: RefCounted = RadialProfile.new()
 var profile_revision: int = 0
+var masks: RefCounted
 var pattern_texture: Texture2D
 var surface_texture: Texture2D
 var surface_source_id: int = -1
@@ -104,6 +105,13 @@ func configure(params: Dictionary, texture: Texture2D) -> bool:
 	geometry_revision += 1
 	return true
 
+# Selection owns resources. Pose samples never invalidate the envelope.
+func set_masks(pair: RefCounted) -> void:
+	if masks == pair: return
+	if (masks == null) != (pair == null): geometry_revision += 1
+	masks = pair
+	revision += 1
+
 func set_pattern(texture: Texture2D) -> void:
 	if pattern_texture == texture: return
 	pattern_texture = texture
@@ -156,6 +164,7 @@ func apply_footprint(light: SpotLight3D) -> void:
 		var volume = light.get_meta(&"peraviz_custom_footprint")
 		volume.sync()
 		_apply_wheel_basis(volume.material_override)
+		if masks != null: masks.bind(volume.material_override)
 
 func release_footprint(light: SpotLight3D) -> void:
 	if footprint_applied and light.transform.is_equal_approx(last_projector_transform):
@@ -179,6 +188,7 @@ func apply_shaft(beam: MeshInstance3D) -> void:
 	if not beam.transform.is_equal_approx(resolved): beam.transform = resolved
 	if not beam.has_meta(META): beam.set_meta(META, self)
 	_apply_wheel_basis(beam.material_override)
+	if masks != null: masks.bind(beam.material_override)
 	shaft_revision = revision
 
 # Recover the fixture frame after projector parity and gobo roll.

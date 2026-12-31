@@ -175,6 +175,8 @@ float atmosphere_column(vec3 shell_world, vec3 world_sample, vec3 world_forward,
 
 #include "res://scripts/shaders/wheel_filters.gdshaderinc"
 
+#include "res://scripts/shaders/optical_masks.gdshaderinc"
+
 void fragment() {
 	// One analytic closest-axis sample estimates the smooth column envelope of
 	// the shell. Sampling density only at shell vertices would give r=1 everywhere.
@@ -202,7 +204,7 @@ void fragment() {
 	bool has_scene_depth = false;
 	float intersection_feather = 1.0;
 	#ifdef PERAVIZ_WASH_DEPTH
-	if (wash_intersection_width > 0.0) {
+	if (mask_pair || wash_intersection_width > 0.0) {
 		float depth = textureLod(scene_depth, SCREEN_UV, 0.0).r;
 		// Forward+ Vulkan Reverse-Z: zero is background, NDC Z is [0,1].
 		if (depth > 0.0) {
@@ -232,6 +234,27 @@ void fragment() {
 	}
 	#endif // PERAVIZ_WASH_DEPTH
 	vec3 sample_pos = sample_origin + sample_ray * t;
+	vec3 direction = vec3(0.0);
+	vec2 interval = vec2(0.0);
+	if (mask_pair) {
+		// Integrate transmission along the visible ray through the finite
+		// envelope. A closest-axis sample alone misses side-view openings.
+		vec3 view_dir = -normalize(VERTEX);
+		direction = ray / max(length(VERTEX), 1e-6);
+		if (PROJECTION_MATRIX[3].w > 0.5) {
+			view_dir = vec3(0.0,0.0,1.0);
+			direction = optical_ortho_forward;
+		}
+		float near_plane = (PROJECTION_MATRIX[3].w - PROJECTION_MATRIX[3].z)
+			/ (PROJECTION_MATRIX[2].z - PROJECTION_MATRIX[2].w);
+		float begin = (VERTEX.z - near_plane) / max(view_dir.z,1e-6);
+		float end = has_scene_depth ? dot(VERTEX - scene_view,view_dir) : 1e8;
+		interval = atmosphere_interval(optical_position,direction,vec2(begin,end),
+			vec2(topology_near_radius,topology_far_radius),cone_height,profile_parameters.zw);
+		if (interval.y <= interval.x) { discard; }
+		// A terminal cap has zero tail weight. Shade the interior instead.
+		sample_pos = optical_position + direction * (interval.x + interval.y) * 0.5;
+	}
 	float axial = clamp(sample_pos.y, 0.0, cone_height);
 	float section_radius = mix(topology_near_radius, topology_far_radius, axial / cone_height);
 	if (!use_normalized_gobo_topology) {
@@ -259,12 +282,12 @@ void fragment() {
 	float d = axial;
 	float strength = max(longitudinal_falloff, 0.0);
 	float decay = exp2(-0.07934823 * strength * d) / (1.0 + 0.015 * strength * d * d);
-	float tail = (1.0 - smoothstep(0.72, 0.98, d / cone_height)) * (1.0 - smoothstep(0.72, 0.98, optical_position.y / cone_height));
+	float tail = (1.0 - smoothstep(0.72, 0.98, d / cone_height)) * (mask_pair ? 1.0 : 1.0 - smoothstep(0.72, 0.98, optical_position.y / cone_height));
 	if (!has_gobo_energy) { topology_gain = sqrt(max(1.0 - radius * radius, 0.0)); }
 	float medium_density = peraviz_appearance_shaft_density >= 0.0 ? peraviz_appearance_shaft_density : haze_density;
 	float density = radial * decay * tail * max(medium_density, 0.0) * intensity_response * 0.8 * gobo_transmission * topology_gain;
 	#ifdef PERAVIZ_WASH_DEPTH
-	if (has_scene_depth) {
+	if (has_scene_depth && !mask_pair) {
 		vec4 shell_h = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, FRAGCOORD.z, 1.0);
 		vec3 shell_view = shell_h.xyz / shell_h.w;
 		// Samples share a pixel. The view-space distance is valid for both
@@ -346,9 +369,9 @@ void fragment() {
 					/ (PROJECTION_MATRIX[2].z - PROJECTION_MATRIX[2].w);
 				float begin = (VERTEX.z - near_z) / max(outgoing_view.z, 1e-6);
 				float visible_end = has_scene_depth ? dot(VERTEX - scene_view, outgoing_view) : 1e8;
-				vec2 interval = atmosphere_interval(optical_position, optical_forward, vec2(begin, visible_end),
+				vec2 smoke_interval = atmosphere_interval(optical_position, optical_forward, vec2(begin, visible_end),
 					vec2(topology_near_radius, topology_far_radius), cone_height, profile_parameters.zw);
-				atmosphere = atmosphere_column(shell_world, world_sample, world_forward, optical_forward, interval);
+				atmosphere = atmosphere_column(shell_world, world_sample, world_forward, optical_forward, smoke_interval);
 			} else {
 				atmosphere = atmosphere_field(world_sample, vec3(0.0), vec3(0.0), false);
 			}
@@ -373,7 +396,18 @@ void fragment() {
 	// The default is additive: premultiply by the original source weight and
 	// use zero coverage so the destination passes through unchanged.
 	vec3 beam_rgb = (use_control_group_state ? control_group_dynamic_state : beam_dynamic_state).rgb;
-	beam_rgb *= wheel_transmission(vec2(point.x, -point.y));
+	if (mask_pair) {
+		vec3 integral = vec3(0.0);
+		for (int k=0; k<12; ++k) {
+			vec3 pos = optical_position + direction * mix(interval.x,interval.y,(float(k)+0.5)/12.0);
+			// Rectangular profiles clip the aperture without stretching artwork relative to the receiver.
+			vec2 artwork = pos.xz / max(topology_near_radius + spread*pos.y,0.0001);
+			integral += optical_pair(artwork) * wheel_transmission(vec2(artwork.x,-artwork.y));
+		}
+		beam_rgb *= integral / 12.0;
+	} else {
+		beam_rgb *= wheel_transmission(vec2(point.x, -point.y));
+	}
 	float coverage = 0.0;
 	if (peraviz_presentation_beams.x > 1.0) {
 		float peak = max(max(beam_rgb.r, beam_rgb.g), beam_rgb.b);

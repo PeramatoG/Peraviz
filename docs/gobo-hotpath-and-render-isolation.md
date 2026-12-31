@@ -172,3 +172,7 @@ Validation: complete Debug build; all 13 native CTests (required inventory valid
 all 47 pinned Godot 4.7.1 GDScript CI tests; nine CI-script Python tests; architecture,
 size and diff checks; five software graphical configurations. The PR records the
 exact tested commit and hosted CI status separately from these local results.
+
+## Moving pairs
+
+The earlier isolation measurements describe the original path. See [moving pairs](dynamic-gobo-composition.md) for the separate paired-material benchmark, static cache bound and software Vulkan results.

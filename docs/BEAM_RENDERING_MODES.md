@@ -52,7 +52,7 @@ with native exact per-output fallback and material restoration on retirement.
 
 ## Independent surface projection
 
-With `footprint_backend="native"`, an active gobo selection assigns the cached composed texture to `SpotLight3D.light_projector`. With `footprint_backend="custom"`, a bounded GPU volume samples the original cached image instead, without a native projector. Godot requires shadows for projector output, so Peraviz enables them while a projector is present and restores the prior policy when it is cleared. Projector roll is composed into the saved local optical basis around local `-Z`; it does not rewrite Euler angles, the emitter origin, or the beam direction. The Vector Prism child receives an explicit inverse presentation roll around its documented longitudinal axis, preserving its recovered topology and centerline. [Godot Light3D projector contract](https://docs.godotengine.org/en/4.8/classes/class_light3d.html#class-light3d-property-light-projector)
+A moving pair falls back to the first fixed image on native projectors and shadow masks. With `footprint_backend="native"`, a static selection assigns the cached texture to `SpotLight3D.light_projector`. A moving pair falls back to the first fixed image on native projectors and shadow masks. With `footprint_backend="custom"`, a bounded GPU volume samples one original image or both transformed images instead, without a native projector. Godot requires shadows for projector output, so Peraviz enables them while a projector is present and restores the prior policy when it is cleared. Projector roll is composed into the saved local optical basis around local `-Z`; it does not rewrite Euler angles, the emitter origin, or the beam direction. The Vector Prism child receives an explicit inverse presentation roll around its documented longitudinal axis, preserving its recovered topology and centerline. [Godot Light3D projector contract](https://docs.godotengine.org/en/4.8/classes/class_light3d.html#class-light3d-property-light-projector)
 
 The shadows-only aperture mask is a separate native-reference resource. It exists only for an active gobo in Shared Haze + Gobo Shadow and shapes volumetric light through real shadows. It is not the crisp surface-projector path.
 
@@ -60,7 +60,7 @@ The shadows-only aperture mask is a separate native-reference resource. It exist
 
 ### Vector Prism
 
-This is the production renderer. Its cached vectorized prism represents the gobo silhouette as geometry, with gobo-dependent primitive counts. Indexed and continuous rotation remain parametric and reuse topology. The shared haze is hidden and surface projection selects the independent Custom or Native backend. Custom is the new-session default and requires no realtime surface light. See [surface ownership](surface-light-ownership.md) for legacy migration and limitations.
+This is the production renderer. Its cached vectorized prism represents the gobo silhouette as geometry, with gobo-dependent primitive counts. Indexed and continuous rotation remain parametric and reuse topology. The shared haze is hidden and surface projection selects the independent Custom or Native backend. Custom is the new-session default and requires no realtime surface light. See [surface ownership](surface-light-ownership.md) for legacy migration and limitations. Two independently positioned selections use a [closed envelope and bounded shader integration](dynamic-gobo-composition.md). Use Custom for matching surface motion.
 
 ### Shared Haze
 
@@ -99,7 +99,7 @@ Presentation ownership is explicit:
 
 | Mode | Shaft resource scaling | Gobo motion | Native SpotLight for shaft |
 | --- | --- | --- | --- |
-| Vector Prism | One cached gobo-dependent mesh per emitter | Parametric rotation; texture selection can change topology | No |
+| Vector Prism | Cached silhouette or shared closed envelope for a positioned pair | Parametric single roll or paired mask uniforms | No |
 | Shared Haze | One scene FogVolume plus active native lights | Surface projector only | Yes |
 | Shared Haze + Gobo Shadow | Same scene FogVolume plus one mask per active gobo | Parametric mask/projector roll | Yes |
 | Shader Beam Proxy | One instance of shared normalized topology per active/reused emitter | Texture/uniform only | No |

@@ -17,7 +17,12 @@ static func present(owner: Node, light: SpotLight3D, texture: Texture2D, angle: 
 	# Optical roll must not overwrite retained native shutter-modulated energy.
 	# Selection/changed ownership still takes the full photometric path below.
 	owner._refresh_native_gobo_presentation(light, texture, is_nan(angle))
-	if owner._fixture_light_apply_service._render_diagnostic_mode == "full" and owner._active_beam_presentation == preload("res://scripts/beam_renderers/volumetric_beam_renderer.gd").PRESENTATION_SHADER_PROXY and owner._active_beam_renderer != null:
+	var proxy: bool = owner._active_beam_presentation == preload("res://scripts/beam_renderers/volumetric_beam_renderer.gd").PRESENTATION_SHADER_PROXY
+	var envelope: bool = projection != null and projection.masks != null
+	var switched := light.has_meta(&"peraviz_mask_envelope") != envelope
+	if envelope: light.set_meta(&"peraviz_mask_envelope",true)
+	elif switched: light.remove_meta(&"peraviz_mask_envelope")
+	if owner._fixture_light_apply_service._render_diagnostic_mode == "full" and (proxy or switched or (envelope and is_nan(angle))) and owner._active_beam_renderer != null:
 		owner._active_beam_renderer.update_beam(light, light.get_meta("peraviz_beam_last_params", {}))
 	var current: MeshInstance3D = owner._get_beam_resource_for_light(light)
 	var resources_changed: bool = current != beam or light.light_projector != projector or (is_instance_valid(current) and (current.mesh != mesh or current.material_override != material))

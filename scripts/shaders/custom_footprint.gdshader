@@ -74,6 +74,8 @@ global uniform bool peraviz_clay_surfaces;
 
 #include "res://scripts/shaders/wheel_filters.gdshaderinc"
 
+#include "res://scripts/shaders/optical_masks.gdshaderinc"
+
 void fragment() {
 	if (emission_energy <= 0.0) { discard; }
 	float depth = textureLod(depth_texture, SCREEN_UV, 0.0).r;
@@ -97,7 +99,9 @@ void fragment() {
 	if (distance_squared >= projection_range * projection_range) { discard; }
 	float inverse_distance = inversesqrt(max(distance_squared, 1e-30));
 	vec4 artwork = vec4(1.0);
-	if (has_artwork) {
+	if (mask_pair) {
+		artwork.rgb = optical_pair(point * vec2(1.0,-1.0));
+	} else if (has_artwork) {
 		// Godot spotlight reference maps +projector X to +U and +Y to -V.
 		vec2 uv = point * vec2(1.0, -1.0) / artwork_aspect * 0.5 + 0.5;
 		if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) { discard; }

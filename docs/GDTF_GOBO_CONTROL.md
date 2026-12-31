@@ -14,7 +14,7 @@ Vector topology uses the source artwork convention: image X points right and ima
 
 When more than one seated gobo wheel targets the same Beam and all selected layers are static, Godot forms a canonical ordered key, multiplies the binary masks, caches the composed mask, and vectorizes that combination once. Topology excludes fixture UUID and live presentation values so repeated fixtures can reuse it. Original masks remain independently retained.
 
-This is a bounded static compatibility contract. It does not support independently rotating, shaking, spinning, or indexed layers, and it must not be presented as general moving multi-wheel composition.
+This fast path covers selections without position commands. With two seated gobos and at least one position or rotation command, the [moving pair path](dynamic-gobo-composition.md) samples both original images independently.
 
 ## Selected-gobo rotation
 
@@ -22,7 +22,7 @@ Exact `Gobo(n)Pos` and `Gobo(n)PosRotate` bindings cross the version 7 packed se
 
 Selection and rotation dirty state are owned by Beam render target plus one-based wheel instance, never by hashed binding IDs. When `Gobo(n)Pos` and `Gobo(n)PosRotate` are simultaneously active independent controls, Peraviz treats Pos as a base-phase contribution that rebases only when Pos changes and PosRotate as the signed velocity contribution. This combination is a documented Peraviz interpretation because GDTF does not define an arbitration rule for simultaneous independent controls. Multiple active contributors of the same semantic use parser declaration order with a bounded ambiguity diagnostic.
 
-The indexed angle is retained per Beam target and one-based wheel instance across open-slot and selection changes. Exactly one visible seated layer can move. When multiple visible layers form a static composition, Peraviz retains each requested angle but leaves the cached composition unrotated and records the deferred moving-composition condition.
+Each Beam and wheel instance retains its phase across selection and open-slot changes. One visible layer uses the original parametric path. Two visible layers share one sampled pose between the shaft and Custom footprint. A stopped pair keeps its indexed transforms.
 
 Volumetric shader-mask presentation combines renderer alignment with Pos in its per-instance transverse-UV rotation. Reusable vector-prism presentation spins around the topology's raw mesh-local Y longitudinal axis, which the renderer maps onto the light-local optical axis. Vector Prism and the surface projector consume one [Optical Projection State](optical-projection-state.md). The projector derives an absolute local roll from the immutable base optical basis; the prism converts its resolved artwork basis into that parent frame without incremental compensation. Optics refresh retains native phase and topology identity. Pan/Tilt geometry remains untouched. The compatibility shader path retains its UV rotation conversion.
 
@@ -33,14 +33,13 @@ The production path does **not** support:
 - complete-wheel spin;
 - combined selection-and-spin controls;
 - selection or position shake variants;
-- independently moving multi-wheel composition;
-- a production surface-projector motion contract.
+- independent transforms on three or more layers and on paired native projectors.
 
 Legacy GDScript resolvers, metadata, projector logic, and attribute grouping may remain for compatibility, inspection, debugging, or transition. They are not the authoritative live GDTF semantic path and their presence does not make a feature supported.
 
 The parser-owned native contract now preserves the exact, wheel-indexed identities `Gobo(n)`, `Gobo(n)SelectSpin`, `Gobo(n)SelectShake`, `Gobo(n)SelectEffects`, `Gobo(n)WheelIndex`, `Gobo(n)WheelSpin`, `Gobo(n)WheelShake`, `Gobo(n)WheelRandom`, `Gobo(n)WheelAudio`, `Gobo(n)Pos`, `Gobo(n)PosRotate`, and `Gobo(n)PosShake`. Setup compilation carries exact motion scope, Beam target, wheel, source, ChannelSet physical ranges, and generic ChannelFunction `ModeMaster`, `ModeFrom`, and `ModeTo` activation into `CompiledRuntimeScene`. Activation-only sources preserve dependencies on non-gobo channels, and native evaluation can select an instantaneous active semantic and physical scalar without XML or name lookup.
 
-Static seated `Gobo(n)` selection, indexed `Gobo(n)Pos`, and continuous signed `Gobo(n)PosRotate` are rendered. WheelSpin, SelectSpin, shake, random/audio, effects, and independently moving multi-wheel composition remain deferred and must consume the compiled contract rather than restore heuristic Dictionary-driven grouping.
+Static seated `Gobo(n)` selection, indexed `Gobo(n)Pos`, and continuous signed `Gobo(n)PosRotate` are rendered. WheelSpin, SelectSpin, shake, random/audio, effects, and motion beyond two layers remain deferred and must consume the compiled contract rather than restore heuristic Dictionary-driven grouping.
 
 ## Related contracts
 
