@@ -78,7 +78,7 @@ WheelPresentationEligibility analyze_wheel_presentation(const runtime::CompiledR
         if (binding.mode==CompiledWheelMode::Select && binding.channel_sets.empty()) { result.rejection="wheel_invalid_selection"; return result; }
         std::vector<WheelSetSignature> sets;
         for (const auto &set:binding.channel_sets) {
-            if (set.dmx_from>set.dmx_to || !slots.count(set.wheel_slot_index) || !std::isfinite(set.physical_from) || !std::isfinite(set.physical_to)) {
+            if (set.dmx_from>set.dmx_to || (binding.mode==CompiledWheelMode::Select && !slots.count(set.wheel_slot_index)) || !std::isfinite(set.physical_from) || !std::isfinite(set.physical_to)) {
                 result.rejection="wheel_invalid_selection"; return result;
             }
             for (const auto &previous:sets) if (set.dmx_from<=std::get<1>(previous) && set.dmx_to>=std::get<0>(previous)) {

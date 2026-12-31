@@ -20,6 +20,7 @@ bool PeravizVisualRuntimeCore::replace_routes(const CompiledRuntimeScene &scene,
     auto properties = std::move(property_state_by_property_);
     auto base_colors = std::move(base_color_state_by_target_);
     auto colors = std::move(color_state_by_target_);
+    auto motors=std::move(motors_);
     auto wheels = std::move(wheel_state_by_physical_key_);
     // The cached layers borrow wheel map nodes; move them together so those references stay valid.
     auto layers = std::move(ordered_wheel_layers_);
@@ -35,6 +36,7 @@ bool PeravizVisualRuntimeCore::replace_routes(const CompiledRuntimeScene &scene,
     property_state_by_property_ = std::move(properties);
     base_color_state_by_target_ = std::move(base_colors);
     color_state_by_target_ = std::move(colors);
+    motors_=std::move(motors);
     wheel_state_by_physical_key_ = std::move(wheels);
     ordered_wheel_layers_ = std::move(layers);
     gobo_selection_state_by_layer_ = std::move(selections);

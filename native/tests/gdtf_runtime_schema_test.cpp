@@ -142,18 +142,18 @@ int test_section_bounds_are_validated() {
     return 0;
 }
 
-// Verifies protocol v2.6 preserves wheel/indexed-gobo row layouts while adding persistent shutters.
+// Verifies protocol v2.7 extends wheel rows with spatial filters.
 int test_wheel_protocol_schema_is_versioned() {
     const auto schema = peraviz::runtime::make_default_visual_frame_schema(1);
-    if (schema.protocol_major != 2 || schema.protocol_minor != 6) {
-        return fail("Expected persistent-shutter protocol migration to v2.6.");
+    if (schema.protocol_major != 2 || schema.protocol_minor != 7) {
+        return fail("Expected spatial wheel protocol migration to v2.7.");
     }
     bool saw_selection = false;
     bool saw_motion = false;
     bool saw_gobo_rotation = false;
     for (const auto &section : schema.sections) {
         if (section.section_type == static_cast<int32_t>(peraviz::runtime::VisualSectionType::WheelSelection)) {
-            saw_selection = section.row_stride_ints == 8 && section.row_stride_floats == 8;
+            saw_selection = section.row_stride_ints == 8 && section.row_stride_floats == 15;
         }
         if (section.section_type == static_cast<int32_t>(peraviz::runtime::VisualSectionType::WheelMotion)) {
             saw_motion = section.row_stride_ints == 6 && section.row_stride_floats == 4;
@@ -185,17 +185,17 @@ int test_indexed_wheel_angle_mapping() {
         slot.linear_gain = 1.0F;
         wheel.slots.push_back(slot);
     }
-    const auto full_a = peraviz::runtime::evaluate_indexed_wheel_state(wheel, -270.0F);
+    const auto full_a = peraviz::runtime::evaluate_indexed_wheel_state(wheel, 360.0F);
     if (full_a.slot_a != 1 || full_a.slot_b != 2 || std::fabs(full_a.split_fraction) > 0.0001F) {
-        return fail("Expected PlacementOffset-adjusted -270 degrees to seat slot 1.");
+        return fail("Expected 360 degrees to seat slot 1.");
     }
-    const auto half = peraviz::runtime::evaluate_indexed_wheel_state(wheel, -225.0F);
+    const auto half = peraviz::runtime::evaluate_indexed_wheel_state(wheel, 45.0F);
     if (half.slot_a != 1 || half.slot_b != 2 || std::fabs(half.split_fraction - 0.5F) > 0.0001F) {
         return fail("Expected half-sector angle to split slots 1 and 2 equally.");
     }
-    const auto wrapped = peraviz::runtime::evaluate_indexed_wheel_state(wheel, 0.0F);
+    const auto wrapped = peraviz::runtime::evaluate_indexed_wheel_state(wheel, -90.0F);
     if (wrapped.slot_a != 4 || wrapped.slot_b != 1 || std::fabs(wrapped.split_fraction) > 0.0001F) {
-        return fail("Expected cyclic last-to-first mapping at 0 degrees with default PlacementOffset.");
+        return fail("Expected cyclic last-to-first mapping at -90 degrees with default PlacementOffset.");
     }
     return 0;
 }

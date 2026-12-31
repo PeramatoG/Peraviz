@@ -618,6 +618,9 @@ void append_wheel_targets(runtime::CompiledRuntimeScene &scene,
             scene.diagnostics.push_back({code,"warning",message,patch.fixture_uuid+" attribute="+parser_program.attribute_name});
         };
         const std::string lower_attribute=dmx::lower_ascii(parser_program.attribute_name);
+        if (lower_attribute.rfind("color",0)==0 && lower_attribute.size()>5 && lower_attribute.substr(lower_attribute.size()-4)=="mode") {
+            scene.diagnostics.push_back({"PVZ-WHEEL-MODE","info","ModeMaster selects linked functions. Unmapped mode and shortcut labels have no standardized DMX values.",parser_program.attribute_name});
+        }
         if (lower_attribute.rfind("coloreffects",0)==0) {
             record_color_presentation(runtime::ColorPresentationStatus::UnsupportedEffectApproximation,"PVZ-COLOR-EFFECT-UNSUPPORTED",
                 "Selected-mode ColorEffects retains source bytes, ranges and activation but has no evaluator; visualization uses first-slot Color when linked, otherwise unchanged base Color, and may aggregate compatible emitters.");
@@ -650,7 +653,7 @@ void append_wheel_targets(runtime::CompiledRuntimeScene &scene,
             continue;
         }
         const runtime::CompiledWheelMode wheel_mode = classify_wheel_mode(parser_program.attribute_name);
-        if (wheel_mode == runtime::CompiledWheelMode::Index) scene.diagnostics.push_back({"PVZ-WHEEL-INDEX-AGGREGATE-FALLBACK", "info", "Color wheel index uses PeravizIndexedWheelAggregateFallback until spatial split rendering is implemented.", patch.fixture_uuid + " attribute=" + parser_program.attribute_name});
+
         auto attribute_it = attributes_by_id.find(parser_program.attribute_id);
         auto geometry_it = geometries_by_id.find(parser_program.geometry_instance_id);
         if (attribute_it == attributes_by_id.end() || geometry_it == geometries_by_id.end()) continue;
@@ -737,8 +740,19 @@ void append_wheel_targets(runtime::CompiledRuntimeScene &scene,
                 "Selected-mode Color wheel has no compiled palette; affected outputs remain individual.");
             continue;
         }
-        if (wheel_mode!=runtime::CompiledWheelMode::Select && wheel_mode!=runtime::CompiledWheelMode::Index)
-            scene.diagnostics.push_back({"PVZ-WHEEL-TEMPORAL-UNSUPPORTED","warning","Color wheel Spin/Random/Audio/unknown modes retain their source and mode but currently display the first palette slot; temporal behavior is unsupported; compatible emitters may aggregate the resolved physical Color approximation.",patch.fixture_uuid+" attribute="+parser_program.attribute_name});
+        if (wheel_mode>=runtime::CompiledWheelMode::AudioUnsupported)
+            scene.diagnostics.push_back({"PVZ-WHEEL-TEMPORAL-UNSUPPORTED","warning","Unsupported wheel effect uses first slot.",patch.fixture_uuid+" attribute="+parser_program.attribute_name});
+        else if (parser_program.wheel_fade>0 && parser_program.mode_master.target_kind!=ModeMasterTargetKind::ChannelFunction)
+            scene.diagnostics.push_back({"PVZ-WHEEL-PATH-ESTIMATE","info","No unambiguous end stops. Using shortest circular travel.",patch.fixture_uuid});
+        if (wheel_mode<=runtime::CompiledWheelMode::Random && (wheel_mode!=runtime::CompiledWheelMode::Select ||
+            parser_program.wheel_fade>0 || std::any_of(parser_program.wheel_channel_sets.begin(),parser_program.wheel_channel_sets.end(),
+                [](const auto &s){return (s.physical_from!=0 || s.physical_to!=0) && std::abs(s.physical_from)<=0.5 && std::abs(s.physical_to)<=0.5;})))
+            scene.diagnostics.push_back({"PVZ-WHEEL-SPATIAL-LIMITS","info","Two analytic split layers on vector shafts and custom footprints. Lenses, native spots and additional layers use aggregate transmission.",patch.fixture_uuid});
+        for (const auto &set:parser_program.wheel_channel_sets)
+            if (wheel_mode==runtime::CompiledWheelMode::Select && (std::abs(set.physical_from)>0.5 || std::abs(set.physical_to)>0.5)) {
+                scene.diagnostics.push_back({"PVZ-WHEEL-RELATIVE-RANGE","warning","Outside relative half-slot range. Retaining seated selection.",parser_program.attribute_name});
+                break;
+            }
         runtime::CompiledDmxSourceProgram runtime_program;
         runtime_program.program_id = next_program_id++;
         runtime_program.semantic = runtime::CompiledSemantic::Unknown;
@@ -765,6 +779,32 @@ void append_wheel_targets(runtime::CompiledRuntimeScene &scene,
             binding.wheel_renderer_id = renderer_id_by_wheel[parser_program.wheel_id];
             binding.source_program_id = runtime_program.program_id;
             binding.mode = wheel_mode;
+            // A fixed physical Boolean on the linked shortcut master is an
+            // explicit policy. Free-form names or DMX percentages never select it.
+            if (parser_program.mode_master.target_kind==ModeMasterTargetKind::ChannelFunction) {
+                for (const auto &master:fixture_type.channel_programs) {
+                    if (master.id!=parser_program.mode_master.master_program_id ||
+                        master.attribute_name!="ColorWheelShortcutMode" || master.physical_from!=master.physical_to) continue;
+                    if (master.physical_from==0 || master.physical_from==1) binding.shortcut=master.physical_from==1;
+                }
+            }
+            binding.fade=parser_program.wheel_fade;
+            binding.acceleration=parser_program.wheel_acceleration;
+            // The main numbered Attribute supplies placement when the active
+            // operation has no override. A local SubChannelSet wins last.
+            const auto main_name="color"+std::to_string(parser_program.wheel_family_number);
+            const AttributeIdentity *main=attribute_it->second;
+            for (const auto &candidate:fixture_type.attributes)
+                if (dmx::lower_ascii(candidate.name)==main_name) main=&candidate;
+            for (const auto *units:{&main->subphysical_units,&attribute_it->second->subphysical_units,&parser_program.shutter_subsets})
+                for (const auto &unit:*units) {
+                    const auto type=dmx::lower_ascii(unit.type);
+                    if (type!="placementoffset" && type!=lower_attribute+".placementoffset" && type!=main_name+".placementoffset") continue;
+                    if (std::isfinite(unit.physical_from) && unit.physical_from==unit.physical_to &&
+                        (unit.physical_unit.empty() || dmx::lower_ascii(unit.physical_unit)=="degree"))
+                        binding.placement_offset_degrees=float(unit.physical_from);
+                    else scene.diagnostics.push_back({"PVZ-WHEEL-PLACEMENT-UNSUPPORTED","warning","Variable or invalid wheel placement.",parser_program.attribute_name});
+                }
             binding.snap = parser_program.snap;
             for (const ParsedWheelChannelSet &set : parser_program.wheel_channel_sets) binding.channel_sets.push_back({set.declared_dmx_from, set.effective_dmx_to, set.wheel_slot_index, set.name, set.physical_from, set.physical_to});
             if (binding.wheel_renderer_id > 0) scene.wheel_bindings.push_back(binding);

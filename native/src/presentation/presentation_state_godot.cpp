@@ -218,7 +218,7 @@ Dictionary PeravizPresentationState::consume_runtime(const Ref<PeravizVisualRunt
     }
     if (async_) return poll_async(runtime,generation,schema_generation,trace);
     if (!runtime->async_available()) { result["valid"]=false; return result; }
-    if (poll_only && !resume_pending_ && deferred_domains_.descriptors.empty()) { result["valid"]=true; result["pending"]=true; return result; }
+    if (poll_only && !runtime->native_core().wheels_moving() && !resume_pending_ && deferred_domains_.descriptors.empty()) { result["valid"]=true; result["pending"]=true; return result; }
     resume_pending_=false;
     const bool synchronous = synchronous_mode_replay_;
     synchronous_mode_replay_ = false;

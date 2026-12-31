@@ -421,8 +421,11 @@ std::vector<ParsedWheelChannelSet> parse_wheel_channel_sets(tinyxml2::XMLElement
         }
         const std::string slot_raw = read_attr(set_node, "WheelSlotIndex", "wheelslotindex");
         int slot_index = 0;
-        candidate.valid_slot = wheel && dmx::patch_number(slot_raw, slot_index, 1) &&
-            static_cast<size_t>(slot_index) <= wheel->slots.size();
+        const std::string attr=read_attr(fn,"Attribute","attribute");
+        const bool scalar=attr.rfind("Color",0)==0 && (attr.find("WheelSpin")!=std::string::npos ||
+            attr.find("WheelRandom")!=std::string::npos || attr.find("WheelIndex")!=std::string::npos);
+        candidate.valid_slot = scalar || (wheel && dmx::patch_number(slot_raw, slot_index, 1) &&
+            static_cast<size_t>(slot_index) <= wheel->slots.size());
         candidate.wheel_slot_index = slot_index;
         if (!candidate.valid_slot)
             fixture.diagnostics.push_back({"PVZ-GDTF-WHEEL-SLOT-INVALID", "warning",
@@ -576,7 +579,7 @@ CompiledGdtfFixtureType compile_mode(const std::string &gdtf_path, tinyxml2::XML
                 const auto name=read_attr(fn,"Attribute","attribute");
                 return shutter_attribute(name.empty()?logical_attribute:name).recognized;
             });
-            std::sort(functions.begin(), functions.end(), [&](tinyxml2::XMLElement *lhs, tinyxml2::XMLElement *rhs) {
+            std::stable_sort(functions.begin(), functions.end(), [&](tinyxml2::XMLElement *lhs, tinyxml2::XMLElement *rhs) {
                 uint32_t lhs_from = 0;
                 uint32_t rhs_from = 0;
                 parse_dmx_value(read_attr(lhs, "DMXFrom", "dmxfrom"), offsets.size(), lhs_from);
@@ -604,10 +607,13 @@ CompiledGdtfFixtureType compile_mode(const std::string &gdtf_path, tinyxml2::XML
                 if (!parse_dmx_value(read_attr(fn, "DMXFrom", "dmxfrom"), offsets.size(), dmx_from)) dmx_from = 0;
                 uint32_t dmx_to = max_for_source_count(offsets.size());
                 if (!parse_dmx_value(read_attr(fn, "DMXTo", "dmxto"), offsets.size(), dmx_to)) {
-                    if (function_index + 1 < functions.size()) {
-                        uint32_t next_from = 0;
-                        if (parse_dmx_value(read_attr(functions[function_index + 1], "DMXFrom", "dmxfrom"), offsets.size(), next_from) && next_from > 0) {
-                            dmx_to = next_from - 1U;
+                    // Overlapping ModeMaster alternatives may restart at the same
+                    // address. Only the next increasing start ends this range.
+                    for (size_t next=function_index+1;next<functions.size();++next) {
+                        uint32_t next_from=0;
+                        if (parse_dmx_value(read_attr(functions[next],"DMXFrom","dmxfrom"),offsets.size(),next_from) && next_from>dmx_from) {
+                            dmx_to=next_from-1;
+                            break;
                         }
                     }
                 }
@@ -635,7 +641,11 @@ CompiledGdtfFixtureType compile_mode(const std::string &gdtf_path, tinyxml2::XML
                     physical_from=shutter_physical(fn,"PhysicalFrom",0,shutter_physical_valid);
                     physical_to=shutter_physical(fn,"PhysicalTo",1,shutter_physical_valid);
                     if (!shutter_physical_valid) fixture.diagnostics.push_back({"PVZ-SHUTTER-PHYSICAL-INVALID","warning","Supplied shutter physical value is malformed or nonfinite; standard defaults apply only to omitted fields.",attribute_name});
-                } else has_physical = read_float_attr(fn, "PhysicalFrom", "physicalfrom", physical_from) && read_float_attr(fn, "PhysicalTo", "physicalto", physical_to);
+                } else {
+                    const bool from = read_float_attr(fn, "PhysicalFrom", "physicalfrom", physical_from);
+                    const bool to = read_float_attr(fn, "PhysicalTo", "physicalto", physical_to);
+                    has_physical = from && to;
+                }
                 if (!has_physical) fixture.diagnostics.push_back({"PVZ-GDTF-PHYSICAL-MISSING", "warning", "ChannelFunction is missing PhysicalFrom/PhysicalTo.", attribute_name});
                 const std::string read_function_name = dmx::trim_ascii(read_attr(fn, "Name", "name"));
                 const std::string function_name = read_function_name.empty() ? attribute_name + " " + std::to_string(declared_function_numbers[fn]) : read_function_name;
@@ -687,12 +697,26 @@ CompiledGdtfFixtureType compile_mode(const std::string &gdtf_path, tinyxml2::XML
                 program.color_space_name = dmx::trim_ascii(read_attr(fn, "ColorSpace", "colorspace"));
                 program.wheel_id = resolved_wheel_id > 0 ? resolved_wheel_id : 0;
                 program.wheel_reference = wheel_link;
-                program.wheel_family_number = normalize_attribute_identity(0, attribute_name).primary_index;
+                // Numbered wheel operations share Color(n)'s mounting orientation.
+                // The general identity table only recognizes the bare selection.
+                if (attribute_name.rfind("Color", 0) == 0) {
+                    size_t number_offset = 5;
+                    read_number(attribute_name, number_offset, program.wheel_family_number);
+                }
                 const ParsedGoboSemantic gobo_semantic = parse_gobo_semantic(attribute_name);
                 if (gobo_semantic.recognized && gobo_semantic.kind != GoboSemanticKind::Selection && program.wheel_id == 0) {
                     fixture.diagnostics.push_back({"PVZ-GDTF-GOBO-MOTION-WHEEL-MISSING", "warning", "Gobo motion has no resolved Wheel link and is omitted; independent controls remain available.", attribute_name});
                 }
                 if (shutter_attribute(attribute_name).recognized) program.shutter_channel_sets=parse_shutter_sets(fn,offsets.size(),dmx_from,dmx_to,physical_from,physical_to,program.shutter_sets_valid);
+                if (resolved_wheel && attribute_name.rfind("Color",0)==0) {
+                    bool valid=true;
+                    program.wheel_fade=shutter_physical(fn,"RealFade",0,valid);
+                    program.wheel_acceleration=shutter_physical(fn,"RealAcceleration",0,valid);
+                    if (!valid || program.wheel_fade<0 || program.wheel_acceleration<0) {
+                        fixture.diagnostics.push_back({"PVZ-WHEEL-TIMING-INVALID","warning","Invalid wheel timing. Using zero timing.",function_name});
+                        program.wheel_fade=program.wheel_acceleration=0;
+                    }
+                }
                 program.snap = parse_gdtf_bool(read_attr(logical, "Snap", "snap"), false);
                 program.dmx_channel_name = dmx_channel_node_name;
                 program.dmx_channel_id = dmx_channel_id;

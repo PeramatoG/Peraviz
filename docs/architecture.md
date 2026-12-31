@@ -97,6 +97,14 @@ Setup contract 10 adds compiler-classified per-Beam implicit RGB intensity autho
 in color-target flags; numeric setup does not carry the geometry paths needed to
 recompute it. See [additive intensity lifecycle](native-dense-presentation-state.md#additive-emitters-without-dimmer).
 Contract 9 retains typed shutter bindings and adds dynamic mode-range guards and distinct mode activation identities (older versions remain decodable).
+Setup v14 carries wheel travel timing and shortcut policy. Visual protocol 2.7
+extends WheelSelection to eight integers and fifteen floats. The appended
+fields hold a zero-based layer and two linear RGB correction vectors.
+Native playback schedules moving wheels on the existing presentation clock.
+Source activation follows range and master changes, including master-only
+publications. Held replay restores both aggregate and spatial values.
+See [physical color wheels](physical-color-wheels.md) for grouping and limits.
+
 Visual protocol 2.6 extends `ShutterState` section 16: ten integer identity/mode/revision/activation/authority/seed
 fields and seven float timing/publication fields. Legacy `TemporalOutput` and normalized
 strobe fields remain diagnostic-only; they are not an alternative semantic authority.

@@ -72,6 +72,8 @@ vec3 toward_projector(vec3 view_position) {
 global uniform bool peraviz_clay_surfaces;
 #include "technical_highlights.gdshaderinc"
 
+#include "res://scripts/shaders/wheel_filters.gdshaderinc"
+
 void fragment() {
 	if (emission_energy <= 0.0) { discard; }
 	float depth = textureLod(depth_texture, SCREEN_UV, 0.0).r;
@@ -111,7 +113,7 @@ void fragment() {
 	float distance_m = distance_squared * inverse_distance;
 	float fade = 1.0 - smoothstep(projection_range * 0.8, projection_range, distance_m);
 	float attenuation = fade / max(distance_squared, 0.01);
-	vec3 projected = artwork.rgb * artwork.a * emission.rgb * emission_energy * radial * incidence * attenuation;
+	vec3 projected = artwork.rgb * artwork.a * wheel_transmission(point) * emission.rgb * emission_energy * radial * incidence * attenuation;
 	ALBEDO = peraviz_clay_surfaces ? technical_highlight(projected) : projected;
 	if (peraviz_extinction_coefficient > 0.0) {
 		ALBEDO *= atmospheric_transmission(view_position);

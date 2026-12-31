@@ -11,7 +11,7 @@
 
 namespace peraviz::runtime {
 
-constexpr int32_t kCompiledRuntimeSceneContractVersion = 13;
+constexpr int32_t kCompiledRuntimeSceneContractVersion = 14;
 
 enum VisualChangeMask : uint32_t {
     VisualChangeNone = 0,
@@ -147,7 +147,7 @@ struct CompiledWheelChannelSet {
     int32_t wheel_slot_index = 0;
     std::string name;
     double physical_from = 0.0;
-    double physical_to = 1.0;
+    double physical_to = 0.0;
 };
 
 struct CompiledWheelTargetBinding {
@@ -160,6 +160,8 @@ struct CompiledWheelTargetBinding {
     bool snap = false;
     float placement_offset_degrees = 270.0f;
     std::vector<CompiledWheelChannelSet> channel_sets;
+    double fade = 0, acceleration = 0;
+    bool shortcut = true;
 };
 
 enum class CompiledGoboSelectionMode : int32_t {

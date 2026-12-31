@@ -8,7 +8,7 @@
 namespace peraviz::runtime {
 
 constexpr int kVisualProtocolMajor = 2;
-constexpr int kVisualProtocolMinor = 6;
+constexpr int kVisualProtocolMinor = 7;
 constexpr int kVisualSectionDescriptorStride = 5;
 
 enum class VisualSectionType : int32_t {
@@ -43,7 +43,7 @@ enum EmitterColorFloatField : int32_t { EmitterColorRed = 0, EmitterColorGreen =
 enum BeamOpticsIntField : int32_t { BeamOpticsFixtureId = 0, BeamOpticsTargetId = 1, BeamOpticsChangedMask = 2 };
 enum BeamOpticsFloatField : int32_t { BeamOpticsHalfAngle = 0, BeamOpticsAngle = 1, BeamOpticsZoomNorm = 2 };
 enum WheelSelectionIntField : int32_t { WheelSelectionFixtureId = 0, WheelSelectionTargetId = 1, WheelSelectionWheelId = 2, WheelSelectionMode = 3, WheelSelectionSlotA = 4, WheelSelectionSlotB = 5, WheelSelectionChangedMask = 6, WheelSelectionRevisionFlags = 7 };
-enum WheelSelectionFloatField : int32_t { WheelSelectionNormalizedPhase = 0, WheelSelectionSplitFraction = 1, WheelSelectionBoundaryAngleDegrees = 2, WheelSelectionAggregateRed = 3, WheelSelectionAggregateGreen = 4, WheelSelectionAggregateBlue = 5, WheelSelectionAggregateGain = 6, WheelSelectionEdgeSoftness = 7 };
+enum WheelSelectionFloatField : int32_t { WheelSelectionNormalizedPhase = 0, WheelSelectionSplitFraction = 1, WheelSelectionBoundaryAngleDegrees = 2, WheelSelectionAggregateRed = 3, WheelSelectionAggregateGreen = 4, WheelSelectionAggregateBlue = 5, WheelSelectionAggregateGain = 6, WheelSelectionEdgeSoftness = 7, WheelSpatialLayer = 8, WheelRatioA = 9, WheelRatioB = 12 };
 enum WheelMotionIntField : int32_t { WheelMotionFixtureId = 0, WheelMotionTargetId = 1, WheelMotionWheelId = 2, WheelMotionMode = 3, WheelMotionChangedMask = 4, WheelMotionRevision = 5 };
 enum WheelMotionFloatField : int32_t { WheelMotionAuthoritativePhase = 0, WheelMotionAngularVelocityDegreesPerSecond = 1, WheelMotionReferenceSeconds = 2, WheelMotionRandomFrequencyHz = 3 };
 enum TemporalOutputIntField : int32_t { TemporalOutputFixtureId = 0, TemporalOutputTargetId = 1, TemporalOutputMode = 2, TemporalOutputChangedMask = 3 };

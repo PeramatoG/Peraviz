@@ -36,6 +36,8 @@ struct AsyncPresentationPipeline::Impl {
     std::vector<InputValue> latest; // Main-thread producer ownership only.
     std::unordered_map<int,size_t> input_indices;
     std::vector<uint64_t> consumed_sequences;
+    bool drain_requested=false; // Producer thread only.
+    std::atomic<bool> wheel_tick{false};
     std::atomic<int> queued_input{-1},ready_output{-1};
     std::atomic<uint64_t> published_generation{0};
     std::atomic<bool> stopping{false},failed{false},trace{false};
@@ -151,6 +153,7 @@ struct AsyncPresentationPipeline::Impl {
                 const bool measured=trace.load(std::memory_order_acquire);
                 core->set_performance_trace_enabled(measured); state.set_trace_enabled(measured);
                 if (!pipeline.consume(*core,state,projection,binding,schema,measured)) throw std::runtime_error("Native presentation generation rejected");
+                wheel_tick.store(core->wheels_moving(),std::memory_order_release);
                 auto &bank=outputs[size_t(output)]; complete(bank.snapshot,generation,submitted,measured);
                 bank.status.store(Queued,std::memory_order_release);
                 // Never replace an unread delta: a bounded second complete result waits natively for publication.
@@ -185,7 +188,10 @@ bool AsyncPresentationPipeline::submit(int universe,const uint8_t *data,int leng
 }
 // Publishes a consistent latest-state input generation into one of three bounded native banks.
 bool AsyncPresentationPipeline::flush_input() {
-    auto &p=*impl_; if (!p.producer_dirty || !active()) return false;
+    auto &p=*impl_;
+    const bool tick=!p.drain_requested && p.wheel_tick.load(std::memory_order_acquire);
+    p.drain_requested=false;
+    if ((!p.producer_dirty && !tick) || !active()) return false;
     for (size_t i=0;i<p.inputs.size();++i) {
         int free=Impl::Free;
         if (!p.inputs[i].status.compare_exchange_strong(free,Impl::Writing)) continue;
@@ -223,6 +229,11 @@ bool AsyncPresentationPipeline::drained() const {
         std::all_of(p.outputs.begin(),p.outputs.end(),[](const auto &bank) {
             return bank.status.load(std::memory_order_acquire)==Impl::Free;
         });
+}
+// Let pending DMX finish without adding clock-only work on the next drain poll.
+bool AsyncPresentationPipeline::drain_for_diagnostics() {
+    impl_->drain_requested=!drained();
+    return !impl_->drain_requested;
 }
 // Cancels before joining so old generations cannot become visible during native retirement.
 void AsyncPresentationPipeline::stop() {

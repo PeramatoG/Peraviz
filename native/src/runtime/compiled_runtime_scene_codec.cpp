@@ -125,8 +125,11 @@ PackedCompiledRuntimeScene encode_compiled_runtime_scene(const CompiledRuntimeSc
         i.insert(i.end(), {v.binding_id, v.fixture_id, v.beam_render_target_id, v.wheel_renderer_id, v.source_program_id,
                            static_cast<int32_t>(v.mode), v.snap ? 1 : 0, push_float(f, v.placement_offset_degrees),
                            static_cast<int32_t>(v.channel_sets.size())});
-        for (const auto &s : v.channel_sets)
+        if (scene.contract_version>=14) i.insert(i.end(),{push_float(f,v.fade),push_float(f,v.acceleration),int(v.shortcut)});
+        for (const auto &s : v.channel_sets) {
             i.insert(i.end(), {static_cast<int32_t>(s.dmx_from), static_cast<int32_t>(s.dmx_to), s.wheel_slot_index});
+            if (scene.contract_version>=14) i.insert(i.end(),{push_float(f,s.physical_from),push_float(f,s.physical_to)});
+        }
     }
     for (const auto &v : scene.gobo_assets)
         i.insert(i.end(), {v.gobo_asset_id, v.wheel_id, v.slot_index, v.open_slot ? 1 : 0, v.media_valid ? 1 : 0});
@@ -331,10 +334,32 @@ CompiledRuntimeSceneDecodeResult decode_compiled_runtime_scene(const std::vector
         v.snap = d.read() != 0;
         v.placement_offset_degrees = read_float(floats, d.read(), 270);
         int32_t count = d.read();
-        if (!valid_count(d, count) || !d.require(static_cast<size_t>(count) * 3))
-            goto done;
-        for (int x = 0; x < count; ++x)
-            v.channel_sets.push_back({static_cast<uint32_t>(d.read()), static_cast<uint32_t>(d.read()), d.read()});
+        if (version>=14) {
+            if (!d.require(3)) goto done;
+            v.fade=read_float(floats,d.read(),-1);
+            v.acceleration=read_float(floats,d.read(),-1);
+            const int shortcut=d.read();
+            if (!(std::isfinite(v.fade) && std::isfinite(v.acceleration)) || v.fade<0 || v.acceleration<0 ||
+                    (shortcut!=0 && shortcut!=1)) {
+                d.fail("PVZ-PACKED-WHEEL-TIMING: invalid timing or shortcut policy.");
+                goto done;
+            }
+            v.shortcut=shortcut!=0;
+        }
+        if (!valid_count(d,count) || !d.require(size_t(count)*(version>=14?5:3))) goto done;
+        for (int x=0;x<count;++x) {
+            CompiledWheelChannelSet set{uint32_t(d.read()),uint32_t(d.read()),d.read()};
+            if (version>=14) {
+                const double invalid=std::numeric_limits<double>::quiet_NaN();
+                set.physical_from=read_float(floats,d.read(),invalid);
+                set.physical_to=read_float(floats,d.read(),invalid);
+                if (!std::isfinite(set.physical_from) || !std::isfinite(set.physical_to) || set.dmx_to<set.dmx_from) {
+                    d.fail("PVZ-PACKED-WHEEL-SET: invalid relative range.");
+                    goto done;
+                }
+            }
+            v.channel_sets.push_back(set);
+        }
         result.scene.wheel_bindings.push_back(v);
     }
     for (int n = 0; n < asset_count && d.require(5); ++n) {
