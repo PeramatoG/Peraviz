@@ -1,6 +1,7 @@
 #include "runtime/visual_frame_schema.h"
 
 #include <limits>
+#include <cmath>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -35,7 +36,7 @@ VisualFrameSchema make_visual_frame_schema(int32_t schema_generation, const Visu
     if (capabilities.has_intensity) add_section(schema.sections, VisualSectionType::EmitterIntensity, 3, 5);
     if (capabilities.has_color) add_section(schema.sections, VisualSectionType::EmitterColor, 3, 4);
     if (capabilities.has_optics) add_section(schema.sections, VisualSectionType::BeamOptics, 3, 3);
-    if (capabilities.has_wheel_selection) add_section(schema.sections, VisualSectionType::WheelSelection, 8, 8);
+    if (capabilities.has_wheel_selection) add_section(schema.sections, VisualSectionType::WheelSelection, 8, 15);
     if (capabilities.has_wheel_motion) add_section(schema.sections, VisualSectionType::WheelMotion, 6, 4);
     if (capabilities.has_temporal) add_section(schema.sections, VisualSectionType::TemporalOutput, 4, 2);
     if (capabilities.has_gobo_selection) add_section(schema.sections, VisualSectionType::GoboSelection, 9, 1);
@@ -105,6 +106,15 @@ VisualFrameValidationResult validate_sectioned_visual_frame(const VisualFrameSch
         if (!range_fits(int_offset, row_count, schema_it->second.row_stride_ints, frame.integers.size(), int_end) ||
             !range_fits(float_offset, row_count, schema_it->second.row_stride_floats, frame.floats.size(), float_end)) {
             return {false, "Visual frame section rows overrun a packed payload buffer."};
+        }
+        if (section_type==int32_t(VisualSectionType::WheelSelection)) {
+            if (schema_it->second.row_stride_floats!=15) return {false,"Invalid spatial wheel stride."};
+            for (int64_t f=float_offset;f<float_end;f+=15) {
+                for (int n=0;n<15;++n)
+                    if (!std::isfinite(frame.floats[f+n])) return {false,"Non-finite wheel parameter."};
+                if (frame.floats[f+1]<0 || frame.floats[f+1]>1 || frame.floats[f+8]<0 ||
+                    std::floor(frame.floats[f+8])!=frame.floats[f+8]) return {false,"Invalid wheel split or layer."};
+            }
         }
         const std::pair<int64_t, int64_t> int_range = {int_offset, int_end};
         const std::pair<int64_t, int64_t> float_range = {float_offset, float_end};

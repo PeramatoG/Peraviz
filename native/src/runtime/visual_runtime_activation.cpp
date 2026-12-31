@@ -66,6 +66,9 @@ void PeravizVisualRuntimeCore::reset_fixture_values(int32_t id) {
             case EvaluationDomain::Wheel: {
                 const auto &wheel=state->wheel_bindings[consumer.index].binding;
                 const auto key=wheel_physical_key(wheel.beam_render_target_id,wheel.wheel_renderer_id);
+                const size_t before=state->moving_wheels.size();
+                state->moving_wheels.erase(std::remove(state->moving_wheels.begin(),state->moving_wheels.end(),key),state->moving_wheels.end());
+                moving_wheel_count_-=before-state->moving_wheels.size();
                 if (auto found=wheel_state_by_physical_key_.find(key); found!=wheel_state_by_physical_key_.end()) {
                     const int32_t revision=found->second.revision;
                     found->second={};

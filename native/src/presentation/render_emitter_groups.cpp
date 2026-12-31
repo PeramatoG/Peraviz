@@ -139,6 +139,21 @@ std::vector<RenderEmitterGroup> compile_render_emitter_groups(const runtime::Com
                     zooms[i].push_back(p->property_id);
         }
     }
+    // A shared motor may illuminate many cells. Distinct spatial authorities
+    // must not share a shaft, even if their current aggregate colors match.
+    std::unordered_map<int32_t,std::vector<std::pair<int32_t,int32_t>>> spatial;
+    for (const auto &w:scene.wheel_bindings) {
+        const bool relative=std::any_of(w.channel_sets.begin(),w.channel_sets.end(),[](const auto &s) {
+            return std::abs(s.physical_from)<=0.5 && std::abs(s.physical_to)<=0.5 && (s.physical_from!=0 || s.physical_to!=0);
+        });
+        if (w.fade>0 || w.mode==runtime::CompiledWheelMode::Spin || w.mode==runtime::CompiledWheelMode::Index ||
+            w.mode==runtime::CompiledWheelMode::Random || relative)
+            spatial[w.beam_render_target_id].emplace_back(w.wheel_renderer_id,w.source_program_id);
+    }
+    const auto same_wheels=[&](size_t a,size_t b) {
+        const auto x=spatial.find(descriptors[a].physical_id), y=spatial.find(descriptors[b].physical_id);
+        return x==spatial.end()?y==spatial.end():y!=spatial.end() && x->second==y->second;
+    };
     std::vector<std::vector<size_t>> candidates;
     std::unordered_map<int32_t, std::vector<size_t>> candidates_by_fixture;
     std::vector<size_t> all_candidates;
@@ -148,7 +163,7 @@ std::vector<RenderEmitterGroup> compile_render_emitter_groups(const runtime::Com
         if (descriptors[i].reliable) for (size_t candidate_index : eligible) {
             auto &candidate=candidates[candidate_index];
             bool fits=true;
-            for (size_t member:candidate) if (!compatible(scene,scene.beam_profiles[member],scene.beam_profiles[i],descriptors[member],descriptors[i],indexed ? &zooms : nullptr,member,i)) {
+            for (size_t member:candidate) if (!same_wheels(member,i) || !compatible(scene,scene.beam_profiles[member],scene.beam_profiles[i],descriptors[member],descriptors[i],indexed ? &zooms : nullptr,member,i)) {
                 fits=false;
                 if (descriptors[member].fixture_id==descriptors[i].fixture_id && descriptors[member].reliable) {
                     const auto &a=scene.beam_profiles[member], &b=scene.beam_profiles[i];

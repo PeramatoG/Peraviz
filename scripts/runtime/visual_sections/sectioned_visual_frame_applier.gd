@@ -106,6 +106,14 @@ func apply_snapshot(snapshot: Dictionary, loader: Node, light_apply_service: Fix
 				continue
 			var row_int_base: int = int_offset + (row_index * int_stride)
 			var row_float_base: int = float_offset + (row_index * float_stride)
+			if dense and section_type == SECTION_WHEEL_SELECTION and float_stride == 15:
+				if row_int_base+7 >= integers.size() or row_float_base+14 >= floats.size():
+					failed_rows += 1
+					continue
+				light_apply_service._dense_adapter.spatial_wheels.apply(integers[row_int_base+1],floats,row_float_base)
+				updated_fixtures[integers[row_int_base]] = true
+				applied_rows += 1
+				continue
 			# Lighting fan-out and state composition already ran in one native call.
 			# The production path does not resolve UUIDs or allocate row results here.
 			if dense and section_type in [SECTION_EMITTER_INTENSITY, SECTION_EMITTER_COLOR, SECTION_BEAM_OPTICS, SECTION_SHUTTER_STATE]:

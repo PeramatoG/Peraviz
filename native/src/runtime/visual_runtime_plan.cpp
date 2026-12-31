@@ -136,11 +136,16 @@ void PeravizVisualRuntimeCore::compile_evaluation_plans() {
         for (uint32_t i=0;i<universe.color_targets.size();++i) {
             auto &target=universe.color_targets[i]; std::vector<uint32_t> inputs;
             for (auto &input:target.inputs) { input.source=universe.plan.source_index(input.binding.source_program_id); inputs.push_back(input.source); }
-            universe.plan.add_consumer(EvaluationDomain::Color,i,target.target.beam_render_target_id,inputs,false,target.target.fixture_id);
+            for (const auto source:inputs) {
+                const auto &p=universe.source_bindings[source]->program;
+                target.conditional |= p.activation.target_kind!=gdtf_runtime::ModeMasterTargetKind::None ||
+                    p.dmx_from!=0 || p.dmx_to!=max_raw_value_for_source_count(p.sources.size());
+            }
+            universe.plan.add_consumer(EvaluationDomain::Color,i,target.target.beam_render_target_id,inputs,target.conditional,target.target.fixture_id);
         }
         for (uint32_t i=0;i<universe.wheel_bindings.size();++i) {
             auto &wheel=universe.wheel_bindings[i]; wheel.source=universe.plan.source_index(wheel.binding.source_program_id);
-            universe.plan.add_consumer(EvaluationDomain::Wheel,i,wheel.binding.beam_render_target_id,{wheel.source},false,wheel.binding.fixture_id);
+            universe.plan.add_consumer(EvaluationDomain::Wheel,i,wheel.binding.beam_render_target_id,{wheel.source},true,wheel.binding.fixture_id);
         }
         std::map<std::vector<int32_t>,std::shared_ptr<const GoboSourceDefinitions>> contexts;
         const auto prepare_context=[&](GoboEvaluationContext &context) {
@@ -178,7 +183,13 @@ void PeravizVisualRuntimeCore::compile_evaluation_plans() {
         has_gobo_domains_=has_gobo_domains_ || !universe.gobo_bindings.empty() || !universe.gobo_motion_bindings.empty();
         universe.dirty_gobo_selections.reserve(universe.gobo_binding_indices_by_layer.size());
         universe.dirty_gobo_motions.reserve(universe.gobo_motion_indices_by_layer.size());
-        universe.dirty_physical_wheels.reserve(universe.wheel_bindings.size());
+        universe.dirty_physical_wheels.reserve(universe.wheel_bindings.size()*2);
+        universe.moving_wheels.reserve(universe.wheel_binding_indices_by_physical_key.size());
+        for (const auto &[key,indices]:universe.wheel_binding_indices_by_physical_key) {
+            universe.wheel_commands.emplace(key,-1);
+            const auto &owner=universe.wheel_bindings[indices.front()].binding;
+            motors_.try_emplace(wheel_physical_key(owner.source_program_id,owner.wheel_renderer_id));
+        }
         universe.wheel_dirty_targets.reserve(universe.wheel_binding_indices_by_physical_key.size());
         universe.dirty_color_targets.reserve(universe.color_targets.size()+universe.wheel_binding_indices_by_physical_key.size());
     }

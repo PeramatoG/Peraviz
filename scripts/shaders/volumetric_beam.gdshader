@@ -173,6 +173,8 @@ float atmosphere_column(vec3 shell_world, vec3 world_sample, vec3 world_forward,
 	return 0.5 * (left + right);
 }
 
+#include "res://scripts/shaders/wheel_filters.gdshaderinc"
+
 void fragment() {
 	// One analytic closest-axis sample estimates the smooth column envelope of
 	// the shell. Sampling density only at shell vertices would give r=1 everywhere.
@@ -371,6 +373,7 @@ void fragment() {
 	// The default is additive: premultiply by the original source weight and
 	// use zero coverage so the destination passes through unchanged.
 	vec3 beam_rgb = (use_control_group_state ? control_group_dynamic_state : beam_dynamic_state).rgb;
+	beam_rgb *= wheel_transmission(vec2(point.x, -point.y));
 	float coverage = 0.0;
 	if (peraviz_presentation_beams.x > 1.0) {
 		float peak = max(max(beam_rgb.r, beam_rgb.g), beam_rgb.b);

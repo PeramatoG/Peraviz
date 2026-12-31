@@ -1,5 +1,6 @@
 #pragma once
 #include "runtime/ordered_dirty_indices.h"
+#include "runtime/wheel_motor.h"
 #include "runtime/compiled_evaluation_plan.h"
 #include "runtime/shutter_trace.h"
 #include "runtime/gobo_motion_evaluator.h"
@@ -54,6 +55,8 @@ public:
     void set_native_executor(NativeBatchExecutor *executor);
     ParallelEvaluationMetrics parallel_metrics() const;
     bool async_eligible_workload() const;
+    // Poll only while a motor still needs temporal samples.
+    bool wheels_moving() const { return moving_wheel_count_!=0; }
     // Temporal/gobo scenes retain the existing serial transaction to preserve every observed transition.
     bool has_gobo_domains() const { return has_gobo_domains_; }
     SectionedVisualFrame held_domain_replay() const;
@@ -116,9 +119,11 @@ private:
         float value = 0.0f;
         bool initialized = false;
         uint32_t source = 0;
+        bool active = true;
     };
 
     struct ColorTargetRuntime {
+        bool conditional = false;
         CompiledColorTargetProgram target;
         std::vector<ColorInputRuntime> inputs;
         // Generation-owned authority is published once and retained by native presentation.
@@ -199,6 +204,8 @@ private:
         std::vector<uint8_t> prefetched_warnings;
         std::vector<int> dirty_properties, dirty_colors;
         OrderedDirtyIndices dirty_wheels;
+        std::vector<int64_t> moving_wheels;
+        std::unordered_map<int64_t,int> wheel_commands;
         std::vector<int64_t> dirty_gobo_selections, dirty_gobo_motions, dirty_physical_wheels;
         std::vector<int32_t> wheel_dirty_targets, dirty_color_targets;
         std::vector<int> changed_offsets;
@@ -280,6 +287,7 @@ private:
     static void cook_render_state(ComponentState &state, const FixtureRenderParams &params);
     static bool nearly_equal(float a, float b, float epsilon);
     static float color_value_from_evaluation(CompiledSemantic semantic, const EvaluationResult &evaluated);
+    void append_spatial_filter(SectionedVisualFrame &frame,int32_t target,int32_t wheel) const;
     static int64_t wheel_physical_key(int32_t beam_target_id, int32_t wheel_renderer_id);
     CookedEmitterColor cook_emitter_color(const ColorTargetRuntime &target,const float *overrides=nullptr) const;
     CookedEmitterColor compose_ordered_target_color(int32_t beam_target_id,const CookedEmitterColor *base_override=nullptr) const;
@@ -315,6 +323,8 @@ private:
     std::unordered_map<int32_t, ComponentState> property_state_by_property_;
     std::unordered_map<int32_t, CookedEmitterColor> base_color_state_by_target_;
     std::unordered_map<int32_t, CookedEmitterColor> color_state_by_target_;
+    size_t moving_wheel_count_=0;
+    std::unordered_map<int64_t,WheelMotor> motors_;
     std::unordered_map<int32_t, CompiledWheelPalette> wheel_palettes_by_id_;
     std::unordered_map<int64_t, WheelTargetState> wheel_state_by_physical_key_;
     std::unordered_map<int32_t, std::vector<const WheelTargetState *>> ordered_wheel_layers_;

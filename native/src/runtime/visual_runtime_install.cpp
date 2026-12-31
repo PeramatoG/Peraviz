@@ -152,7 +152,7 @@ void PeravizVisualRuntimeCore::install_compiled_scene(const CompiledRuntimeScene
     for (const CompiledWheelTargetBinding &binding : scene.wheel_bindings) {
         auto program_it = source_programs_by_id_.find(binding.source_program_id);
         auto palette_it = wheel_palettes_by_id_.find(binding.wheel_renderer_id);
-        if (binding.binding_id <= 0 || binding.fixture_id <= 0 || binding.beam_render_target_id <= 0 || program_it == source_programs_by_id_.end() || palette_it == wheel_palettes_by_id_.end() || (binding.mode == CompiledWheelMode::Select && binding.channel_sets.empty())) {
+        if (binding.binding_id <= 0 || binding.fixture_id <= 0 || binding.beam_render_target_id <= 0 || program_it == source_programs_by_id_.end() || program_it->second.program.sources.empty() || palette_it == wheel_palettes_by_id_.end() || (binding.mode == CompiledWheelMode::Select && binding.channel_sets.empty())) {
             diagnostics_.push_back({"PVZ-RUNTIME-INVALID-WHEEL-BINDING", "warning", "Compiled wheel binding is missing a source, palette, target, or required ChannelSets.", std::to_string(binding.binding_id)});
             continue;
         }
@@ -180,6 +180,7 @@ void PeravizVisualRuntimeCore::install_compiled_scene(const CompiledRuntimeScene
         wheel_state_by_physical_key_[physical_key].beam_target_id = binding.beam_render_target_id;
         wheel_state_by_physical_key_[physical_key].wheel_renderer_id = binding.wheel_renderer_id;
         capabilities.has_wheel_selection = true;
+        capabilities.has_color = true;
         installed_visual_mask_by_fixture_[binding.fixture_id] |= VisualChangeColor;
     }
     for (const CompiledGoboSelectionBinding &binding : scene.gobo_bindings) {
@@ -287,7 +288,10 @@ void PeravizVisualRuntimeCore::install_compiled_scene(const CompiledRuntimeScene
                 const CompiledWheelTargetBinding &next_binding = universe.wheel_bindings[static_cast<size_t>(indices[index])].binding;
                 const auto previous_program = source_programs_by_id_.find(previous_binding.source_program_id);
                 const auto next_program = source_programs_by_id_.find(next_binding.source_program_id);
-                if (previous_program != source_programs_by_id_.end() && next_program != source_programs_by_id_.end() && next_program->second.program.dmx_from <= previous_program->second.program.dmx_to) {
+                if (previous_program != source_programs_by_id_.end() && next_program != source_programs_by_id_.end() &&
+                    previous_program->second.program.activation.target_kind==gdtf_runtime::ModeMasterTargetKind::None &&
+                    next_program->second.program.activation.target_kind==gdtf_runtime::ModeMasterTargetKind::None &&
+                    next_program->second.program.dmx_from <= previous_program->second.program.dmx_to) {
                     diagnostics_.push_back({"PVZ-RUNTIME-WHEEL-RANGE-OVERLAP", "warning", "Wheel control ChannelFunction ranges overlap for one physical wheel; runtime will use deterministic binding order.", std::to_string(previous_binding.beam_render_target_id) + ":" + std::to_string(previous_binding.wheel_renderer_id)});
                 }
             }

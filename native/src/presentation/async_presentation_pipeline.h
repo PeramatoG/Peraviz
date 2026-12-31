@@ -24,6 +24,7 @@ public:
     bool active() const;
     bool failed() const;
     bool drained() const;
+    bool drain_for_diagnostics();
     void stop();
     void reclaim(DensePresentationState &state,RenderGroupProjection &projection);
     uint64_t binding_generation() const;

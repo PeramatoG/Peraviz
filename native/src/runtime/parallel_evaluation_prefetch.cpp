@@ -119,7 +119,7 @@ void ParallelEvaluationPrefetch::prepare() {
         for (uint32_t source:state.plan.changed_sources()) if (state.plan.source(source).consumers.count) p.source_jobs.push_back({&universe,source});
         for (int consumer:state.plan.dirty_consumers()) {
             const auto &binding=state.plan.consumer(uint32_t(consumer));
-            if (binding.domain==EvaluationDomain::Color) p.color_jobs.push_back({&universe,binding.index});
+            if (binding.domain==EvaluationDomain::Color && !state.color_targets[binding.index].conditional) p.color_jobs.push_back({&universe,binding.index});
         }
     }
     p.metrics.work_units=p.source_jobs.size()+p.color_jobs.size()*8;

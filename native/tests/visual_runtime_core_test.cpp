@@ -846,7 +846,7 @@ bool test_indexed_wheel_aggregate_fallback() {
     <Wheels><Wheel Name="ColorWheel1"><Slot Name="Open" Color="0.3127,0.3290,1" /><Slot Name="Red" Color="0.7000,0.3000,0.1" /><Slot Name="Blue" Color="0.1500,0.0600,0.1" /></Wheel></Wheels>
     <Geometries><Geometry Name="Root"><Beam Name="Beam" BeamType="Wash" LuminousFlux="10000" BeamAngle="25" FieldAngle="25" /></Geometry></Geometries>
     <DMXModes><DMXMode Name="Mode 1" Geometry="Root"><DMXChannels>
-      <DMXChannel Offset="1" Geometry="Beam"><LogicalChannel Attribute="Color1WheelIndex" Snap="No"><ChannelFunction Name="Color Wheel Index" Attribute="Color1WheelIndex" Wheel="ColorWheel1" DMXFrom="0" DMXTo="255" PhysicalFrom="-270" PhysicalTo="90" /></LogicalChannel></DMXChannel>
+      <DMXChannel Offset="1" Geometry="Beam"><LogicalChannel Attribute="Color1WheelIndex" Snap="No"><ChannelFunction Name="Color Wheel Index" Attribute="Color1WheelIndex" Wheel="ColorWheel1" DMXFrom="0" DMXTo="255" PhysicalFrom="0" PhysicalTo="360" /></LogicalChannel></DMXChannel>
     </DMXChannels></DMXMode></DMXModes>
   </FixtureType>
 </GDTF>)XML";
@@ -1330,6 +1330,8 @@ bool test_auto_span();
 bool test_automatic_auto_span();
 bool test_fixture_mode_preparation();
 
+#include "physical_wheel_test.h"
+
 // Dispatches DMX loads before unrelated regressions so process CPU and peak RSS measure the harness.
 int main(int argc, char **argv) {
     if (argc > 1 && std::string(argv[1]) == "--benchmark") return run_realtime_dmx_load_harness(argc, argv);
@@ -1367,6 +1369,7 @@ int main(int argc, char **argv) {
     if (!test_physical_color_science_references()) return 1;
     if (!test_physical_emitter_filter_runtime_contract()) return 1;
     if (!test_wheel_filter_transmission_cooking()) return 1;
+    if (!test_physical_wheel_playback()) return 1;
     if (!test_indexed_wheel_aggregate_fallback()) return 1;
     if (!test_ordered_multi_wheel_final_color_rows()) return 1;
     if (!test_exact_color_wheel_slot_resolution()) return 1;

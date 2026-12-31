@@ -153,7 +153,9 @@ func apply_footprint(light: SpotLight3D) -> void:
 	footprint_applied = true
 	footprint_revision = revision
 	if light.has_meta(&"peraviz_custom_footprint"):
-		light.get_meta(&"peraviz_custom_footprint").sync()
+		var volume = light.get_meta(&"peraviz_custom_footprint")
+		volume.sync()
+		_apply_wheel_basis(volume.material_override)
 
 func release_footprint(light: SpotLight3D) -> void:
 	if footprint_applied and light.transform.is_equal_approx(last_projector_transform):
@@ -176,7 +178,16 @@ func apply_shaft(beam: MeshInstance3D) -> void:
 	var resolved := Transform3D(inverse_roll * renderer_basis, inverse_roll * Vector3(0.0, 0.0, -visual_range * 0.5))
 	if not beam.transform.is_equal_approx(resolved): beam.transform = resolved
 	if not beam.has_meta(META): beam.set_meta(META, self)
+	_apply_wheel_basis(beam.material_override)
 	shaft_revision = revision
+
+# Recover the fixture frame after projector parity and gobo roll.
+func _apply_wheel_basis(material: Material) -> void:
+	if not material is ShaderMaterial: return
+	var axes := projector_basis()
+	var value := Vector4(axes.x.x, axes.y.x, axes.x.y, axes.y.y)
+	if material.get_shader_parameter(&"wheel_basis") != value:
+		material.set_shader_parameter(&"wheel_basis", value)
 
 func diagnostic(params: Dictionary) -> String:
 	var type_source := "explicit" if bool(params.get("beam_type_explicit", false)) else "gdtf-default"

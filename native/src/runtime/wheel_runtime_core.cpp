@@ -41,9 +41,9 @@ float normalize_wheel_degrees(float degrees) {
     return normalized;
 }
 
-// Converts GDTF physical angle plus PlacementOffset into Peraviz clockwise slot phase.
-float wheel_phase_from_physical_angle(float physical_degrees, float placement_offset_degrees) {
-    return normalize_wheel_degrees(physical_degrees + placement_offset_degrees) / 360.0F;
+// Converts GDTF physical angle independently of PlacementOffset into Peraviz clockwise slot phase.
+float wheel_phase_from_physical_angle(float physical_degrees, float /*placement_offset_degrees*/) {
+    return normalize_wheel_degrees(physical_degrees) / 360.0F;
 }
 
 // Evaluates an indexed wheel into adjacent slots and a renderer-ready split state.
@@ -62,7 +62,7 @@ WheelOpticalState evaluate_indexed_wheel_state(const CompiledWheel &wheel, float
     state.split_fraction = slot_coordinate - std::floor(slot_coordinate);
     state.slot_a = wheel.slots[base_zero].slot_index;
     state.slot_b = wheel.slots[(base_zero + 1) % slot_count].slot_index;
-    state.boundary_angle_degrees = normalize_wheel_degrees(state.normalized_phase * 360.0F);
+    state.boundary_angle_degrees = normalize_wheel_degrees(wheel.placement_offset_degrees);
 
     const CompiledWheelSlot *slot_a = find_slot(wheel, state.slot_a);
     const CompiledWheelSlot *slot_b = find_slot(wheel, state.slot_b);

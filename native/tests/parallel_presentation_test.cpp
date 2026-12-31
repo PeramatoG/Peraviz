@@ -96,8 +96,13 @@ public:
 // Compares actual async completion with the optimized serial authority, including sparse/held/optical updates.
 bool equivalence(bool compact) {
     auto scene=scene_for(compact);
+    auto &spin=scene.wheel_bindings.back();
+    spin.mode=CompiledWheelMode::Spin;
+    spin.channel_sets={{0,255,0,"",90,90}};
     PeravizVisualRuntimeCore serial; serial.install_compiled_scene(scene); serial.set_performance_trace_enabled(true);
     auto core=std::make_shared<PeravizVisualRuntimeCore>(); core->install_compiled_scene(scene);
+    serial.set_runtime_now_seconds_for_testing(0);
+    core->set_runtime_now_seconds_for_testing(0);
     DensePresentationState a,b; RenderGroupProjection pa,pb;
     if (!bind(a,pa,compact) || !bind(b,pb,compact)) return false;
     if (!compact && !check(core->async_eligible_workload(),"independent production workload must be eligible")) return false;
@@ -121,6 +126,8 @@ bool equivalence(bool compact) {
     size_t buffers=0,scratch=0,fallbacks=0;
     for (int step=0;step<20;++step) {
         if (step) {
+            serial.set_runtime_now_seconds_for_testing(step*0.1);
+            core->set_runtime_now_seconds_for_testing(step*0.1);
             // Full, repeated, and single-source changes cover both high-fan-out and bounded sparse batches.
             const bool sparse=step%4==3;
             for (int universe=0;universe<(compact?1:13);++universe) {
@@ -176,6 +183,12 @@ bool equivalence(bool compact) {
     while (!session.drained() && Clock::now()<drain_deadline) std::this_thread::yield();
     if (!check(session.drained(),"the final published batch has drained")) return false;
     if (!check(session.try_acquire()==nullptr,"hold must not publish a partial or repeated generation")) return false;
+    if (!check(session.flush_input(),"moving wheel needs a held clock sample")) return false;
+    const auto *held=await(session);
+    if (!check(held && !session.drain_for_diagnostics() && !session.flush_input(),
+            "a diagnostic drain must suppress new wheel ticks")) return false;
+    session.release(held);
+    if (!check(session.drain_for_diagnostics(),"clock-only publication drained")) return false;
     session.reclaim(b,pb); b.invalidate_renderer(); pb.invalidate(); a.invalidate_renderer(); pa.invalidate();
     AsyncPresentationPipeline replacement(core,std::move(b),std::move(pb),options);
     // Repeated old retirement must not reset the replacement executor or its borrowed graph.

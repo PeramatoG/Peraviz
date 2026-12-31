@@ -15,6 +15,7 @@ const AggregateShaftResources = preload("res://scripts/runtime/aggregate_shaft_r
 const InstancedLensBatches = preload("res://scripts/runtime/instanced_lens_batches.gd")
 const CustomFootprints = preload("res://scripts/runtime/custom_footprint_bindings.gd")
 var _footprints = CustomFootprints.new()
+var spatial_wheels = preload("res://scripts/runtime/spatial_wheel_bindings.gd").new()
 var _lens_batches = InstancedLensBatches.new()
 
 const NativeBeamBindings = preload("res://scripts/runtime/native_beam_bindings.gd")
@@ -139,6 +140,7 @@ func _disconnect_handle(handle: LightHandle) -> void:
 func clear() -> void:
 	_apply_diagnostic_consumers(false, false)
 	diagnostic_layer_owner = ""
+	spatial_wheels.targets.clear()
 	_footprints.clear(_native)
 	_lens_batches.clear(_native)
 	_invalidate_native_beams()
@@ -1026,6 +1028,7 @@ func _install_render_bindings(rebind: bool = false) -> bool:
 	_install_groups()
 	if _trace: _totals["shaft_resource_binding_us"] = int(_totals.get("shaft_resource_binding_us", 0)) + Time.get_ticks_usec() - binding_start
 	if not _footprints.install(self): return false
+	spatial_wheels.install(self)
 	if _diagnostic_hide_footprints:
 		for volume in _footprints.volumes: _suppress_consumer(volume, _diagnostic_footprint_layers)
 	_native.set_footprints_enabled(_mode == "full" and _render_isolation != "no-custom-footprints")

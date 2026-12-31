@@ -4,6 +4,31 @@
 #include <map>
 
 namespace peraviz::runtime {
+// Divide out the exact aggregate transmission before applying each local filter.
+// This leaves the pre-wheel source, gain and every other layer untouched.
+void PeravizVisualRuntimeCore::append_spatial_filter(SectionedVisualFrame &frame,int32_t target,int32_t wheel) const {
+    const auto &layers=ordered_wheel_layers_.at(target);
+    size_t index=0;
+    while (index<layers.size() && layers[index]->wheel_renderer_id!=wheel) ++index;
+    auto &out=frame.floats;
+    out.push_back(float(index));
+    if (index>=layers.size() || index>=2 || layers[index]->split_fraction<=0) {
+        out.insert(out.end(),6,1.0f);
+        return;
+    }
+    const auto &state=*layers[index];
+    const auto &slots=wheel_palettes_by_id_.at(wheel).slots;
+    for (int id:{state.slot_a,state.slot_b}) {
+        const auto slot=std::find_if(slots.begin(),slots.end(),[id](const auto &s){return s.slot_index==id;});
+        if (slot==slots.end()) { out.insert(out.end(),3,1.0f); continue; }
+        const auto ratio=[&](double value,double aggregate) {
+            const double total=aggregate*state.gain;
+            return total>1e-10?float(std::clamp(value,0.0,1.0)*slot->gain/total):0.0f;
+        };
+        out.insert(out.end(),{ratio(slot->linear_red,state.linear_red),ratio(slot->linear_green,state.linear_green),ratio(slot->linear_blue,state.linear_blue)});
+    }
+}
+
 // Captures complete held raw inputs at an exclusive control boundary for bounded native handoff.
 std::vector<PeravizVisualRuntimeCore::HeldUniverse> PeravizVisualRuntimeCore::held_universes() const {
     std::vector<HeldUniverse> frames;
@@ -19,6 +44,19 @@ void PeravizVisualRuntimeCore::inherit_mode_input(const PeravizVisualRuntimeCore
     std::unordered_set<int32_t> beam_ids;
     for (const auto &beam : scene.beam_profiles)
         if (beam.fixture_id != edited_fixture) beam_ids.insert(beam.render_target_id);
+    for (const auto &[id,universe]:universes_) {
+        for (const auto &[key,indices]:universe.wheel_binding_indices_by_physical_key) {
+            if (!beam_ids.count(int32_t(uint64_t(key)>>32))) continue;
+            const auto prior=old.universes_.find(id);
+            if (prior==old.universes_.end()) continue;
+            const auto group=prior->second.wheel_binding_indices_by_physical_key.find(key);
+            if (group==prior->second.wheel_binding_indices_by_physical_key.end()) continue;
+            const auto &before=prior->second.wheel_bindings[group->second.front()].binding;
+            const auto &after=universe.wheel_bindings[indices.front()].binding;
+            const auto found=old.motors_.find(wheel_physical_key(before.source_program_id,before.wheel_renderer_id));
+            if (found!=old.motors_.end()) motors_[wheel_physical_key(after.source_program_id,after.wheel_renderer_id)]=found->second;
+        }
+    }
     for (const auto &[key, value] : old.gobo_selection_state_by_layer_)
         if (beam_ids.count(int32_t(uint64_t(key) >> 32))) gobo_selection_state_by_layer_.emplace(key, value);
     for (const auto &[key, value] : old.gobo_rotation_state_by_layer_)
@@ -183,6 +221,7 @@ SectionedVisualFrame PeravizVisualRuntimeCore::held_domain_replay() const {
             state.slot_a,state.slot_b,int32_t(VisualChangeColor),state.revision});
         frame.floats.insert(frame.floats.end(),{state.normalized_phase,state.split_fraction,state.boundary_angle_degrees,
             state.srgb_red,state.srgb_green,state.srgb_blue,state.gain,0.02f});
+        append_spatial_filter(frame,state.beam_target_id,state.wheel_renderer_id);
         ++wheel_count;
     }
     if (wheel_count) frame.descriptors.insert(frame.descriptors.end(),{int32_t(VisualSectionType::WheelSelection),wheel_count,int_offset,float_offset,0});

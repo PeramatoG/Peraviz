@@ -64,6 +64,7 @@ void PeravizVisualRuntimeCore::clear() {
     base_color_state_by_target_.clear();
     ordered_wheel_layers_.clear();
     wheel_state_by_physical_key_.clear();
+    motors_.clear(); moving_wheel_count_=0;
     mapping_definitions_ = fixture_mode_definitions_ = 0;
     gobo_selection_state_by_layer_.clear();
     gobo_rotation_state_by_layer_.clear();
@@ -118,15 +119,15 @@ void PeravizVisualRuntimeCore::consume_latest_visual_frame(SectionedVisualFrame 
     std::vector<GoboRotationRow> gobo_rotation_rows;
 
     for (auto &[universe_id, universe] : universes_) {
-        if (!universe.has_pending_frame) continue;
+        const bool temporal_only=!universe.has_pending_frame;
+        if (temporal_only && universe.moving_wheels.empty()) continue;
         universe.has_pending_frame = false;
         ++stats_.universes_considered;
         auto &changed_offsets=universe.changed_offsets;
         const bool prepared_inputs=prefetch_ && prefetch_->inputs_prepared(universe_id);
-        if (!prepared_inputs) {
-        prepare_changed_inputs(universe);
-        }
-        if (changed_offsets.empty()) continue;
+        if (temporal_only) changed_offsets.clear();
+        else if (!prepared_inputs) prepare_changed_inputs(universe);
+        if (changed_offsets.empty() && universe.moving_wheels.empty()) continue;
         if (performance_trace_enabled_) stats_.changed_relevant_offsets += changed_offsets.size();
 
         auto &property_indices=universe.dirty_properties; property_indices.clear();
@@ -337,9 +338,12 @@ void PeravizVisualRuntimeCore::consume_latest_visual_frame(SectionedVisualFrame 
             bool input_changed = false;
             const bool prepared_color=prefetch_ && prefetch_->commit_color_inputs(universe_id,size_t(target_index),input_changed);
             if (!prepared_color) for (ColorInputRuntime &input : target.inputs) {
-                if (input.initialized && !universe.plan.source_changed(input.source)) continue;
+                if (!target.conditional && input.initialized && !universe.plan.source_changed(input.source)) continue;
                 const EvaluationResult evaluated = evaluate_cached_source(universe,input.source);
                 if (!evaluated.valid) continue;
+                const bool active=!target.conditional || mechanical_active(universe,input.source,evaluated.raw_value);
+                input_changed |= active!=input.active;
+                input.active=active;
                 const float next_value = color_value_from_evaluation(input.binding.semantic, evaluated);
                 input_changed = input_changed || !input.initialized || !nearly_equal(input.value, next_value, kDefaultEpsilon);
                 input.value = next_value;
@@ -376,6 +380,10 @@ void PeravizVisualRuntimeCore::consume_latest_visual_frame(SectionedVisualFrame 
             dirty_physical_wheels.push_back(wheel_physical_key(binding.beam_render_target_id, binding.wheel_renderer_id));
         }
 
+        for (auto key:dirty_physical_wheels) universe.wheel_commands[key]=-1;
+        moving_wheel_count_-=universe.moving_wheels.size();
+        dirty_physical_wheels.insert(dirty_physical_wheels.end(),universe.moving_wheels.begin(),universe.moving_wheels.end());
+        universe.moving_wheels.clear();
         std::sort(dirty_physical_wheels.begin(),dirty_physical_wheels.end());
         dirty_physical_wheels.erase(std::unique(dirty_physical_wheels.begin(),dirty_physical_wheels.end()),dirty_physical_wheels.end());
         auto &wheel_dirty_targets=universe.wheel_dirty_targets; wheel_dirty_targets.clear();
@@ -385,15 +393,21 @@ void PeravizVisualRuntimeCore::consume_latest_visual_frame(SectionedVisualFrame 
             const WheelBindingRuntime *active_wheel = nullptr;
             const InstalledSourceProgram *active_program = nullptr;
             EvaluationResult active_evaluation;
-            for (int wheel_index : group_it->second) {
+            auto &command_index=universe.wheel_commands[physical_key];
+            const bool new_command=command_index<0;
+            if (!new_command) {
+                active_wheel=&universe.wheel_bindings[command_index];
+                active_program=universe.source_bindings[active_wheel->source];
+            } else for (int wheel_index : group_it->second) {
                 if (wheel_index < 0 || wheel_index >= static_cast<int>(universe.wheel_bindings.size())) continue;
                 const WheelBindingRuntime &candidate = universe.wheel_bindings[static_cast<size_t>(wheel_index)];
                 const InstalledSourceProgram *program=universe.source_bindings[candidate.source];
                 const EvaluationResult evaluated = evaluate_cached_source(universe,candidate.source);
                 if (!evaluated.valid) continue;
                 ++stats_.wheel_inputs_evaluated;
-                if (evaluated.raw_value < program->program.dmx_from || evaluated.raw_value > program->program.dmx_to) continue;
+                if (!mechanical_active(universe,candidate.source,evaluated.raw_value)) continue;
                 if (active_wheel == nullptr) {
+                    command_index=wheel_index;
                     active_wheel = &candidate;
                     active_program = program;
                     active_evaluation = evaluated;
@@ -404,6 +418,8 @@ void PeravizVisualRuntimeCore::consume_latest_visual_frame(SectionedVisualFrame 
             WheelTargetState &previous = wheel_state_by_physical_key_[physical_key];
             if (active_wheel == nullptr || active_program == nullptr) {
                 if (previous.initialized) {
+                    if (previous.split_fraction>0)
+                        rows.push_back({universe.color_fixture_by_target.at(previous.beam_target_id),previous.beam_target_id,VisualChangeColor,{}, {},previous.wheel_renderer_id,0,0,0,0,0,previous.mode,previous.revision+1,true});
                     const int32_t previous_revision = previous.revision;
                     const int32_t beam_target_id = previous.beam_target_id;
                     const int32_t wheel_renderer_id = previous.wheel_renderer_id;
@@ -425,42 +441,54 @@ void PeravizVisualRuntimeCore::consume_latest_visual_frame(SectionedVisualFrame 
             float split_fraction = 0.0f;
             float boundary_angle_degrees = 0.0f;
             CookedEmitterColor cooked;
-            if (binding.mode == CompiledWheelMode::Index) {
-                const int32_t slot_count = static_cast<int32_t>(palette_it->second.slots.size());
-                if (slot_count <= 0) continue;
-                auto normalize_degrees = [](float degrees) { float wrapped = std::fmod(degrees, 360.0f); return wrapped < 0.0f ? wrapped + 360.0f : wrapped; };
-                boundary_angle_degrees = normalize_degrees(active_evaluation.physical_value + binding.placement_offset_degrees);
-                normalized_phase = boundary_angle_degrees / 360.0f;
-                const float coordinate = normalized_phase * static_cast<float>(slot_count);
-                const int32_t base_index = static_cast<int32_t>(std::floor(coordinate)) % slot_count;
-                split_fraction = coordinate - std::floor(coordinate);
-                slot_a = &palette_it->second.slots[static_cast<size_t>(base_index)];
-                slot_b = &palette_it->second.slots[static_cast<size_t>((base_index + 1) % slot_count)];
-                cooked = aggregate_indexed_wheel_layer(*slot_a, *slot_b, split_fraction);
-            } else if (binding.mode == CompiledWheelMode::Select) {
-                const CompiledWheelChannelSet *active_set = nullptr;
-                for (const CompiledWheelChannelSet &set : binding.channel_sets) {
-                    if (active_evaluation.raw_value >= set.dmx_from && active_evaluation.raw_value <= set.dmx_to) { active_set = &set; break; }
+            const auto &slots=palette_it->second.slots;
+            const int count=int(slots.size());
+            if (!count) continue;
+            const auto &owner=universe.wheel_bindings[group_it->second.front()].binding;
+            auto &motor=motors_[wheel_physical_key(owner.source_program_id,owner.wheel_renderer_id)];
+            if (new_command) {
+                double command=active_evaluation.physical_value;
+                double span=count-1;
+                if (binding.mode!=CompiledWheelMode::Select) {
+                    const auto raw=active_evaluation.raw_value;
+                    for (const auto &set:binding.channel_sets) if (raw>=set.dmx_from && raw<=set.dmx_to) {
+                        const double u=set.dmx_to==set.dmx_from?0:double(raw-set.dmx_from)/(set.dmx_to-set.dmx_from);
+                        command=set.physical_from+u*(set.physical_to-set.physical_from);
+                        break;
+                    }
                 }
-                if (active_set == nullptr) continue;
-                int slot_match_count = 0;
-                for (const CompiledWheelPaletteSlot &candidate : palette_it->second.slots) {
-                    if (candidate.slot_index != active_set->wheel_slot_index) continue;
-                    slot_a = &candidate;
-                    slot_b = &candidate;
-                    ++slot_match_count;
-                }
-                if (slot_match_count != 1 || slot_a == nullptr) {
-                    diagnostics_.push_back({"PVZ-RUNTIME-WHEEL-SLOT-LOOKUP", "error", "WheelSelection could not resolve exactly one palette slot for ChannelSet.WheelSlotIndex.", std::to_string(binding.binding_id) + " slot=" + std::to_string(active_set->wheel_slot_index)});
-                    continue;
-                }
-                cooked = cook_wheel_slot_layer(*slot_a);
-            } else {
-                cooked = cook_wheel_slot_layer(palette_it->second.slots.front());
-                slot_a = &palette_it->second.slots.front();
-                slot_b = slot_a;
+                if (binding.mode==CompiledWheelMode::Select) {
+                    const auto raw=active_evaluation.raw_value;
+                    const auto set=std::find_if(binding.channel_sets.begin(),binding.channel_sets.end(),
+                        [raw](const auto &s){return s.dmx_from<=raw && raw<=s.dmx_to;});
+                    if (set==binding.channel_sets.end()) continue;
+                    const auto found=std::find_if(slots.begin(),slots.end(),[&](const auto &s){return s.slot_index==set->wheel_slot_index;});
+                    if (found==slots.end()) {
+                        diagnostics_.push_back({"PVZ-RUNTIME-WHEEL-SLOT-LOOKUP","error","Unresolved wheel slot.",std::to_string(binding.binding_id)});
+                        continue;
+                    }
+                    const double u=set->dmx_to>set->dmx_from?double(raw-set->dmx_from)/(set->dmx_to-set->dmx_from):0;
+                    const bool relative=std::abs(set->physical_from)<=0.5 && std::abs(set->physical_to)<=0.5;
+                    command=double(found-slots.begin())+(relative?set->physical_from+u*(set->physical_to-set->physical_from):0);
+                } else if (binding.mode==CompiledWheelMode::Index) {
+                    command*=count/360.0;
+                    span=std::abs(active_program->program.physical_to-active_program->program.physical_from)*count/360.0;
+                } else if (binding.mode>=CompiledWheelMode::AudioUnsupported) command=0;
+                if (!std::isfinite(command)) continue;
+                motor.set(binding.source_program_id,count,WheelRuntimeMode(binding.mode),command,span,binding.fade,
+                    binding.acceleration,binding.shortcut,motion_now,seed_wheel_random(binding.fixture_id,binding.wheel_renderer_id,owner.source_program_id));
             }
-            if (slot_a == nullptr || slot_b == nullptr) continue;
+            motor.advance(motion_now);
+            if (motor.moving()) universe.moving_wheels.push_back(physical_key);
+            double coordinate=motor.wrapped();
+            if (std::abs(coordinate-std::round(coordinate))<1e-7) coordinate=std::fmod(std::round(coordinate),count);
+            const int index=int(coordinate)%count;
+            normalized_phase=float(coordinate/count);
+            split_fraction=count>1?float(coordinate-std::floor(coordinate)):0;
+            boundary_angle_degrees=normalize_wheel_degrees(binding.placement_offset_degrees);
+            slot_a=&slots[index];
+            slot_b=split_fraction>0 || binding.mode==CompiledWheelMode::Index ? &slots[(index+1)%count] : slot_a;
+            cooked=split_fraction>0?aggregate_indexed_wheel_layer(*slot_a,*slot_b,split_fraction):cook_wheel_slot_layer(*slot_a);
             const bool changed = !previous.initialized || previous.active_binding_id != binding.binding_id || previous.mode != binding.mode || previous.slot_a != slot_a->slot_index || previous.slot_b != slot_b->slot_index || !nearly_equal(previous.normalized_phase, normalized_phase, kDefaultEpsilon) || !nearly_equal(previous.split_fraction, split_fraction, kDefaultEpsilon) || !nearly_equal(previous.srgb_red, cooked.srgb_red, kDefaultEpsilon) || !nearly_equal(previous.srgb_green, cooked.srgb_green, kDefaultEpsilon) || !nearly_equal(previous.srgb_blue, cooked.srgb_blue, kDefaultEpsilon) || !nearly_equal(previous.gain, cooked.gain, kDefaultEpsilon);
             if (!changed) { ++stats_.wheel_states_skipped; continue; }
             const int32_t next_revision = previous.revision + 1;
@@ -490,6 +518,7 @@ void PeravizVisualRuntimeCore::consume_latest_visual_frame(SectionedVisualFrame 
             rows.push_back({binding.fixture_id, binding.beam_render_target_id, VisualChangeColor, {}, cooked, binding.wheel_renderer_id, slot_a->slot_index, slot_b->slot_index, normalized_phase, split_fraction, boundary_angle_degrees, binding.mode, previous.revision, true});
         }
 
+        moving_wheel_count_+=universe.moving_wheels.size();
         const auto composition_start=performance_trace_enabled_?std::chrono::steady_clock::now():std::chrono::steady_clock::time_point{};
         dirty_color_targets.insert(dirty_color_targets.end(),wheel_dirty_targets.begin(),wheel_dirty_targets.end());
         std::sort(dirty_color_targets.begin(),dirty_color_targets.end());
@@ -582,6 +611,7 @@ void PeravizVisualRuntimeCore::consume_latest_visual_frame(SectionedVisualFrame 
             if (!row.wheel_row) continue;
             frame.integers.insert(frame.integers.end(), {row.fixture_id, row.render_target_id, row.wheel_id, static_cast<int32_t>(row.wheel_mode), row.slot_a, row.slot_b, static_cast<int32_t>(VisualChangeColor), row.revision});
             frame.floats.insert(frame.floats.end(), {row.normalized_phase, row.split_fraction, row.boundary_angle_degrees, row.color.srgb_red, row.color.srgb_green, row.color.srgb_blue, row.color.gain, 0.02f});
+            append_spatial_filter(frame,row.render_target_id,row.wheel_id);
         }
         append_descriptor(frame, VisualSectionType::WheelSelection, wheel_count, int_offset, float_offset);
     }
@@ -758,7 +788,7 @@ PeravizVisualRuntimeCore::CookedEmitterColor PeravizVisualRuntimeCore::cook_emit
     double white_level = 0;
     float sub_c = 0.0f, sub_m = 0.0f, sub_y = 0.0f;
     runtime::LinearRgb transmission{1,1,1};
-    bool has_additive = target.target.additive_source;
+    bool has_additive = target.target.additive_source && !target.conditional;
     bool has_cie_x = false, has_cie_y = false, has_cie_brightness = false;
     float cie_x = 0.0f, cie_y = 0.0f, cie_brightness = 0.0f;
     float cct_kelvin = 0.0f;
@@ -766,6 +796,7 @@ PeravizVisualRuntimeCore::CookedEmitterColor PeravizVisualRuntimeCore::cook_emit
     bool has_tint = false;
     for (size_t i=0;i<target.inputs.size();++i) {
         const ColorInputRuntime &input=target.inputs[i];
+        if (!input.active) continue;
         const float raw=overrides?overrides[i]:input.value;
         const float v = std::clamp(raw, 0.0f, 1.0f);
         const auto emitter_it = emitter_resources_by_id_.find(input.binding.emitter_resource_id);
@@ -884,7 +915,7 @@ PeravizVisualRuntimeCore::CookedEmitterColor PeravizVisualRuntimeCore::cook_whee
     return {static_cast<float>(runtime::srgb_encode(linear.r)), static_cast<float>(runtime::srgb_encode(linear.g)), static_cast<float>(runtime::srgb_encode(linear.b)), gain, linear.r, linear.g, linear.b, true, true};
 }
 
-// Aggregates adjacent indexed wheel slots as a temporary non-spatial optical layer.
+// Provides the linear reference transmission for spatial ratios and uniform consumers.
 PeravizVisualRuntimeCore::CookedEmitterColor PeravizVisualRuntimeCore::aggregate_indexed_wheel_layer(const CompiledWheelPaletteSlot &slot_a, const CompiledWheelPaletteSlot &slot_b, float split_fraction) const {
     const double b_weight = std::clamp(static_cast<double>(split_fraction), 0.0, 1.0);
     const double a_weight = 1.0 - b_weight;

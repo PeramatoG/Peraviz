@@ -328,7 +328,7 @@ func _run() -> void:
 	test.check(compiled["setup_summary"]["source_program_count"] == 11,"Mixed selected mode retains scalar, wheel selection, Spin and unsupported FX source programs")
 	var codes: Dictionary = {}
 	for diagnostic in compiled["diagnostics"]: codes[diagnostic["code"]] = true
-	test.check(codes.has("PVZ-COLOR-EFFECT-UNSUPPORTED") and codes.has("PVZ-WHEEL-TEMPORAL-UNSUPPORTED"),"Spin first-slot approximation and unsupported FX remain explicit setup diagnostics")
+	test.check(codes.has("PVZ-COLOR-EFFECT-UNSUPPORTED") and not codes.has("PVZ-WHEEL-TEMPORAL-UNSUPPORTED"),"Supported spin and unsupported FX have distinct diagnostics")
 	dmx.fill(0)
 	dmx[0] = 200
 	dmx[4] = 255
@@ -344,13 +344,13 @@ func _run() -> void:
 	_check_shared_shaft()
 
 	for output in adapter._outputs:
-		test.check(wheel_rows[output.canonical_id][0] == 2 and wheel_rows[output.canonical_id][1] == 1,"Unsupported Spin preserves the compiled physical mode while explicitly retaining its pre-existing first-slot display limitation")
+		test.check(wheel_rows[output.canonical_id][0] == 2 and wheel_rows[output.canonical_id][1] == 2,"Spin starts from the actual red position")
 	dmx[7] = 200
 	await _apply()
 	_check_shared_shaft()
 	for output in adapter._outputs:
 		test.check(wheel_rows[output.canonical_id][0] == 5,"Linked unsupported FX retains its own physical binding and explicit unsupported mode")
-	test.check(adapter._render_bindings.aggregate_outputs()[0].lights[0].light == stable_aggregate and adapter.diagnostics()["render_rows"] == 2,"Entering unsupported Spin/FX never reclassifies or reconstructs shaft resources")
+	test.check(adapter._render_bindings.aggregate_outputs()[0].lights[0].light == stable_aggregate and adapter.diagnostics()["render_rows"] == 2,"Entering Spin/FX never reclassifies or reconstructs shaft resources")
 	dmx[7] = 240
 	await _apply()
 	for output in adapter._outputs:

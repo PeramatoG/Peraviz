@@ -92,6 +92,7 @@ func install(adapter: RefCounted) -> bool:
 				light.set_meta(Volume.META, volume)
 			else: retained.erase(light.get_instance_id())
 			volume.trace_enabled = adapter._trace
+			handle.projection._apply_wheel_basis(volume.material_override)
 			volume.configure(handle.projection, float(settings.get("footprint_max_range", 40.0)))
 			if bool(settings.get("beam_debug_optics", false)):
 				var profile: Dictionary = adapter._binding_records[output.index].get("beam_optical_profile", {})

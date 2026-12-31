@@ -36,7 +36,7 @@ void PeravizPresentationState::retire_async(bool replay_domains) {
 }
 // Report the normal publication boundary without joining or retiring the worker.
 bool PeravizPresentationState::diagnostic_input_drained() const {
-    return async_ ? async_->drained() : !resume_pending_ && deferred_domains_.descriptors.empty();
+    return async_ ? async_->drain_for_diagnostics() : !resume_pending_ && deferred_domains_.descriptors.empty();
 }
 
 // Stop the worker before changing renderer targets or detaching fixture resources.

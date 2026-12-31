@@ -139,6 +139,7 @@ struct ChannelProgram {
     int32_t wheel_id = 0;
     int32_t wheel_family_number = 0;
     bool snap = false;
+    double wheel_fade = 0, wheel_acceleration = 0;
     std::string dmx_channel_name;
     int32_t dmx_channel_id = 0;
     std::string logical_channel_name;
