@@ -92,4 +92,19 @@ func run() -> void:
 	var bottom := rotated.get_pixel(size.x/2,int(size.y*.55))
 	print("Moved ",left," vertical ",top," ",bottom)
 	passed = passed and top.b > .1 and bottom.r > .1 and top.r < .04 and bottom.b < .04
+	surface.set_shader_parameter("wheel_a0",Vector4(2,0,0,.5))
+	surface.set_shader_parameter("wheel_b0",Vector4(0,0,2,0))
+	# Cross red/blue with yellow/cyan. Only red through yellow and blue through cyan survive.
+	surface.set_shader_parameter("wheel_a1",Vector4(2,1,0,.5))
+	surface.set_shader_parameter("wheel_b1",Vector4(0,1,2,PI*.5))
+	surface.set_shader_parameter("emission", Color(.25,0,.25))
+	for i in 4: await RenderingServer.frame_post_draw
+	var dual := root.get_texture().get_image()
+	var tl := dual.get_pixel(int(size.x*.46),int(size.y*.46))
+	var tr := dual.get_pixel(int(size.x*.54),int(size.y*.46))
+	var bl := dual.get_pixel(int(size.x*.46),int(size.y*.54))
+	var br := dual.get_pixel(int(size.x*.54),int(size.y*.54))
+	print("Crossed ",tl," ",tr," ",bl," ",br)
+	passed = passed and tr.b>.1 and bl.r>.1 and tl.v<.04 and br.v<.04
+	dual.save_png("user://wheel_crossed.png")
 	quit(0 if passed else 1)

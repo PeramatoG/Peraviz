@@ -176,7 +176,9 @@ the shaft and 0.926/0.922 on the receiver, with zero opposite component.
 At 85% the left sample became blue (0.733). At 90 degrees the top was blue
 and bottom red. Both seated and split samples reported two draws, 770
 primitives for the shaft or 24 for the receiver and 8,627,200 texture bytes.
-This test drives production shaders with controlled uniforms and writes two
+With a perpendicular yellow/cyan filter the upper-right blue and lower-left
+red samples were both 0.326. The other quadrants were black.
+This test drives production shaders with controlled uniforms and writes three
 PNGs under user://. It does not measure a complete show. The split path
 updates existing uniforms without geometry rebuilds or material creation.
 Allocation counts, large-scene draws, hardware timings and FPS remain
