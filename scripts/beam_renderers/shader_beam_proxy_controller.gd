@@ -32,6 +32,10 @@ func update_for_light(light: SpotLight3D, params: Dictionary, texture: Texture2D
 	if proxy == null:
 		proxy = _create_proxy(light)
 		created = true
+	var optics: RefCounted = light.get_meta(&"peraviz_optical_projection_state") if light.has_meta(&"peraviz_optical_projection_state") else null
+	if optics != null and optics.masks != null:
+		if proxy.material_override == _material(): proxy.material_override = _material().duplicate(false)
+		optics.masks.bind(proxy.material_override)
 	var writes := 0
 	if proxy.visible != visible:
 		proxy.visible = visible

@@ -57,7 +57,7 @@ public:
     bool async_eligible_workload() const;
     // Poll only while a motor still needs temporal samples.
     bool wheels_moving() const { return moving_wheel_count_!=0; }
-    // Temporal/gobo scenes retain the existing serial transaction to preserve every observed transition.
+    // Gobo domains need a completion timestamp even when performance tracing is disabled.
     bool has_gobo_domains() const { return has_gobo_domains_; }
     SectionedVisualFrame held_domain_replay() const;
     struct HeldUniverse { int id=0; std::vector<uint8_t> values; };

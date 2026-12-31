@@ -100,3 +100,7 @@ Surface-only falloff refinements leave native photometry and shaft profiles inta
 reliable Beam/Field anchors remain primary, while unanchored Wash/Spot use different
 terminal feathers. Original gobo pixels are never blurred. Source selection advances
 geometry revision (needed for held gobo-to-open replay); roll alone never does.
+
+## Paired artwork
+
+The registry binds one [OpticalMaskPair](dynamic-gobo-composition.md) per physical target through the projection state. Both consumers use the same normalized artwork frame and sampled cosines and sines. The parent roll for the pair is zero relative to renderer alignment. Each mask receives its own inverse rotation in that frame. Switching to one selection restores absolute single-layer roll. Selection, geometry and renderer changes can invalidate bindings. Motion alone updates a vector uniform and never changes the optical basis.

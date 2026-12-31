@@ -40,8 +40,8 @@ void PeravizVisualRuntimeCore::set_native_executor(NativeBatchExecutor *executor
 }
 // Samples the latest coarse execution metrics without introducing clocks in scalar loops.
 ParallelEvaluationMetrics PeravizVisualRuntimeCore::parallel_metrics() const { return prefetch_?prefetch_->metrics():ParallelEvaluationMetrics{}; }
-// Reserves asynchronous publication for substantial independent work; temporal domains retain serial ownership.
-bool PeravizVisualRuntimeCore::async_eligible_workload() const { return installed_sources_>=3072 && installed_colors_>=512 && !has_gobo_domains_; }
+// Reserves asynchronous publication for substantial independent work; the coordinator retains temporal ownership.
+bool PeravizVisualRuntimeCore::async_eligible_workload() const { return installed_sources_>=3072 && installed_colors_>=512; }
 // Clears bindings, cached frames, fixture state, and runtime counters.
 void PeravizVisualRuntimeCore::clear() {
     prefetch_.reset(); installed_sources_=installed_colors_=0; has_gobo_domains_=false;

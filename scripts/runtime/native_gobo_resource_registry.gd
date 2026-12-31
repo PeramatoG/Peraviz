@@ -9,6 +9,10 @@ const VECTOR_WIDTH_META_KEY := "peraviz_gobo_vector_width"
 const VECTOR_HEIGHT_META_KEY := "peraviz_gobo_vector_height"
 const ASSET_ID_META_KEY := "peraviz_gobo_asset_id"
 
+const MaskPair = preload("res://scripts/runtime/optical_mask_pair.gd")
+const OpticalProjection = preload("res://scripts/runtime/optical_projection_state.gd")
+const MAX_COMPOSITIONS := 128
+var _pairs: Dictionary[int, MaskPair] = {}
 var _assets: Dictionary = {}
 var _selections_by_target: Dictionary = {}
 var _composition_cache: Dictionary = {}
@@ -41,6 +45,8 @@ func _notification(what: int) -> void:
 		_vectorizer.free()
 
 func reset_scene_state() -> void:
+	for pair in _pairs.values(): pair.release()
+	_pairs.clear()
 	_assets.clear()
 	_selections_by_target.clear()
 	_composition_cache.clear()
@@ -48,7 +54,7 @@ func reset_scene_state() -> void:
 	_active_continuous_layers.clear()
 	_mesh_builder.clear_cache()
 	_renderer_generation = 0
-	_counters = {"vectorization_requests": 0, "vectorization_cache_hits": 0, "prism_mesh_creations": 0, "prism_cache_hits": 0, "composition_requests": 0, "composition_cache_hits": 0, "composed_png_generations": 0, "composed_vectorizations": 0, "composed_mesh_creations": 0, "composed_topology_reuse": 0, "topology_resource_updates": 0, "parametric_updates": 0, "missing_media_warnings": 0, "deferred_multi_wheel_warnings": 0, "renderer_reassertions": 0, "open_slot_no_ops": 0, "renderer_generations": 0, "scene_resets": 1}
+	_counters = {"mask_pose_writes": 0, "mask_overflow": 0, "native_mask_fallback": 0, "rgb_mask_approximation": 0, "vectorization_requests": 0, "vectorization_cache_hits": 0, "prism_mesh_creations": 0, "prism_cache_hits": 0, "composition_requests": 0, "composition_cache_hits": 0, "composed_png_generations": 0, "composed_vectorizations": 0, "composed_mesh_creations": 0, "composed_topology_reuse": 0, "topology_resource_updates": 0, "parametric_updates": 0, "missing_media_warnings": 0, "deferred_multi_wheel_warnings": 0, "renderer_reassertions": 0, "open_slot_no_ops": 0, "renderer_generations": 0, "scene_resets": 1}
 
 func clear_renderer_targets() -> void:
 	_renderer_generation += 1
@@ -87,6 +93,7 @@ func install_or_update_assets(asset_rows: Array, budget: SceneLoadBudget = null)
 # Numerical target IDs can reappear in a new mode with different optical authority.
 func retire_mode_target(record: Dictionary, clear_presentation: bool) -> void:
 	var id: int = record.beam_render_target_id
+	_release_pair(id,record)
 	_selections_by_target.erase(id)
 	for key: String in _rotation_states.keys():
 		if key.begins_with(str(id) + ":"):
@@ -112,36 +119,78 @@ func reset() -> void:
 func apply_selection(beam_target_id: int, wheel_id: int, wheel_instance_index: int, slot_index: int, asset_id: int, selection_mode: int, target_record: Dictionary) -> Dictionary:
 	var target_states: Dictionary = _selections_by_target.get(beam_target_id, {})
 	var previous: Dictionary = target_states.get(wheel_instance_index, {})
-	if int(previous.get("slot_index", -1)) == slot_index and int(previous.get("asset_id", -1)) == asset_id and int(previous.get("selection_mode", -1)) == selection_mode:
+	if int(previous.get("wheel_id", -1)) == wheel_id and int(previous.get("slot_index", -1)) == slot_index and int(previous.get("asset_id", -1)) == asset_id and int(previous.get("selection_mode", -1)) == selection_mode:
 		var motion_key: String = "%d:%d" % [beam_target_id, wheel_instance_index]
 		var motion: Dictionary = _rotation_states.get(motion_key, {})
 		if int(motion.get("last_presented_generation", -1)) == _renderer_generation and bool(motion.get("presentation_valid", false)):
 			return {"applied": true, "unchanged": true, "topology_updates": 0}
 		return _reapply_target_selection(beam_target_id, target_record, Time.get_ticks_usec())
 	var indexed_angle: float = float(previous.get("indexed_angle_degrees", 0.0))
-	target_states[wheel_instance_index] = {"wheel_id": wheel_id, "slot_index": slot_index, "asset_id": asset_id, "selection_mode": selection_mode, "indexed_angle_degrees": indexed_angle}
+	target_states[wheel_instance_index] = {"instance":wheel_instance_index, "wheel_id": wheel_id, "slot_index": slot_index, "asset_id": asset_id, "selection_mode": selection_mode, "indexed_angle_degrees": indexed_angle}
 	_selections_by_target[beam_target_id] = target_states
-	var active: Array[Dictionary] = []
-	var indexes: Array = target_states.keys()
+	return _select_resources(beam_target_id,target_record,Time.get_ticks_usec())
+
+func _release_pair(id: int, record: Dictionary) -> void:
+	if not _pairs.has(id): return
+	_pairs[id].release()
+	_pairs.erase(id)
+	for light in record.get("emitter_anchors", []):
+		if is_instance_valid(light):
+			OpticalProjection.resolve(light).set_masks(null)
+
+func _select_resources(id: int, record: Dictionary, now: int) -> Dictionary:
+	var states: Dictionary = _selections_by_target[id]
+	var indexes := states.keys()
 	indexes.sort()
+	var active: Array[Dictionary] = []
 	for index in indexes:
-		var state: Dictionary = target_states[index]
-		if int(state.get("asset_id", 0)) > 0:
+		var state: Dictionary = states[index]
+		if state.asset_id > 0 and _assets.has(state.asset_id) and _assets[state.asset_id].get("texture") != null:
 			active.append(state)
+	_release_pair(id,record)
+	for index in indexes:
+		var candidate: Dictionary = states[index]
+		candidate.visible_layers = active.size()
+		candidate.visible_mask = active.has(candidate)
+		candidate.missing_media = candidate.asset_id > 0 and not candidate.visible_mask
 	var resource: Dictionary = {}
+	var angle := 0.0
 	if active.size() == 1:
-		resource = _resource_for_asset(int(active[0].get("asset_id", 0)))
-	elif active.size() > 1:
-		for state in active:
-			if int(state.get("selection_mode", 0)) != 0:
-				_counters["deferred_multi_wheel_warnings"] += 1
-				return {"applied": true, "unsupported_moving_composition": true, "topology_updates": 0}
-		resource = _resource_for_composition(active)
-	_apply_resource_to_target(target_record, resource)
-	if active.size() == 1:
-		_apply_rotation_to_target(target_record, float(active[0].get("indexed_angle_degrees", 0.0)))
-	_counters["topology_resource_updates"] += 1
-	return {"applied": true, "unchanged": false, "cleared": resource.is_empty(), "topology_updates": 1, "asset_id": int(resource.get("asset_id", 0))}
+		resource = _resource_for_asset(active[0].asset_id)
+		angle = current_phase_degrees(id,active[0].instance,now)
+		if _active_continuous_layers.has("%d:%d" % [id,active[0].instance]):
+			angle = wrapf(angle,0.0,360.0)
+	elif active.size() >= 2:
+		var a: Dictionary = _rotation_states.get("%d:%d" % [id,active[0].instance],{})
+		var b: Dictionary = _rotation_states.get("%d:%d" % [id,active[1].instance],{})
+		if active.size() > 2:
+			_counters.mask_overflow += 1
+			if _counters.mask_overflow == 1: push_warning("More than two gobo layers use static binary composition.")
+		var supported: bool = active[0].selection_mode == 0 and active[1].selection_mode == 0
+		if not supported: _counters.deferred_multi_wheel_warnings += 1
+		if supported and active.size() == 2 and (not a.is_empty() or not b.is_empty()):
+			# Native Spot projectors accept one texture. Keep the first authored
+			# pattern there while analytic consumers use both original sources.
+			resource = {"texture":_assets[active[0].asset_id].texture,"asset_id":active[0].asset_id}
+			var pair := MaskPair.new(a,b,resource.texture,_assets[active[1].asset_id].texture)
+			pair.first_index = active[0].instance
+			pair.second_index = active[1].instance
+			pair.sample(now)
+			_pairs[id] = pair
+			_counters.rgb_mask_approximation += 1
+			for light in record.get("emitter_anchors",[]):
+				OpticalProjection.resolve(light).set_masks(pair)
+				if not light.has_meta(&"peraviz_custom_footprint"): _counters.native_mask_fallback += 1
+		else:
+			resource = _resource_for_composition(active)
+	_apply_resource_to_target(record,resource)
+	if not active.is_empty(): _apply_rotation_to_target(record,angle)
+	if _pairs.has(id) and _presentation_enabled:
+		for beam in record.get("beam_instances",[]):
+			if not beam.has_meta(&"peraviz_shader_beam_proxy_instance"):
+				_pairs[id].bind(beam.material_override)
+	_counters.topology_resource_updates += 1
+	return {"applied":true,"unchanged":false,"cleared":resource.is_empty(),"topology_updates":1,"asset_id":int(resource.get("asset_id",0))}
 
 func apply_indexed_rotation(beam_target_id: int, wheel_id: int, wheel_instance_index: int, angle_degrees: float, target_record: Dictionary) -> Dictionary:
 	return apply_rotation_state(beam_target_id, wheel_id, wheel_instance_index, 1, 0, angle_degrees, 0.0, 0.0, 0.0, target_record)
@@ -165,6 +214,11 @@ func apply_rotation_state(beam_target_id: int, wheel_id: int, wheel_instance_ind
 	target_states[wheel_instance_index] = state
 	_selections_by_target[beam_target_id] = target_states
 	_counters["parametric_updates"] += 1
+	if _pairs.has(beam_target_id):
+		var pair := _pairs[beam_target_id]
+		if wheel_instance_index == pair.first_index: pair.first = motion
+		if wheel_instance_index == pair.second_index: pair.second = motion
+		pair.last_sample = -1
 	var result: Dictionary = _present_layer_motion(key, target_record, now_usec)
 	if bool(result.get("unsupported_moving_composition", false)):
 		_counters["deferred_multi_wheel_warnings"] += 1
@@ -177,10 +231,15 @@ func advance_motion(_delta_seconds: float, target_records: Dictionary) -> void:
 func advance_motion_at_usec(now_usec: int, target_records: Dictionary) -> void:
 	if not _presentation_enabled: return
 	for key in _active_continuous_layers:
-		var motion: Dictionary = _rotation_states.get(key, {})
-		var target_record: Dictionary = target_records.get(int(motion.get("beam_target_id", 0)), {})
-		if not target_record.is_empty():
-			_present_layer_motion(str(key), target_record, now_usec)
+		var motion: Dictionary = _rotation_states[key]
+		var id: int = motion.beam_target_id
+		if _pairs.has(id):
+			if target_records.has(id): _counters.mask_pose_writes += _pairs[id].sample(now_usec)
+			continue
+		if not target_records.has(id): continue
+		var selected: Dictionary = _selections_by_target[id][motion.wheel_instance_index]
+		if selected.get("visible_mask",false) and selected.visible_layers == 1:
+			_apply_rotation_to_target(target_records[id],wrapf(rad_to_deg(MaskPair.radians_at(motion,now_usec)),0.0,360.0))
 
 func current_phase_degrees(beam_target_id: int, wheel_instance_index: int, now_usec: int) -> float:
 	var motion: Dictionary = _rotation_states.get("%d:%d" % [beam_target_id, wheel_instance_index], {})
@@ -196,13 +255,20 @@ func _present_layer_motion(key: String, target_record: Dictionary, now_usec: int
 	var wheel_instance_index: int = int(motion.get("wheel_instance_index", 0))
 	var target_states: Dictionary = _selections_by_target.get(beam_target_id, {})
 	var state: Dictionary = target_states.get(wheel_instance_index, {})
-	var visible_count: int = 0
-	for item in target_states.values():
-		if int(item.get("asset_id", 0)) > 0: visible_count += 1
-	if int(state.get("asset_id", 0)) <= 0:
+	var visible_count: int = state.get("visible_layers",0)
+	if not state.get("visible_mask",false):
 		_counters["open_slot_no_ops"] = int(_counters.get("open_slot_no_ops", 0)) + 1
 		return {"applied": true, "open_slot": true, "topology_updates": 0}
-	if visible_count > 1:
+	if visible_count == 2:
+		if not _pairs.has(beam_target_id):
+			_select_resources(beam_target_id,target_record,now_usec)
+		else:
+			_counters.mask_pose_writes += _pairs[beam_target_id].sample(now_usec)
+		if not _pairs.has(beam_target_id):
+			return {"applied":true,"unsupported_moving_composition":true,"topology_updates":0}
+		motion.presentation_valid = true
+		return {"applied":true,"rotation_applied":true,"dynamic_pair":true,"topology_updates":0}
+	if visible_count > 2:
 		return {"applied": true, "unsupported_moving_composition": true, "topology_updates": 0}
 	var physical_phase: float = current_phase_degrees(beam_target_id, wheel_instance_index, now_usec)
 	if int(motion.get("mode", 3)) == 2:
@@ -214,26 +280,13 @@ func _present_layer_motion(key: String, target_record: Dictionary, now_usec: int
 	return {"applied": true, "rotation_applied": true, "topology_updates": 0}
 
 func _reapply_target_selection(beam_target_id: int, target_record: Dictionary, now_usec: int) -> Dictionary:
-	var target_states: Dictionary = _selections_by_target.get(beam_target_id, {})
-	var active: Array[Dictionary] = []
-	for state in target_states.values():
-		if int(state.get("asset_id", 0)) > 0: active.append(state)
-	var resource: Dictionary = {}
-	if active.size() == 1:
-		resource = _resource_for_asset(int(active[0].get("asset_id", 0)))
-	elif active.size() > 1:
-		resource = _resource_for_composition(active)
-	_apply_resource_to_target(target_record, resource)
-	if active.size() == 1:
-		for key in _rotation_states:
-			var motion: Dictionary = _rotation_states[key]
-			if int(motion.get("beam_target_id", 0)) == beam_target_id:
-				_present_layer_motion(str(key), target_record, now_usec)
+	_select_resources(beam_target_id,target_record,now_usec)
 	_counters["renderer_reassertions"] = int(_counters.get("renderer_reassertions", 0)) + 1
 	return {"applied": true, "render_reasserted": true, "topology_updates": 0}
 
 func counters() -> Dictionary:
 	var result: Dictionary = _counters.duplicate(true)
+	result["dynamic_pairs"] = _pairs.size()
 	result["installed_rotation_layers"] = _rotation_states.size()
 	result["active_continuous_layers"] = _active_continuous_layers.size()
 	result.merge(_mesh_builder.get_counters(), true)
@@ -280,6 +333,8 @@ func _resource_for_composition(states: Array[Dictionary]) -> Dictionary:
 	_counters["composed_vectorizations"] += 1
 	var resource := {"asset_id": composed_id, "composition_key": key, "canonical_image": composed, "texture": texture, "mesh": _mesh_builder.build_normalized_beam_mesh(texture)}
 	_counters["composed_mesh_creations"] += 1
+	if _composition_cache.size() >= MAX_COMPOSITIONS:
+		_composition_cache.erase(_composition_cache.keys()[0])
 	_composition_cache[key] = resource
 	return resource
 
@@ -321,7 +376,7 @@ func _apply_resource_to_target(target_record: Dictionary, resource: Dictionary) 
 	for beam_item in target_record.get("beam_instances", []):
 		var beam: MeshInstance3D = beam_item as MeshInstance3D
 		if beam != null and not bool(beam.get_meta("peraviz_shader_beam_proxy_instance", false)):
-			beam.mesh = mesh
+			if mesh != null or texture == null: beam.mesh = mesh
 
 func _apply_rotation_to_target(target_record: Dictionary, physical_angle_degrees: float) -> void:
 	if not _presentation_enabled: return

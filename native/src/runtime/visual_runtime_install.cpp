@@ -183,6 +183,20 @@ void PeravizVisualRuntimeCore::install_compiled_scene(const CompiledRuntimeScene
         capabilities.has_color = true;
         installed_visual_mask_by_fixture_[binding.fixture_id] |= VisualChangeColor;
     }
+    // Keep one logical layer owner. bind_physical_inputs routes every source
+    // byte and master dependency from its own held universe after planning.
+    const auto gobo_dependencies = [&](int32_t id, std::vector<int32_t> &chain) {
+        std::set<int32_t> visited;
+        while (id > 0 && visited.insert(id).second) {
+            const auto found = source_programs_by_id_.find(id);
+            if (found == source_programs_by_id_.end() || found->second.program.sources.empty()) return false;
+            chain.push_back(id);
+            const auto &condition = found->second.program.activation;
+            if (condition.target_kind == gdtf_runtime::ModeMasterTargetKind::None) return true;
+            id = condition.master_program_id;
+        }
+        return false;
+    };
     for (const CompiledGoboSelectionBinding &binding : scene.gobo_bindings) {
         auto program_it = source_programs_by_id_.find(binding.source_program_id);
         if (binding.binding_id <= 0 || binding.fixture_id <= 0 || binding.beam_render_target_id <= 0 || binding.wheel_id <= 0 || binding.wheel_instance_index <= 0 || program_it == source_programs_by_id_.end() || binding.channel_sets.empty() || program_it->second.program.sources.empty()) {
@@ -190,25 +204,10 @@ void PeravizVisualRuntimeCore::install_compiled_scene(const CompiledRuntimeScene
             continue;
         }
         const int universe_id = program_it->second.program.sources.front().universe_id;
-        std::vector<int> dependency_offsets;
         std::vector<int32_t> dependency_program_ids;
-        int32_t program_id = binding.source_program_id;
-        std::set<int32_t> visited;
-        bool valid_dependencies = true;
-        while (program_id > 0 && visited.insert(program_id).second) {
-            auto dependency_it = source_programs_by_id_.find(program_id);
-            if (dependency_it == source_programs_by_id_.end()) { valid_dependencies = false; break; }
-            for (const CompiledDmxByteSource &source : dependency_it->second.program.sources) {
-                if (source.universe_id != universe_id) { valid_dependencies = false; break; }
-                dependency_offsets.push_back(source.address);
-            }
-            if (!valid_dependencies) break;
-            dependency_program_ids.push_back(program_id);
-            const auto &activation = dependency_it->second.program.activation;
-            program_id = activation.target_kind == gdtf_runtime::ModeMasterTargetKind::None ? 0 : activation.master_program_id;
-        }
-        if (!valid_dependencies) {
-            diagnostics_.push_back({"PVZ-RUNTIME-CROSS-UNIVERSE-GOBO-SELECTION", "warning", "Gobo selection activation dependencies are missing or span universes and cannot be evaluated.", std::to_string(binding.binding_id)});
+        if (!gobo_dependencies(binding.source_program_id, dependency_program_ids)) {
+            diagnostics_.push_back({"PVZ-RUNTIME-GOBO-SELECTION-DEPENDENCY", "warning",
+                "Missing or cyclic gobo activation dependency.", std::to_string(binding.binding_id)});
             continue;
         }
         UniverseState &universe = universes_[universe_id];
@@ -217,9 +216,6 @@ void PeravizVisualRuntimeCore::install_compiled_scene(const CompiledRuntimeScene
         universe.gobo_bindings.push_back(std::move(runtime));
         const int64_t layer_key = (static_cast<int64_t>(binding.beam_render_target_id) << 32) | static_cast<uint32_t>(binding.wheel_instance_index);
         universe.gobo_binding_indices_by_layer[layer_key].push_back(binding_index);
-        for (int offset : dependency_offsets) {
-            universe.interest_offsets.push_back(offset);
-        }
         capabilities.has_gobo_selection = true;
         installed_visual_mask_by_fixture_[binding.fixture_id] |= VisualChangeGobo;
     }
@@ -228,33 +224,18 @@ void PeravizVisualRuntimeCore::install_compiled_scene(const CompiledRuntimeScene
         auto source_it = source_programs_by_id_.find(binding.source_program_id);
         if (binding.binding_id <= 0 || binding.beam_render_target_id <= 0 || !binding.scalar_evaluable || source_it == source_programs_by_id_.end() || source_it->second.program.sources.empty()) continue;
         const int universe_id = source_it->second.program.sources.front().universe_id;
-        std::vector<int> dependency_offsets;
         std::vector<int32_t> dependency_program_ids;
-        int32_t program_id = binding.source_program_id;
-        std::set<int32_t> visited;
-        bool valid_dependencies = true;
-        while (program_id > 0 && visited.insert(program_id).second) {
-            auto program_it = source_programs_by_id_.find(program_id);
-            if (program_it == source_programs_by_id_.end()) { valid_dependencies = false; break; }
-            for (const CompiledDmxByteSource &source : program_it->second.program.sources) {
-                if (source.universe_id != universe_id) { valid_dependencies = false; break; }
-                dependency_offsets.push_back(source.address);
-            }
-            if (!valid_dependencies) break;
-            dependency_program_ids.push_back(program_id);
-            const auto &activation = program_it->second.program.activation;
-            program_id = activation.target_kind == gdtf_runtime::ModeMasterTargetKind::None ? 0 : activation.master_program_id;
+        if (!gobo_dependencies(binding.source_program_id, dependency_program_ids)) {
+            diagnostics_.push_back({"PVZ-RUNTIME-GOBO-MOTION-DEPENDENCY", "warning",
+                "Missing or cyclic gobo activation dependency.", std::to_string(binding.binding_id)});
+            continue;
         }
-        if (!valid_dependencies) { diagnostics_.push_back({"PVZ-RUNTIME-CROSS-UNIVERSE-GOBO-MOTION", "warning", "Gobo Pos activation dependencies are missing or span universes and cannot be evaluated.", std::to_string(binding.binding_id)}); continue; }
         UniverseState &universe = universes_[universe_id];
         const int index = static_cast<int>(universe.gobo_motion_bindings.size());
         GoboMotionRuntime runtime; runtime.binding=binding; runtime.dependency_program_ids=std::move(dependency_program_ids);
         universe.gobo_motion_bindings.push_back(std::move(runtime));
         const int64_t layer_key = (static_cast<int64_t>(binding.beam_render_target_id) << 32) | static_cast<uint32_t>(binding.wheel_instance_index);
         universe.gobo_motion_indices_by_layer[layer_key].push_back(index);
-        for (int offset : dependency_offsets) {
-            universe.interest_offsets.push_back(offset);
-        }
         capabilities.has_gobo_rotation = true;
         installed_visual_mask_by_fixture_[binding.fixture_id] |= VisualChangeGoboRotation;
     }

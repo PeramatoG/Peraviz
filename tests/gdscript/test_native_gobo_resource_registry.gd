@@ -61,6 +61,10 @@ func _init() -> void:
 	var unchanged: Dictionary = registry.apply_selection(77, 11, 1, 1, 101, 0, target)
 	_check(bool(unchanged.get("unchanged", false)) and beam.mesh == first_mesh, "Unchanged selection should preserve topology identity.", failures)
 	registry.apply_selection(77, 12, 2, 1, 102, 0, target)
+	_check(registry.counters().dynamic_pairs == 1, "The retained -45 degree index must select the moving envelope.", failures)
+	# Exercise the static cache with two genuinely unindexed targets.
+	registry.apply_selection(78, 11, 1, 1, 101, 0, target)
+	registry.apply_selection(78, 12, 2, 1, 102, 0, target)
 	var composed_mesh: Mesh = beam.mesh
 	_check(composed_mesh != null and composed_mesh != first_mesh, "Two static wheels should create one composed topology.", failures)
 	registry.apply_selection(88, 11, 1, 1, 101, 0, target)
@@ -78,6 +82,11 @@ func _init() -> void:
 	_check(not light.has_meta("peraviz_gobo_texture") and presentation_sink.texture == null, "Open slots must clear native gobo presentation state.", failures)
 	registry.apply_indexed_rotation(77, 12, 2, 90.0, target)
 	_check(presentation_sink.texture == null, "Open-slot rotation callbacks must remain safe without optional gobo metadata.", failures)
+	registry.install_assets([{"gobo_asset_id":103,"extracted_media_path":""}])
+	registry.apply_selection(88,13,3,1,103,0,target)
+	_check(registry.counters().missing_media_warnings == 1 and beam.mesh == composed_mesh, "Missing media preserves valid layers and reports once.",failures)
+	registry.apply_selection(88,13,3,2,101,0,target)
+	_check(registry.counters().mask_overflow == 1 and registry.counters().composed_png_generations == 2, "Third layer uses diagnosed static composition of all masks.",failures)
 	beam.free()
 	light.free()
 	shader_beam.free()

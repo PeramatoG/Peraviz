@@ -55,7 +55,6 @@ struct AsyncPresentationPipeline::Impl {
             core(std::move(value)),state(std::move(physical)),projection(std::move(render)),
             session(++next_session),schema(core->schema().schema_generation),binding(state.generation()),initial(sizes_of(state,projection)) {
         try {
-        if (core->has_gobo_domains()) throw std::invalid_argument("Temporal/gobo domains require the serial transaction");
         trace.store(options.trace,std::memory_order_relaxed);
         const auto held=core->held_universes(); latest.resize(held.size()); consumed_sequences.resize(held.size(),1);
         for (size_t i=0;i<held.size();++i) {
@@ -113,7 +112,7 @@ struct AsyncPresentationPipeline::Impl {
         snapshot.runtime_stats=core->stats(); snapshot.runtime_sizes=core->state_sizes(); snapshot.sizes=sizes_of(state,projection);
         snapshot.parallel=core->parallel_metrics();
         snapshot.evaluation_us=measured?pipeline.evaluation_us:0; snapshot.physical_us=measured?pipeline.physical_us:0; snapshot.reduction_us=measured?pipeline.reduction_us:0;
-        snapshot.submitted_ns=submitted; snapshot.completed_ns=measured?now_ns():0;
+        snapshot.submitted_ns=submitted; snapshot.completed_ns=(measured || core->has_gobo_domains())?now_ns():0;
         snapshot.completion_latency_us=submitted && snapshot.completed_ns>=submitted?int64_t((snapshot.completed_ns-submitted)/1000):0;
         state.finish_snapshot(binding);
     }
@@ -169,9 +168,9 @@ struct AsyncPresentationPipeline::Impl {
         } catch (...) { failed.store(true,std::memory_order_release); }
     }
 };
-// Requires enough independent work and hardware; temporal/gobo scenes deliberately keep the serial transaction.
+// Gobo commands remain coordinator-owned and travel in the immutable domain bank.
 bool AsyncPresentationPipeline::eligible(const runtime::PeravizVisualRuntimeCore &core,AsyncEvaluationOptions options) {
-    return !core.has_gobo_domains() && (options.force || (core.async_eligible_workload() && runtime::NativeWorkerPool::recommended_workers()>=2));
+    return options.force || (core.async_eligible_workload() && runtime::NativeWorkerPool::recommended_workers()>=2);
 }
 // Moves canonical physical ownership into one native coordinator before it can execute jobs.
 AsyncPresentationPipeline::AsyncPresentationPipeline(std::shared_ptr<runtime::PeravizVisualRuntimeCore> core,

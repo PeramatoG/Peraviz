@@ -1,5 +1,6 @@
 # Peraviz v0.x.x
 
+- Two selected gobos can now index, stop and rotate independently in Vector Prism and Custom footprints, including through split color filters. [Testing and renderer limits](dynamic-gobo-composition.md).
 - Color wheels follow GDTF half positions, indexed angles, rotation, stops and random changes. Vector beams and custom footprints can show two simultaneous split filters. [Supported modes and test scene](physical-color-wheels.md).
 - Restored MAC Axiom Hybrid output for GDTFs with contradictory filter measurements and absolute temperature controls. The fallback floor stays at stage zero. Forward+ soft shafts with intersection enabled stop sampling behind opaque receivers.
 - Fixed white sources now follow each GDTF Beam’s EmitterSpectrum or ColorTemperature, including dimmer-only fixtures. Linked emitters and filters retain their physical color through native playback. Temperature controls set the resulting white point.

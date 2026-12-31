@@ -205,7 +205,7 @@ remain independent. Scheduling does not add a second setup representation.
 See the [current performance roadmap](performance-foundation.md#compiled-evaluation-graph-phase-1)
 for ownership limits, counters and a bounded reference comparison.
 
-Large independent, non-gobo scenes use `AsyncPresentationPipeline`: the main thread
+Large independent scenes use `AsyncPresentationPipeline`: the main thread
 submits stable latest-state input banks and polls completed immutable snapshots.
 One native coordinator owns the same moved physical state and compiled workspace.
 `ParallelEvaluationPrefetch` runs disjoint source decoding and Color input/cooking
@@ -225,9 +225,9 @@ simulation owner. Scene/schema/binding identities gate publication. Explicit set
 renderer/diagnostic transitions and shutdown invalidate publication before joining
 and retiring borrowed definitions; ordinary presentation never joins.
 
-Small/shared-control scenes and gobo/temporal scenes retain the original serial
-transaction. This subset deliberately avoids skipping temporal transitions or
-changing the existing continuous gobo phase/velocity owner. See the
+Small or heavily shared workloads retain the serial transaction. Eligible gobo scenes
+publish typed selection and rotation rows from the coordinator. Completed-bank age
+is included when presenting motion. Held replay restores both domains. See the
 [adaptive evaluation comparison](performance-foundation.md#adaptive-native-parallel-evaluation)
 for policy, measurements and remaining domains.
 
@@ -390,7 +390,7 @@ startup validation and beam/footprint lifecycle coverage.
 
 Godot creates and retains renderer-facing resources during setup. Live section application mutates those cached resources without rebuilding the scene tree. Lightweight Prism owns parametric beam aperture/spread updates, including setup-time Beam profiles and native target-oriented Zoom rows. Optional realtime spotlights and volumetric/lightweight beam resources remain presentation choices; they do not interpret GDTF DMX semantics.
 
-Static seated gobos use native `GoboSelection` rows and setup-time `NativeGoboResourceRegistry` resources. Indexed selected-gobo angles and continuous selected-gobo AngularSpeed use `GoboRotation` motion-state rows (introduced in protocol 2.3/setup contract 7, retained in 2.6/9). C++ owns authoritative phase, signed velocity, ModeMaster arbitration, and dirty transitions; Godot advances active layers locally and mutates presentation parameters without topology regeneration. Gobo selection and rotation ownership is keyed by Beam render target plus one-based wheel instance; binding IDs remain diagnostic identities and never arbitrate Pos against PosRotate. Logical gobo control and temporal state outlive renderer target generations; target rebuilds explicitly rehydrate current resources and phase, while true runtime rebuilds seed the new native generation once from the latest held snapshots for used universes. Godot may compose and cache a bounded static multi-wheel mask, but independently moving compositions remain deferred. See [Gobo control](GDTF_GOBO_CONTROL.md).
+Static seated gobos use native `GoboSelection` rows and setup-time `NativeGoboResourceRegistry` resources. Indexed selected-gobo angles and continuous selected-gobo AngularSpeed use `GoboRotation` motion-state rows (introduced in protocol 2.3/setup contract 7, retained in 2.6/9). C++ owns authoritative phase, signed velocity, ModeMaster arbitration, and dirty transitions; Godot advances active layers locally and mutates presentation parameters without topology regeneration. Gobo selection and rotation ownership is keyed by Beam render target plus one-based wheel instance; binding IDs remain diagnostic identities and never arbitrate Pos against PosRotate. Logical gobo control and temporal state outlive renderer target generations; target rebuilds explicitly rehydrate current resources and phase, while true runtime rebuilds seed the new native generation once from the latest held snapshots for used universes. Godot caches unpositioned static combinations and binds [two moving masks](dynamic-gobo-composition.md) per Beam without sharing mutable poses across targets. See [Gobo control](GDTF_GOBO_CONTROL.md).
 
 Live visual settings compare actual old/new values before dispatch. Gains replay
 main-thread displayed renderer rows and cached unscaled surface/lens energy,

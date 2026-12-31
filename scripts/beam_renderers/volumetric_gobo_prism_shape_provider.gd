@@ -6,6 +6,20 @@ const OpticalProjectionScript = preload("res://scripts/runtime/optical_projectio
 
 const GOBO_TEXTURE_META_KEY: String = "peraviz_gobo_texture"
 
+# An inward-facing closed shell gives the shader one entry or exit fragment
+# even when looking straight down the axis or standing inside the beam.
+static var _mask_envelope: CylinderMesh
+
+static func mask_envelope() -> CylinderMesh:
+	if _mask_envelope == null:
+		_mask_envelope = CylinderMesh.new()
+		_mask_envelope.top_radius = 1.0
+		_mask_envelope.bottom_radius = 1.0
+		_mask_envelope.height = 1.0
+		_mask_envelope.rings = 0
+		_mask_envelope.flip_faces = true
+	return _mask_envelope
+
 var _mesh_builder: GoboPrismMeshBuilder = GoboPrismMeshBuilder.new()
 
 func shape_mode() -> String:
@@ -24,8 +38,12 @@ func apply_shape(beam: MeshInstance3D, light: SpotLight3D, params: Dictionary) -
 	var mirror_x: bool = projection.mirror_x
 	var mirror_z: bool = projection.mirror_z
 	if int(beam.get_meta("peraviz_projection_geometry_revision", -1)) != projection.geometry_revision:
-		var prism_mesh: ArrayMesh
-		if projection.radial_profile.rectangular and gobo_texture == null:
+		# Two independent masks require an unobstructed envelope.
+		if projection.masks != null: gobo_texture = null
+		var prism_mesh: Mesh
+		if projection.masks != null:
+			prism_mesh = mask_envelope()
+		elif projection.radial_profile.rectangular and gobo_texture == null:
 			prism_mesh = _mesh_builder.build_normalized_rectangle_mesh(float(params.get("rectangle_ratio", 1.0)))
 		else:
 			prism_mesh = _mesh_builder.build_normalized_beam_mesh(gobo_texture)

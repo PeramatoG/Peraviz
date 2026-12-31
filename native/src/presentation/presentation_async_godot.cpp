@@ -157,6 +157,11 @@ Dictionary PeravizPresentationState::poll_async(const Ref<PeravizVisualRuntime> 
     presentation["input_generation"]=int64_t(snapshot->input_generation); presentation["unresolved_rows"]=int64_t(snapshot->unresolved_rows);
     presentation["count"]=int64_t(count); presentation["indices_masks"]=indices_masks_; presentation["values"]=values_;
     result["valid"]=true; result["schema_generation"]=schema_generation; result["runtime_now_seconds"]=snapshot->runtime_now_seconds;
+    // Account for time spent waiting in a completed bank before presentation.
+    if (snapshot->completed_ns && !snapshot->domains.descriptors.empty()) {
+        const double age = std::max(0.0, now_us()*1e-6 - snapshot->completed_ns*1e-9);
+        result["runtime_now_seconds"] = snapshot->runtime_now_seconds + age;
+    }
     if (deferred_domains_.descriptors.empty()) pack_domains(result,snapshot->domains);
     else {
         auto merged=std::move(deferred_domains_); deferred_domains_={};

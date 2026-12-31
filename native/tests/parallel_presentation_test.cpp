@@ -96,6 +96,29 @@ public:
 // Compares actual async completion with the optimized serial authority, including sparse/held/optical updates.
 bool equivalence(bool compact) {
     auto scene=scene_for(compact);
+    // Step three changes only universe zero. Both held gobo controls on
+    // universe one must activate from the master without fresh local bytes.
+    scene.source_programs.push_back({81000,CompiledSemantic::Unknown,{{0,0,0}}});
+    for (int i=1;i<=2;++i) {
+        const int id=81000+i;
+        scene.source_programs.push_back({id,CompiledSemantic::Unknown,{{compact?0:1,490+i,0}}});
+        auto &guard=scene.source_programs.back().activation;
+        guard.target_kind=peraviz::gdtf_runtime::ModeMasterTargetKind::DmxChannel;
+        guard.master_program_id=81000;
+        guard.from=guard.to=18;
+        scene.gobo_bindings.push_back({id,1,10001,id,i,id,CompiledGoboSelectionMode::SeatedStatic,{{0,255,1}}});
+        CompiledGoboMotionBinding motion;
+        motion.binding_id=motion.source_program_id=motion.wheel_id=id;
+        motion.fixture_id=1;
+        motion.beam_render_target_id=10001;
+        motion.wheel_instance_index=i;
+        motion.semantic_kind=peraviz::gdtf_runtime::GoboSemanticKind::PosRotate;
+        motion.controlled_scope=peraviz::gdtf_runtime::GoboControlledScope::SelectedGobo;
+        motion.scalar_evaluable=true;
+        motion.physical_unit="AngularSpeed";
+        motion.physical_from=motion.physical_to=i==1?30:-60;
+        scene.gobo_motion_bindings.push_back(motion);
+    }
     auto &spin=scene.wheel_bindings.back();
     spin.mode=CompiledWheelMode::Spin;
     spin.channel_sets={{0,255,0,"",90,90}};
@@ -161,7 +184,13 @@ bool equivalence(bool compact) {
         }
         // Every independent-domain record must retain its exact canonical typed payload and ordering.
         const auto &frame=pipeline.frame(); size_t db=0;
+        bool selected=false, rotating=false;
         for (size_t i=0;ok && i<frame.descriptors.size();i+=5) {
+            if (frame.descriptors[i]==int(VisualSectionType::GoboSelection)) selected=frame.descriptors[i+1]==2;
+            if (frame.descriptors[i]==int(VisualSectionType::GoboRotation) && frame.descriptors[i+1]==2) {
+                const auto f=frame.descriptors[i+3];
+                rotating=frame.floats[f+1]==30 && frame.floats[f+4]==-60;
+            }
             const int type=frame.descriptors[i]; if (type==2 || type==3 || type==4) continue;
             ok=db+5<=snapshot->domains.descriptors.size() && snapshot->domains.descriptors[db]==type && snapshot->domains.descriptors[db+1]==frame.descriptors[i+1];
             const auto definition=std::find_if(serial.schema().sections.begin(),serial.schema().sections.end(),[&](const auto &value) { return value.section_type==type; });
@@ -170,6 +199,7 @@ bool equivalence(bool compact) {
             for (size_t j=0;ok && j<nf;++j) ok=frame.floats[size_t(frame.descriptors[i+3])+j]==snapshot->domains.floats[size_t(snapshot->domains.descriptors[db+3])+j];
             db+=5;
         }
+        if (step==3 && !check(selected && rotating,"master-only edge must activate two ordered mask commands")) return false;
         ok=ok && db==snapshot->domains.descriptors.size();
         serial_us+=uint64_t(pipeline.evaluation_us); parallel_us+=uint64_t(snapshot->evaluation_us); reduction_us+=uint64_t(snapshot->physical_us+snapshot->reduction_us);
         tasks+=snapshot->parallel.tasks; cpu_ns+=snapshot->parallel.worker_cpu_ns; coord_ns+=snapshot->parallel.coordination_ns;
