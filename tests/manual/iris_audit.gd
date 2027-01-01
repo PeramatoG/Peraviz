@@ -85,6 +85,25 @@ func run() -> void:
 	aperture(.5)
 	var split := await capture("split")
 	verify(split.get_pixelv(center-Vector2i(6,0)).r>.1 and split.get_pixelv(center+Vector2i(6,0)).b>.1,"split")
+	var pair := preload("res://scripts/runtime/optical_mask_pair.gd").new(
+		{"phase_at_local_reference":0,"angular_velocity_dps":180,"local_reference_usec":0},
+		{"phase_at_local_reference":0,"angular_velocity_dps":-90,"local_reference_usec":0},
+		half_plane(false),half_plane(true))
+	pair.bind(surface)
+	pair.bind(shaft)
+	var first := await capture("pair_start")
+	pair.sample(2000000)
+	var moved := await capture("pair_rotated")
+	verify(measure(first).y>100 and measure(moved).y>100 and first.get_data()!=moved.get_data(),"moving pair")
+	verify(first.get_pixelv(center+Vector2i(-8,-8)).r>.1 and moved.get_pixelv(center+Vector2i(-8,8)).r>.1,"split inside pair")
+	verify(first.get_pixelv(center+Vector2i(-25,-8)).v<.02,"exterior blocked")
+	column.visible=true
+	volume.visible=false
+	verify(measure(await capture("pair_side")).y>0,"paired shaft")
+	aperture(0)
+	verify(measure(await capture("pair_side_closed"))==Vector2.ZERO,"paired blackout")
+	pair.release()
+	aperture(.5)
 	surface.set_shader_parameter("wheel_a0",Vector4(1,1,1,0))
 	volume.visible=false
 	column.visible=true
