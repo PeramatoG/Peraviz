@@ -4,6 +4,7 @@ render_mode unshaded, blend_add, depth_draw_never, cull_disabled;
 uniform sampler2D depth_texture : hint_depth_texture, repeat_disable, filter_nearest;
 uniform sampler2D gobo_texture : source_color, repeat_disable;
 instance uniform vec4 beam_dynamic_state : source_color = vec4(1.0);
+instance uniform float iris_opening = 1.0;
 instance uniform float intensity_max = 100.0;
 instance uniform float near_radius_ratio = 0.02;
 instance uniform float gobo_rotation_deg = 0.0;
@@ -29,6 +30,7 @@ void fragment() {
 	if ((int(slice_index + 0.5) % max(stride, 1)) != 0) { discard; }
 	vec2 centered = UV - vec2(0.5);
 	float radial = length(centered) * 2.0;
+	if (iris_opening < 1.0 && radial >= iris_opening) { discard; }
 	float edge = 1.0 - smoothstep(0.72, 1.0, radial);
 	float longitudinal = pow(clamp(1.0 - UV2.x * 0.65, 0.0, 1.0), 0.8);
 	float transmission = 1.0;

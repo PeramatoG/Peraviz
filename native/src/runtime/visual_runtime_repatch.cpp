@@ -27,6 +27,7 @@ bool PeravizVisualRuntimeCore::replace_routes(const CompiledRuntimeScene &scene,
     auto layers = std::move(ordered_wheel_layers_);
     auto selections = std::move(gobo_selection_state_by_layer_);
     auto rotations = std::move(gobo_rotation_state_by_layer_);
+    auto irises=std::move(iris_states_);
     auto shutters = std::move(shutter_states_);
     auto authorities = std::move(shutter_authorities_);
     install_compiled_scene(scene);
@@ -43,6 +44,7 @@ bool PeravizVisualRuntimeCore::replace_routes(const CompiledRuntimeScene &scene,
     ordered_wheel_layers_ = std::move(layers);
     gobo_selection_state_by_layer_ = std::move(selections);
     gobo_rotation_state_by_layer_ = std::move(rotations);
+    iris_states_=std::move(irises);
     shutter_states_ = std::move(shutters);
     shutter_authorities_ = std::move(authorities);
     if (!activation.empty()) set_fixture_activation(activation,activation_boundary);

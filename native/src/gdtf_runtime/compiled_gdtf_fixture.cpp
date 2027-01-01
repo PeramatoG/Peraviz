@@ -230,13 +230,14 @@ void parse_attribute_metadata(tinyxml2::XMLElement *root, CompiledGdtfFixtureTyp
                 record.physical_unit = dmx::trim_ascii(read_attr(sub, "PhysicalUnit", "physicalunit"));
                 if (record.physical_unit.empty()) record.physical_unit = "None";
                 record.physical_to = 1.0;
-                if (shutter_attribute(attribute.name).recognized) {
+                const bool is_iris=iris_attribute(attribute.name).recognized;
+                if (shutter_attribute(attribute.name).recognized || is_iris) {
                     bool valid=true;
                     record.physical_from=shutter_physical(sub,"PhysicalFrom",0,valid);
                     record.physical_to=shutter_physical(sub,"PhysicalTo",1,valid);
                     if (!valid) {
                         record.physical_from=std::numeric_limits<double>::quiet_NaN();
-                        fixture.diagnostics.push_back({"PVZ-SHUTTER-PHYSICAL-INVALID","warning","Supplied shutter SubPhysicalUnit is malformed or nonfinite.",name+" "+record.type});
+                        fixture.diagnostics.push_back({is_iris?"PVZ-IRIS-PHYSICAL-INVALID":"PVZ-SHUTTER-PHYSICAL-INVALID","warning","Supplied optical SubPhysicalUnit is malformed or nonfinite.",name+" "+record.type});
                     }
                 } else {
                     read_float_attr(sub, "PhysicalFrom", "physicalfrom", record.physical_from);
@@ -483,6 +484,10 @@ AttributeIdentity normalize_attribute_identity(int32_t id, const std::string &at
     AttributeIdentity identity;
     identity.id = id;
     identity.name = attribute_name;
+    if (iris_attribute(attribute_name).recognized) {
+        identity.canonical_family="Iris"; identity.known_official=true; identity.custom=false;
+        return identity;
+    }
     const ParsedGoboSemantic gobo = parse_gobo_semantic(attribute_name);
     if (gobo.recognized) {
         identity.canonical_family = "Gobo";
@@ -581,16 +586,17 @@ CompiledGdtfFixtureType compile_mode(const std::string &gdtf_path, tinyxml2::XML
             std::vector<tinyxml2::XMLElement *> functions = collect_logical_channel_functions(logical);
             std::unordered_map<tinyxml2::XMLElement *, size_t> declared_function_numbers;
             for (size_t index = 0; index < functions.size(); ++index) declared_function_numbers[functions[index]] = index + 1;
-            const bool shutter_functions=std::any_of(functions.begin(),functions.end(),[&](auto *fn){
+            const bool optical_functions=std::any_of(functions.begin(),functions.end(),[&](auto *fn){
                 const auto name=read_attr(fn,"Attribute","attribute");
-                return shutter_attribute(name.empty()?logical_attribute:name).recognized;
+                const auto &key=name.empty()?logical_attribute:name;
+                return shutter_attribute(key).recognized || iris_attribute(key).recognized;
             });
             std::stable_sort(functions.begin(), functions.end(), [&](tinyxml2::XMLElement *lhs, tinyxml2::XMLElement *rhs) {
                 uint32_t lhs_from = 0;
                 uint32_t rhs_from = 0;
                 parse_dmx_value(read_attr(lhs, "DMXFrom", "dmxfrom"), offsets.size(), lhs_from);
                 parse_dmx_value(read_attr(rhs, "DMXFrom", "dmxfrom"), offsets.size(), rhs_from);
-                return lhs_from < rhs_from || (shutter_functions && lhs_from==rhs_from && declared_function_numbers[lhs]<declared_function_numbers[rhs]);
+                return lhs_from < rhs_from || (optical_functions && lhs_from==rhs_from && declared_function_numbers[lhs]<declared_function_numbers[rhs]);
             });
             uint32_t previous_to = 0;
             bool has_previous = false;
@@ -623,9 +629,10 @@ CompiledGdtfFixtureType compile_mode(const std::string &gdtf_path, tinyxml2::XML
                         }
                     }
                 }
-                const bool is_shutter=shutter_attribute(attribute_name).recognized;
-                if (is_shutter && !shutter_function_range(fn,functions,offsets.size(),dmx_from,dmx_to)) {
-                    fixture.diagnostics.push_back({"PVZ-SHUTTER-RANGE-INVALID","warning","Invalid supplied shutter range; no default-range binding is inferred.",attribute_name});
+                const bool is_iris=iris_attribute(attribute_name).recognized;
+                const bool uses_optical_ranges=shutter_attribute(attribute_name).recognized || is_iris;
+                if (uses_optical_ranges && !shutter_function_range(fn,functions,offsets.size(),dmx_from,dmx_to)) {
+                    fixture.diagnostics.push_back({is_iris?"PVZ-IRIS-RANGE-INVALID":"PVZ-SHUTTER-RANGE-INVALID","warning","Invalid supplied function range; no default-range binding is inferred.",attribute_name});
                     continue;
                 }
                 if (dmx_to < dmx_from) {
@@ -633,7 +640,7 @@ CompiledGdtfFixtureType compile_mode(const std::string &gdtf_path, tinyxml2::XML
                     continue;
                 }
                 const bool declares_mode_master = !dmx::trim_ascii(read_attr(fn, "ModeMaster", "modemaster")).empty();
-                if (!is_shutter && has_previous && dmx_from <= previous_to && !declares_mode_master) {
+                if (!uses_optical_ranges && has_previous && dmx_from <= previous_to && !declares_mode_master) {
                     fixture.diagnostics.push_back({"PVZ-GDTF-DMX-RANGE-OVERLAP", "warning", "Overlapping ChannelFunction ranges are not compiled for the verified DPT runtime slice.", attribute_name});
                     continue;
                 }
@@ -643,10 +650,10 @@ CompiledGdtfFixtureType compile_mode(const std::string &gdtf_path, tinyxml2::XML
                 double physical_to = 1.0;
                 bool shutter_physical_valid=true;
                 bool has_physical=true;
-                if (is_shutter) {
+                if (uses_optical_ranges) {
                     physical_from=shutter_physical(fn,"PhysicalFrom",0,shutter_physical_valid);
                     physical_to=shutter_physical(fn,"PhysicalTo",1,shutter_physical_valid);
-                    if (!shutter_physical_valid) fixture.diagnostics.push_back({"PVZ-SHUTTER-PHYSICAL-INVALID","warning","Supplied shutter physical value is malformed or nonfinite; standard defaults apply only to omitted fields.",attribute_name});
+                    if (!shutter_physical_valid) fixture.diagnostics.push_back({is_iris?"PVZ-IRIS-PHYSICAL-INVALID":"PVZ-SHUTTER-PHYSICAL-INVALID","warning","Supplied optical physical value is malformed or nonfinite; standard defaults apply only to omitted fields.",attribute_name});
                 } else {
                     const bool from = read_float_attr(fn, "PhysicalFrom", "physicalfrom", physical_from);
                     const bool to = read_float_attr(fn, "PhysicalTo", "physicalto", physical_to);
@@ -667,12 +674,12 @@ CompiledGdtfFixtureType compile_mode(const std::string &gdtf_path, tinyxml2::XML
                 ChannelProgram program;
                 program.id = next_program_id++;
                 program.shutter_physical_valid=shutter_physical_valid;
-                if (is_shutter && !dmx::trim_ascii(read_attr(fn,"DMXProfile","dmxprofile")).empty()) {
+                if (!dmx::trim_ascii(read_attr(fn,"DMXProfile","dmxprofile")).empty()) {
                     program.shutter_mapping_supported=false;
-                    fixture.diagnostics.push_back({"PVZ-SHUTTER-PROFILE-UNSUPPORTED","warning","Shutter DMXProfile/Min/Max mapping requires the shared profile evaluator; linear fallback is withheld.",function_name});
+                    if (uses_optical_ranges) fixture.diagnostics.push_back({is_iris?"PVZ-IRIS-PROFILE-UNSUPPORTED":"PVZ-SHUTTER-PROFILE-UNSUPPORTED","warning","DMXProfile mapping requires the shared profile evaluator; linear fallback is withheld.",function_name});
                 }
-                if (is_shutter && (!read_attr(fn,"DMXTo","dmxto").empty()))
-                    fixture.diagnostics.push_back({"PVZ-SHUTTER-DMXTO-IGNORED","warning","Nonstandard DMXTo is ignored; the next ChannelFunction start defines the inclusive end.",function_name});
+                if (uses_optical_ranges && (!read_attr(fn,"DMXTo","dmxto").empty()))
+                    fixture.diagnostics.push_back({is_iris?"PVZ-IRIS-DMXTO-IGNORED":"PVZ-SHUTTER-DMXTO-IGNORED","warning","Nonstandard DMXTo is ignored; the next ChannelFunction start defines the inclusive end.",function_name});
                 for (auto *sub:dmx::collect_direct_children_by_name(fn,"subchannelset")) {
                     SubPhysicalUnitRecord record;
                     record.type=dmx::trim_ascii(read_attr(sub,"SubPhysicalUnit","subphysicalunit"));
@@ -713,8 +720,8 @@ CompiledGdtfFixtureType compile_mode(const std::string &gdtf_path, tinyxml2::XML
                 if (gobo_semantic.recognized && gobo_semantic.kind != GoboSemanticKind::Selection && program.wheel_id == 0) {
                     fixture.diagnostics.push_back({"PVZ-GDTF-GOBO-MOTION-WHEEL-MISSING", "warning", "Gobo motion has no resolved Wheel link and is omitted; independent controls remain available.", attribute_name});
                 }
-                if (shutter_attribute(attribute_name).recognized) program.shutter_channel_sets=parse_shutter_sets(fn,offsets.size(),dmx_from,dmx_to,physical_from,physical_to,program.shutter_sets_valid);
-                if (resolved_wheel && (gobo_semantic.recognized || attribute_name.rfind("Color",0)==0)) {
+                if (uses_optical_ranges) program.shutter_channel_sets=parse_shutter_sets(fn,offsets.size(),dmx_from,dmx_to,physical_from,physical_to,program.shutter_sets_valid);
+                if (is_iris || (resolved_wheel && (gobo_semantic.recognized || attribute_name.rfind("Color",0)==0))) {
                     bool valid=true;
                     program.wheel_fade=shutter_physical(fn,"RealFade",0,valid);
                     program.wheel_acceleration=shutter_physical(fn,"RealAcceleration",0,valid);
@@ -770,7 +777,7 @@ CompiledGdtfFixtureType compile_mode(const std::string &gdtf_path, tinyxml2::XML
     for (auto *relation:dmx::collect_elements_by_name(selected_mode,"relation")) {
         const auto follower=dmx::trim_ascii(read_attr(relation,"Follower","follower"));
         for (auto &program:fixture.channel_programs) if (program.node_path==follower) program.shutter_mapping_supported=false;
-        fixture.diagnostics.push_back({"PVZ-GDTF-RELATION-UNSUPPORTED","warning","Relation is not evaluated; affected shutter functions and activation dependents are guarded.",follower});
+        fixture.diagnostics.push_back({"PVZ-GDTF-RELATION-UNSUPPORTED","warning","Relation is not evaluated; affected shutter and iris functions and activation dependents are guarded.",follower});
     }
     // Propagate unsupported physical mappings through activation chains once at setup.
     for (size_t pass=0;pass<fixture.channel_programs.size();++pass) {

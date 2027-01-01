@@ -1,6 +1,7 @@
 extends RefCounted
 class_name FogVolumeGoboBeamController
 
+const Optics = preload("res://scripts/runtime/optical_projection_state.gd")
 const FOG_VOLUME_NODE_NAME: String = "PeravizFogVolumeGoboBeam"
 const FOG_SHADER_PATH: String = "res://scripts/shaders/fog_volume_gobo_beam.gdshader"
 const STATE_META_KEY: String = "peraviz_fog_volume_state"
@@ -81,6 +82,7 @@ func clear_for_light(light: SpotLight3D) -> void:
 		return
 	var existing: Node = light.get_node_or_null(FOG_VOLUME_NODE_NAME)
 	if existing != null:
+		if light.has_meta(Optics.META): Optics.resolve(light).fog_material = null
 		light.remove_child(existing)
 		existing.queue_free()
 
@@ -91,6 +93,9 @@ func _create_volume(light: SpotLight3D) -> FogVolume:
 	fog_volume.material = ShaderMaterial.new()
 	(fog_volume.material as ShaderMaterial).shader = load(FOG_SHADER_PATH)
 	fog_volume.visible = false
+	var projection = Optics.resolve(light)
+	projection.fog_material = fog_volume.material
+	if projection.iris_opening != 1.0: projection.fog_material.set_shader_parameter(&"iris_opening",projection.iris_opening)
 	light.add_child(fog_volume)
 	return fog_volume
 

@@ -33,6 +33,7 @@ struct SetupIndex {
     std::unordered_map<int32_t, std::vector<const runtime::CompiledWheelTargetBinding *>> wheels;
     // Preserves first-match behavior and records duplicates for conservative validation.
     explicit SetupIndex(const Scene &scene) {
+        for (const auto &b : scene.iris_bindings) projector_owners.emplace(b.fixture_id,b.beam_target_id);
         for (const auto &b : scene.gobo_bindings) projector_owners.emplace(std::max(0,b.fixture_id),std::max(0,b.beam_render_target_id));
         for (const auto &b : scene.gobo_motion_bindings) projector_owners.emplace(std::max(0,b.fixture_id),std::max(0,b.beam_render_target_id));
         properties.reserve(scene.fixtures.size()); colors.reserve(scene.fixtures.size());

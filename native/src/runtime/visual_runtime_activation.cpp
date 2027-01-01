@@ -88,6 +88,14 @@ void PeravizVisualRuntimeCore::reset_fixture_values(int32_t id) {
                 if (auto t=transports_.find(consumer.target);t!=transports_.end()) t->second.published=false;
                 break;
             }
+            case EvaluationDomain::Iris: {
+                auto &list=state->moving_iris;
+                const auto before=list.size();
+                list.erase(std::remove(list.begin(),list.end(),consumer.target),list.end());
+                moving_wheel_count_-=before-list.size();
+                iris_states_.at(consumer.target)=IrisState{id,int32_t(consumer.target)};
+                break;
+            }
             case EvaluationDomain::Shutter: shutter_authorities_.at(int32_t(consumer.target)).parameters={}; break;
         }
     }

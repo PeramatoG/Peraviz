@@ -12,6 +12,7 @@ uniform sampler2D normal_texture : hint_normal_roughness_texture, repeat_disable
 uniform sampler2D pattern_texture : source_color, repeat_disable, filter_linear_mipmap;
 uniform mat4 world_to_projector;
 uniform vec3 projector_origin;
+uniform float iris_opening = 1.0;
 uniform float aperture_tangent = 0.2;
 uniform float projection_range = 40.0;
 uniform vec4 profile_parameters = vec4(8.0, 0.693147, 0.0, 0.0);
@@ -77,7 +78,7 @@ global uniform bool peraviz_clay_surfaces;
 #include "res://scripts/shaders/optical_masks.gdshaderinc"
 
 void fragment() {
-	if (emission_energy <= 0.0) { discard; }
+	if (iris_opening <= 0.0 || emission_energy <= 0.0) { discard; }
 	float depth = textureLod(depth_texture, SCREEN_UV, 0.0).r;
 	// Forward+/Vulkan Reverse-Z: background is zero; NDC Z stays in [0,1].
 	if (depth <= 0.0) { discard; }
@@ -88,6 +89,13 @@ void fragment() {
 	if (axial_distance <= 0.001 || axial_distance >= projection_range) { discard; }
 	// Genuine perspective from the shared optical origin, along emitted -Z.
 	vec2 point = local.xy / (axial_distance * aperture_tangent);
+	float diaphragm = 1.0;
+	if (iris_opening < 1.0) {
+		float r = length(point);
+		float edge = min(0.01, max(fwidth(r), 0.00001));
+		if (r >= iris_opening) { discard; }
+		diaphragm = smoothstep(0.0, edge, iris_opening - r);
+	}
 	float metric = profile_parameters.z > 0.0
 		? max(abs(point.x) / profile_parameters.z, abs(point.y) / profile_parameters.w)
 		: length(point);
@@ -117,7 +125,7 @@ void fragment() {
 	float distance_m = distance_squared * inverse_distance;
 	float fade = 1.0 - smoothstep(projection_range * 0.8, projection_range, distance_m);
 	float attenuation = fade / max(distance_squared, 0.01);
-	vec3 projected = artwork.rgb * artwork.a * wheel_transmission(point) * emission.rgb * emission_energy * radial * incidence * attenuation;
+	vec3 projected = diaphragm * artwork.rgb * artwork.a * wheel_transmission(point) * emission.rgb * emission_energy * radial * incidence * attenuation;
 	ALBEDO = peraviz_clay_surfaces ? technical_highlight(projected) : projected;
 	if (peraviz_extinction_coefficient > 0.0) {
 		ALBEDO *= atmospheric_transmission(view_position);

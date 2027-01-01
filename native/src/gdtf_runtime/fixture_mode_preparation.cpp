@@ -170,6 +170,7 @@ FixtureModePreparation prepare_fixture_mode(
     collect(out.compiled.wheel_bindings);
     collect(out.compiled.gobo_bindings);
     collect(out.compiled.gobo_motion_bindings);
+    collect(out.compiled.iris_bindings);
     collect(out.compiled.shutter_bindings);
     if (active_sources.empty() && !out.compiled.clipped_fixtures.count(uuid)) {
         out.error = "The target mode has no complete native controls under the existing patch.";

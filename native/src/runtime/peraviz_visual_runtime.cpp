@@ -73,6 +73,7 @@ void PeravizVisualRuntimeCore::clear() {
     diagnosed_ambiguous_gobo_pos_layers_.clear();
     diagnosed_ambiguous_gobo_posrotate_layers_.clear();
     diagnosed_simultaneous_gobo_posrotate_layers_.clear();
+    iris_states_.clear(); iris_rows_.clear();
     shutter_states_.clear(); shutter_authorities_.clear(); shutter_unsupported_fixtures_.clear();
     runtime_epoch_ = std::chrono::steady_clock::now();
     test_runtime_now_seconds_ = -1.0;
@@ -115,20 +116,21 @@ void PeravizVisualRuntimeCore::consume_latest_visual_frame(SectionedVisualFrame 
     std::vector<PendingRow> rows;
     struct GoboRow { int32_t fixture_id; int32_t beam_target_id; int32_t wheel_id; int32_t wheel_instance_index; int32_t slot_index; int32_t asset_id; CompiledGoboSelectionMode mode; int32_t revision; };
     std::vector<GoboRow> gobo_rows;
+    iris_rows_.clear();
     std::vector<const GoboTransport *> passages;
     struct GoboRotationRow { int32_t fixture_id; int32_t beam_target_id; int32_t wheel_id; int32_t wheel_instance_index; GoboRotationMode mode; float phase_degrees; float angular_velocity_dps; float reference_seconds; int32_t revision; };
     std::vector<GoboRotationRow> gobo_rotation_rows;
 
     for (auto &[universe_id, universe] : universes_) {
         const bool temporal_only=!universe.has_pending_frame;
-        if (temporal_only && universe.moving_wheels.empty() && universe.moving_gobos.empty()) continue;
+        if (temporal_only && universe.moving_wheels.empty() && universe.moving_gobos.empty() && universe.moving_iris.empty()) continue;
         universe.has_pending_frame = false;
         ++stats_.universes_considered;
         auto &changed_offsets=universe.changed_offsets;
         const bool prepared_inputs=prefetch_ && prefetch_->inputs_prepared(universe_id);
         if (temporal_only) changed_offsets.clear();
         else if (!prepared_inputs) prepare_changed_inputs(universe);
-        if (changed_offsets.empty() && universe.moving_wheels.empty() && universe.moving_gobos.empty()) continue;
+        if (changed_offsets.empty() && universe.moving_wheels.empty() && universe.moving_gobos.empty() && universe.moving_iris.empty()) continue;
         if (performance_trace_enabled_) stats_.changed_relevant_offsets += changed_offsets.size();
 
         auto &property_indices=universe.dirty_properties; property_indices.clear();
@@ -136,6 +138,7 @@ void PeravizVisualRuntimeCore::consume_latest_visual_frame(SectionedVisualFrame 
         auto &wheel_binding_indices=universe.dirty_wheels; wheel_binding_indices.clear();
         auto &gobo_selection_layers=universe.dirty_gobo_selections; gobo_selection_layers.clear();
         auto &gobo_motion_layers=universe.dirty_gobo_motions; gobo_motion_layers.clear();
+        universe.dirty_iris.clear();
         universe.dirty_shutters.clear();
         if (!prepared_inputs) universe.plan.begin_update(changed_offsets);
         if (prefetch_) prefetch_->inject_sources(universe_id);
@@ -159,6 +162,7 @@ void PeravizVisualRuntimeCore::consume_latest_visual_frame(SectionedVisualFrame 
                 case EvaluationDomain::Color: color_target_indices.push_back(index); break;
                 case EvaluationDomain::Wheel: wheel_binding_indices.insert(&index,&index+1); break;
                 case EvaluationDomain::GoboSelection: gobo_selection_layers.push_back(consumer.target); break;
+                case EvaluationDomain::Iris: universe.dirty_iris.push_back(consumer.target); break;
                 case EvaluationDomain::Shutter: universe.dirty_shutters.push_back(consumer.target); break;
                 case EvaluationDomain::GoboMotion: gobo_motion_layers.push_back(consumer.target); break;
             }
@@ -169,6 +173,7 @@ void PeravizVisualRuntimeCore::consume_latest_visual_frame(SectionedVisualFrame 
             stats_.evaluation_consumers_avoided+=universe.plan.consumer_count()-scheduled;
         }
 
+        if (!universe.dirty_iris.empty() || !universe.moving_iris.empty()) evaluate_iris(universe);
         evaluate_shutters(universe,frame);
         for (int64_t layer_key : gobo_selection_layers) {
             const auto layer_it = universe.gobo_binding_indices_by_layer.find(layer_key);
@@ -689,6 +694,13 @@ void PeravizVisualRuntimeCore::consume_latest_visual_frame(SectionedVisualFrame 
             frame.floats.insert(frame.floats.end(), {row.state.beam_half_angle, row.state.beam_angle, row.state.zoom_normalized});
         }
         append_descriptor(frame, VisualSectionType::BeamOptics, optics_count, int_offset, float_offset);
+    }
+    if (!iris_rows_.empty()) {
+        append_descriptor(frame,VisualSectionType::Iris,int(iris_rows_.size()),int(frame.integers.size()),int(frame.floats.size()));
+        for (auto *s:iris_rows_) {
+            frame.integers.insert(frame.integers.end(),{s->fixture,s->target});
+            frame.floats.push_back(s->published);
+        }
     }
     if (!passages.empty()) {
         append_descriptor(frame,VisualSectionType::GoboPassage,int(passages.size()),int(frame.integers.size()),int(frame.floats.size()));

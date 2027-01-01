@@ -1320,6 +1320,8 @@ bool test_control_group_compiler_inheritance();
 bool test_additive_intensity();
 bool test_direct_presentation_pipeline();
 bool test_shutter_runtime();
+bool test_iris_runtime();
+bool test_iris_archive();
 bool test_mvr_inversion_runtime();
 bool test_shutter_fidelity();
 int run_shutter_corpus(const std::string &directory);
@@ -1343,6 +1345,8 @@ int main(int argc, char **argv) {
     if (argc>1 && std::string(argv[1])=="--auto-span") return test_auto_span()?0:1;
     if (!test_mvr_inversion_runtime()) return 1;
     if (!test_shutter_runtime()) return 1;
+    if (!test_iris_runtime()) return 1;
+    if (!test_iris_archive()) return 1;
     if (!test_shutter_fidelity()) return 1;
     if (argc==3 && std::string(argv[1])=="--shutter-corpus") return run_shutter_corpus(argv[2]);
     if (argc==2 && std::string(argv[1])=="--shutter") return 0;

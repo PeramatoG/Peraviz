@@ -526,3 +526,32 @@ int run_shutter_corpus(const std::string &directory) {
     std::cout<<"SHUTTER_CORPUS inspected "<<files<<" archives, "<<modes<<" modes; counts are compiled support, not hardware fidelity certification.\n";
     return files && modes?0:1;
 }
+
+// Reuse the archive probe to verify the shared function parser on a Wash with no gobo dependencies.
+bool test_iris_archive() {
+    Probe probe;
+    const auto sample=[&](uint32_t raw) {
+        probe.raw(raw);
+        const auto f=probe.core.held_domain_replay();
+        for (size_t j=0;j<f.descriptors.size();j+=5) if (f.descriptors[j]==int(VisualSectionType::Iris))
+            return double(f.floats[f.descriptors[j+3]]);
+        return -1.;
+    };
+    probe.compile(R"(<ChannelFunction Attribute="Dimmer"/>)",1,"","Dimmer");
+    if (!verify(probe.scene.iris_bindings.empty() && sample(0)==-1,"Absent iris has no domain")) return false;
+    const std::string attr=R"(<Attribute Name="Iris"/>)";
+    probe.compile(R"(<ChannelFunction Attribute="Iris" PhysicalFrom="1" PhysicalTo=".11"><ChannelSet Name="Closed" DMXFrom="24/3"/></ChannelFunction>)",3,"","Iris",attr);
+    if (!verify(near(sample(0),1) && near(sample(8388608),.555) && near(sample(16777215),.11),"24-bit reversed partial diameter ignores labels")) return false;
+    probe.compile(R"(<ChannelFunction Attribute="Iris" PhysicalFrom="1" PhysicalTo="100"/>)",1,"","Iris",R"(<Attribute Name="Iris" PhysicalUnit="Percent"/>)");
+    if (!verify(near(sample(0),.01) && near(sample(255),1),"Static authored percentage points")) return false;
+    for (const std::string spec:{"PhysicalFrom=\"NaN\"","PhysicalTo=\"40\"","DMXProfile=\"Curve\""}) {
+        probe.compile("<ChannelFunction Attribute=\"Iris\" "+spec+"/>",1,"","Iris",attr);
+        if (!verify(near(sample(0),1) && !probe.scene.diagnostics.empty(),"Guard invalid aperture mapping")) return false;
+    }
+    const std::string effect=R"(<Attribute Name="IrisStrobe" MainAttribute="Iris" PhysicalUnit="Frequency"><SubPhysicalUnit Type="MinimumOpening" PhysicalUnit="Percent" PhysicalFrom="1" PhysicalTo="100"/></Attribute>)";
+    probe.compile(R"(<ChannelFunction Attribute="IrisStrobe" PhysicalFrom="1" PhysicalTo="1"/>)",1,"","Iris",attr+effect);
+    if (!verify(near(sample(0),.01) && near(sample(255),1),"Minimum opening interpolation and implicit duration")) return false;
+    probe.compile(R"(<ChannelFunction Attribute="IrisStrobe" PhysicalFrom="1" PhysicalTo="1"><SubChannelSet SubPhysicalUnit="MinimumOpening" PhysicalFrom="0" PhysicalTo="0"/></ChannelFunction>)",1,"","Iris",attr+effect);
+    if (!verify(near(sample(0),0),"Explicit zero minimum override")) return false;
+    return true;
+}

@@ -165,6 +165,15 @@ private:
         std::vector<uint32_t> sources;
         std::vector<GoboSourceValue> values;
     };
+    struct IrisContext : GoboEvaluationContext { CompiledIrisBinding binding; };
+    struct IrisState {
+        int32_t fixture=0,target=0;
+        WheelMotor motor;
+        gdtf_runtime::ShutterParameters effect;
+        double minimum=0;
+        float published=-1;
+        bool diagnosed=false;
+    };
     struct ShutterBindingRuntime : GoboEvaluationContext { CompiledShutterBinding binding; size_t mode_dependency_index=0; };
     struct GoboBindingRuntime : GoboEvaluationContext { CompiledGoboSelectionBinding binding; };
     struct GoboMotionRuntime : GoboEvaluationContext { CompiledGoboMotionBinding binding; };
@@ -221,6 +230,9 @@ private:
         std::vector<int> interest_offsets;
         std::vector<GoboBindingRuntime> gobo_bindings;
         std::unordered_map<int64_t, std::vector<int>> gobo_binding_indices_by_layer;
+        std::vector<IrisContext> irises;
+        std::unordered_map<int64_t,std::vector<int>> iris_layers;
+        std::vector<int64_t> dirty_iris,moving_iris;
         std::vector<ShutterBindingRuntime> shutters;
         std::unordered_map<int64_t,std::vector<int>> shutter_layers;
         std::vector<int64_t> dirty_shutters;
@@ -240,6 +252,9 @@ private:
     std::unordered_map<int32_t,ShutterAuthorityState> shutter_authorities_;
     std::unordered_map<int64_t,ShutterState> shutter_states_;
     std::unordered_set<int32_t> shutter_unsupported_fixtures_;
+    std::unordered_map<int32_t,IrisState> iris_states_;
+    std::vector<const IrisState *> iris_rows_;
+    void evaluate_iris(UniverseState &universe);
     void install_shutters(const CompiledRuntimeScene &scene,VisualFrameSchemaCapabilities &capabilities);
     void evaluate_shutters(UniverseState &universe,SectionedVisualFrame &frame);
     void replay_shutters(SectionedVisualFrame &frame) const;

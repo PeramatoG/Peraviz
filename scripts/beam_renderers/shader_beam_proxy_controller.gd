@@ -110,6 +110,8 @@ func _create_proxy(light: SpotLight3D) -> MeshInstance3D:
 	proxy.material_override = _material()
 	proxy.visible = false
 	renderer_visibility_writes += 1
+	if light.has_meta(&"peraviz_optical_projection_state"):
+		proxy.set_instance_shader_parameter(&"iris_opening",light.get_meta(&"peraviz_optical_projection_state").iris_opening)
 	light.add_child(proxy)
 	light.set_meta(META_KEY, proxy)
 	_allocated_ids[light.get_instance_id()] = true

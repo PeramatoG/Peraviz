@@ -2,6 +2,7 @@
 #include "gdtf_runtime/compiled_gdtf_fixture.h"
 #include "runtime/visual_runtime_types.h"
 #include "scene_model.h"
+#include "gdtf_runtime/iris_compilation.h"
 #include "dmx/gdtf_xml_reader.h"
 #include "gdtf_runtime/shutter_contract.h"
 #include "gdtf_runtime/shutter_timing.h"
@@ -121,7 +122,14 @@ void append_shutter_targets(runtime::CompiledRuntimeScene &scene,const SceneMode
     for (const auto &geometry:fixture.geometries) geometries[geometry.id]=&geometry;
     for (const auto &program:fixture.channel_programs) {
         const auto semantic=shutter_attribute(program.attribute_name);
-        if (!semantic.recognized) continue;
+        const auto iris=iris_attribute(program.attribute_name);
+        if (!semantic.recognized && !iris.recognized) continue;
+        if (iris.recognized && iris.wave==ShutterWave::Mode) {
+            if (program.attribute_name!="IrisMode" && reported.insert(program.attribute_name).second)
+                scene.diagnostics.push_back({"PVZ-IRIS-CONTROL-UNSUPPORTED","warning",
+                    "No established iris speed or reset relation. Retained as metadata.",program.attribute_name});
+            continue;
+        }
         const bool frequency=std::any_of(fixture.channel_programs.begin(),fixture.channel_programs.end(),[&](const auto &p){return p.attribute_name=="StrobeFrequency" && (p.mode_master.target_kind==ModeMasterTargetKind::ChannelFunction?p.mode_master.master_program_id==program.id:p.mode_master.master_channel_id==program.dmx_channel_id);});
         if (program.attribute_name.rfind("StrobeMode",0)==0 && semantic.wave!=ShutterWave::Mode) {
             if ((semantic.wave==ShutterWave::Unsupported || !frequency) && reported.insert(program.attribute_name).second)
@@ -141,6 +149,10 @@ void append_shutter_targets(runtime::CompiledRuntimeScene &scene,const SceneMode
         source.geometry_id=program.geometry_instance_id; source.geometry_name=geometry->second->path;
         source.parser_program_id=program.id; source.dmx_channel_id=program.dmx_channel_id; source.activation=program.mode_master;
         scene.source_programs.push_back(source);
+        if (iris.recognized) {
+            append_iris(scene,program,attribute,geometry->second->path,fixture_id,source.program_id,iris.wave);
+            continue;
+        }
         for (const auto &choice:shutter_modes(program,fixture,semantic.wave)) {
             // Distinct typed mode functions retain distinct activation identities even when wave/frequency match.
             const int32_t activation_id=choice.mode_id?next_id++:source.program_id;

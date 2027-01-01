@@ -108,3 +108,7 @@ The registry binds one [OpticalMaskPair](dynamic-gobo-composition.md) per physic
 ## Gobo wheel passage
 
 The [wheel passage](gobo-wheel-motion.md) extension retains that same basis. Native fractional travel becomes two aperture centres and local carrier rotations. The same stage uniforms feed the shaft and receiver. An open slot passes light only within its circle. Both adjacent samplers belong to a single numbered wheel.
+
+## Iris aperture
+
+The [iris](gdtf-iris-control.md) is a target-local normalized diameter. Section 18 updates the projection state, the shaft instance and the receiver material independently of geometry revisions. Rebinding resources restores the held opening. Custom footprints clip the projector point before applying artwork or filter transforms. Vector Prism intersects the visible ray interval with the scaled circular frustum while continuing to evaluate artwork and radial falloff at the original radii. A half diameter therefore leaves the central image at its original scale. The internal diaphragm plane and individual leaves are approximations.

@@ -1,5 +1,8 @@
 # Peraviz v0.x.x
 
+- [GDTF iris controls](gdtf-iris-control.md) now clip the beam and its Custom footprint together. The iris can move, pulse or strobe while preserving gobo size and Zoom. Random timing is approximate.
+- Fixed a disappearing Vector Prism shaft when both moving gobo wheels returned to open slots.
+
 - Gobo wheels now travel through adjacent apertures, spin, shake and pick random slots. Two moving stages can share the same shaft and surface projection. [Motion Lab and renderer limits](gobo-wheel-motion.md).
 - Two selected gobos can now index, stop and rotate independently in Vector Prism and Custom footprints, including through split color filters. [Testing and renderer limits](dynamic-gobo-composition.md).
 - Color wheels follow GDTF half positions, indexed angles, rotation, stops and random changes. Vector beams and custom footprints can show two simultaneous split filters. [Supported modes and test scene](physical-color-wheels.md).

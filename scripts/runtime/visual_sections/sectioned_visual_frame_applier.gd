@@ -8,6 +8,7 @@ const SECTION_BEAM_OPTICS: int = 4
 const SECTION_WHEEL_SELECTION: int = 5
 const SECTION_WHEEL_MOTION: int = 6
 const SECTION_TEMPORAL_OUTPUT: int = 8
+const SECTION_IRIS: int = 18
 const SECTION_GOBO_PASSAGE: int = 17
 const SECTION_GOBO_SELECTION: int = 14
 const SECTION_GOBO_ROTATION: int = 15
@@ -107,6 +108,15 @@ func apply_snapshot(snapshot: Dictionary, loader: Node, light_apply_service: Fix
 				continue
 			var row_int_base: int = int_offset + (row_index * int_stride)
 			var row_float_base: int = float_offset + (row_index * float_stride)
+			if section_type == SECTION_IRIS:
+				if int_stride != 2 or float_stride != 1 or row_int_base < 0 or row_float_base < 0 or row_int_base+1 >= integers.size() or row_float_base >= floats.size():
+					failed_rows += 1
+				elif loader._native_target_registry.apply_iris(integers[row_int_base+1],floats[row_float_base]):
+					updated_fixtures[integers[row_int_base]] = true
+					applied_rows += 1
+				else:
+					failed_rows += 1
+				continue
 			if section_type == SECTION_GOBO_PASSAGE:
 				if int_stride != 9 or float_stride != 3 or row_int_base+8 >= integers.size() or row_float_base+2 >= floats.size():
 					failed_rows += 1

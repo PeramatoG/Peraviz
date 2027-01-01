@@ -57,6 +57,7 @@ uniform sampler2D scene_depth : hint_depth_texture, filter_nearest, repeat_disab
 uniform sampler2D gobo_coverage : filter_linear, repeat_disable;
 uniform sampler2D gobo_mask : filter_nearest, repeat_disable;
 uniform bool has_gobo_energy = false;
+instance uniform float iris_opening = 1.0;
 instance uniform float gobo_transmission = 1.0;
 instance uniform float profile_feather_start = 0.86;
 // Extra squared width at the source, in beam-angle units. Zero for hard profiles.
@@ -178,6 +179,8 @@ float atmosphere_column(vec3 shell_world, vec3 world_sample, vec3 world_forward,
 #include "res://scripts/shaders/optical_masks.gdshaderinc"
 
 void fragment() {
+	if (iris_opening <= 0.0) { discard; }
+	bool clipped = iris_opening < 1.0;
 	// One analytic closest-axis sample estimates the smooth column envelope of
 	// the shell. Sampling density only at shell vertices would give r=1 everywhere.
 	// This sample remains the authority for shaft optics and longitudinal decay.
@@ -204,7 +207,7 @@ void fragment() {
 	bool has_scene_depth = false;
 	float intersection_feather = 1.0;
 	#ifdef PERAVIZ_WASH_DEPTH
-	if (mask_pair || wash_intersection_width > 0.0) {
+	if (mask_pair || clipped || wash_intersection_width > 0.0) {
 		float depth = textureLod(scene_depth, SCREEN_UV, 0.0).r;
 		// Forward+ Vulkan Reverse-Z: zero is background, NDC Z is [0,1].
 		if (depth > 0.0) {
@@ -236,7 +239,8 @@ void fragment() {
 	vec3 sample_pos = sample_origin + sample_ray * t;
 	vec3 direction = vec3(0.0);
 	vec2 interval = vec2(0.0);
-	if (mask_pair) {
+	float chord_fraction = 1.0;
+	if (mask_pair || clipped) {
 		// Integrate transmission along the visible ray through the finite
 		// envelope. A closest-axis sample alone misses side-view openings.
 		vec3 view_dir = -normalize(VERTEX);
@@ -252,6 +256,15 @@ void fragment() {
 		interval = atmosphere_interval(optical_position,direction,vec2(begin,end),
 			vec2(topology_near_radius,topology_far_radius),cone_height,profile_parameters.zw);
 		if (interval.y <= interval.x) { discard; }
+		// Intersect the ray with a concentric diaphragm. Keep all artwork and
+		// radial coordinates in the original unscaled optical frame.
+		if (clipped) {
+			float full_length = interval.y - interval.x;
+			interval = atmosphere_interval(optical_position,direction,interval,
+				iris_opening * vec2(topology_near_radius,topology_far_radius),cone_height,vec2(0.0));
+			if (interval.y <= interval.x) { discard; }
+			chord_fraction = (interval.y - interval.x) / full_length;
+		}
 		// A terminal cap has zero tail weight. Shade the interior instead.
 		sample_pos = optical_position + direction * (interval.x + interval.y) * 0.5;
 	}
@@ -285,9 +298,9 @@ void fragment() {
 	float tail = (1.0 - smoothstep(0.72, 0.98, d / cone_height)) * (mask_pair ? 1.0 : 1.0 - smoothstep(0.72, 0.98, optical_position.y / cone_height));
 	if (!has_gobo_energy) { topology_gain = sqrt(max(1.0 - radius * radius, 0.0)); }
 	float medium_density = peraviz_appearance_shaft_density >= 0.0 ? peraviz_appearance_shaft_density : haze_density;
-	float density = radial * decay * tail * max(medium_density, 0.0) * intensity_response * 0.8 * gobo_transmission * topology_gain;
+	float density = chord_fraction * radial * decay * tail * max(medium_density, 0.0) * intensity_response * 0.8 * gobo_transmission * topology_gain;
 	#ifdef PERAVIZ_WASH_DEPTH
-	if (has_scene_depth && !mask_pair) {
+	if (has_scene_depth && !mask_pair && wash_intersection_width > 0.0) {
 		vec4 shell_h = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, FRAGCOORD.z, 1.0);
 		vec3 shell_view = shell_h.xyz / shell_h.w;
 		// Samples share a pixel. The view-space distance is valid for both

@@ -1038,6 +1038,7 @@ runtime::CompiledRuntimeScene compile_runtime_scene(const std::vector<SceneModel
         const size_t color_start = out.color_targets.size();
         const size_t wheel_start = out.wheel_bindings.size();
         const size_t gobo_start = out.gobo_bindings.size();
+        const size_t iris_start = out.iris_bindings.size();
         const size_t shutter_start = out.shutter_bindings.size();
         for (const ComponentBinding &component : fixture_type.components) append_property(out, patch, fixture_type, component, programs_by_component[component.component_id], universe_offset, fixture_id, next_program_id);
         append_color_targets(out, patch, fixture_type, universe_offset, fixture_id, next_program_id);
@@ -1065,7 +1066,7 @@ runtime::CompiledRuntimeScene compile_runtime_scene(const std::vector<SceneModel
             "Strict fallback omitted unavailable source controls: "+std::to_string(omitted_sources)+"; retained independently complete controls only.",patch.fixture_uuid});
         if (out.properties.size() == property_start && out.color_targets.size() == color_start &&
             out.wheel_bindings.size() == wheel_start && out.gobo_bindings.size() == gobo_start &&
-            out.gobo_motion_bindings.size() == motion_binding_start && out.shutter_bindings.size() == shutter_start) {
+            out.gobo_motion_bindings.size() == motion_binding_start && out.iris_bindings.size() == iris_start && out.shutter_bindings.size() == shutter_start) {
             out.diagnostics.push_back({"PVZ-GDTF-NO-SUPPORTED-PROPERTIES", "error",
                 "Fixture has no supported native runtime controls bound to physical targets in the selected mode.",
                 patch.fixture_uuid + " mode=" + patch.dmx_mode + " universe=" + std::to_string(wire_universe) +
