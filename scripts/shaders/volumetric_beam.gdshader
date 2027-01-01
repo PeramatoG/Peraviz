@@ -178,7 +178,28 @@ float atmosphere_column(vec3 shell_world, vec3 world_sample, vec3 world_forward,
 
 #include "res://scripts/shaders/optical_masks.gdshaderinc"
 
+// Keep the radius as a homogeneous coordinate. Each filter edge is then
+// a plane, so two wheels divide the visible chord into at most three spans.
+vec3 filter_coordinate(vec3 pos, float spread) {
+	vec2 p = vec2(pos.x, -pos.z);
+	return vec3(dot(wheel_basis.xy,p), dot(wheel_basis.zw,p), topology_near_radius + spread*pos.y);
+}
+
+float filter_cut(vec3 start, vec3 delta, vec4 a, vec4 b) {
+	if (a.w <= 0.0) { return 1.0; }
+	vec3 plane = vec3(cos(b.w),sin(b.w),2.0*a.w-1.0);
+	float rate = dot(plane,delta);
+	return abs(rate) < 1e-7 ? 1.0 : clamp(-dot(plane,start)/rate,0.0,1.0);
+}
+
+vec3 filter_span(vec3 start, vec3 delta, float lo, float hi) {
+	if (hi <= lo) { return vec3(0.0); }
+	vec3 middle = start + delta * ((lo+hi)*0.5);
+	return wheel_gain(middle.xy / max(middle.z,0.0001)) * (hi-lo);
+}
+
 void fragment() {
+	bool split = wheel_a0.w > 0.0 || wheel_a1.w > 0.0;
 	if (iris_opening <= 0.0) { discard; }
 	bool clipped = iris_opening < 1.0;
 	// One analytic closest-axis sample estimates the smooth column envelope of
@@ -207,7 +228,7 @@ void fragment() {
 	bool has_scene_depth = false;
 	float intersection_feather = 1.0;
 	#ifdef PERAVIZ_WASH_DEPTH
-	if (mask_pair || clipped || wash_intersection_width > 0.0) {
+	if (mask_pair || split || clipped || wash_intersection_width > 0.0) {
 		float depth = textureLod(scene_depth, SCREEN_UV, 0.0).r;
 		// Forward+ Vulkan Reverse-Z: zero is background, NDC Z is [0,1].
 		if (depth > 0.0) {
@@ -240,7 +261,7 @@ void fragment() {
 	vec3 direction = vec3(0.0);
 	vec2 interval = vec2(0.0);
 	float chord_fraction = 1.0;
-	if (mask_pair || clipped) {
+	if (mask_pair || split || clipped) {
 		// Integrate transmission along the visible ray through the finite
 		// envelope. A closest-axis sample alone misses side-view openings.
 		vec3 view_dir = -normalize(VERTEX);
@@ -418,8 +439,15 @@ void fragment() {
 			integral += optical_pair(artwork) * wheel_transmission(vec2(artwork.x,-artwork.y));
 		}
 		beam_rgb *= integral / 12.0;
-	} else {
-		beam_rgb *= wheel_transmission(vec2(point.x, -point.y));
+	} else if (split) {
+		vec3 start = filter_coordinate(optical_position + direction*interval.x,spread);
+		vec3 delta = filter_coordinate(optical_position + direction*interval.y,spread) - start;
+		float first = filter_cut(start,delta,wheel_a0,wheel_b0);
+		float second = filter_cut(start,delta,wheel_a1,wheel_b1);
+		float lo = min(first,second);
+		float hi = max(first,second);
+		beam_rgb *= filter_span(start,delta,0.0,lo) + filter_span(start,delta,lo,hi)
+			+ filter_span(start,delta,hi,1.0);
 	}
 	float coverage = 0.0;
 	if (peraviz_presentation_beams.x > 1.0) {

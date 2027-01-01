@@ -9,9 +9,12 @@ class Target:
 	var held := PackedVector4Array([Vector4.ZERO, Vector4.ZERO, Vector4.ZERO, Vector4.ZERO])
 
 	func publish(layer: int, a: Vector4, b: Vector4) -> void:
+		var was_active := held[0].w > 0.0 or held[2].w > 0.0
 		held[layer*2] = a
 		held[layer*2+1] = b
 		if shaft:
+			var active := held[0].w > 0.0 or held[2].w > 0.0
+			if active != was_active: VolumetricBeamRenderer.sync_split_depth(shaft,active)
 			shaft.set_shader_parameter(A[layer], a)
 			shaft.set_shader_parameter(B[layer], b)
 		if surface:
@@ -40,6 +43,8 @@ func install(adapter: RefCounted) -> void:
 			var volume: MeshInstance3D = light.get_meta(&"peraviz_custom_footprint")
 			if is_instance_valid(volume): target.surface = volume.material_override as ShaderMaterial
 		if replay:
+			if target.shaft and (target.held[0].w > 0.0 or target.held[2].w > 0.0):
+				VolumetricBeamRenderer.sync_split_depth(target.shaft,true)
 			for layer in 2:
 				if target.held[layer*2].w > 0.0:
 					target.publish(layer,target.held[layer*2],target.held[layer*2+1])

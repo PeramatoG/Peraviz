@@ -1763,7 +1763,11 @@ func _register_native_runtime_targets(renderer_manifest: Array, budget: SceneLoa
 		if not await budget.checkpoint(true): return false
 		budget.phase = "godot_targets"
 	var resources_start := Time.get_ticks_usec()
+	var measurements := BeamApertureMeasurementServiceScript.new()
+	measurements.cache_enabled = true
+	_beam_aperture_measurement_service = measurements
 	await _native_target_registry.install_manifest(renderer_manifest, budget)
+	if _beam_aperture_measurement_service == measurements: _beam_aperture_measurement_service = null
 	_scene_setup_resource_metrics["godot_targets_ms"] = (Time.get_ticks_usec() - resources_start) / 1000.0
 	resources_start = Time.get_ticks_usec()
 	if budget != null and not budget.valid(): return false

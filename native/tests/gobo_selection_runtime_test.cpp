@@ -382,7 +382,27 @@ bool test_physical_gobo_selection_clear_reapply_cycles() {
     }
     runtime.submit_universe_frame(0, dmx.data(), 512);
     const bool unchanged_dirty_free = runtime.consume_latest_visual_frame().descriptors.empty();
-    return emitted == 5 && runtime.stats().gobo_selection_rows == 5 && unchanged_dirty_free;
+    if (emitted != 5 || runtime.stats().gobo_selection_rows != 5 || !unchanged_dirty_free) return false;
+
+    // Drop the explicit Open function. Exercise both seated and motorized
+    // selection when the channel switches to an unrelated function.
+    scene.gobo_bindings.pop_back();
+    for (double fade : {0., 0.5}) {
+        scene.gobo_bindings.front().fade = fade;
+        PeravizVisualRuntimeCore core;
+        core.install_compiled_scene(scene);
+        for (int value : {200, 0, 200, 0}) {
+            dmx[20] = static_cast<uint8_t>(value);
+            core.submit_universe_frame(0, dmx.data(), 512);
+            const auto update = core.consume_latest_visual_frame();
+            const auto held = core.held_domain_replay();
+            for (const auto *frame : {&update, &held}) {
+                if (frame->integers.size() != 9 || frame->integers[5] != (value ? 501 : 0)) return false;
+            }
+            if (core.wheels_moving() || !core.consume_latest_visual_frame().descriptors.empty()) return false;
+        }
+    }
+    return true;
 }
 
 // Exercise the same numeric transport used in production, including the packed

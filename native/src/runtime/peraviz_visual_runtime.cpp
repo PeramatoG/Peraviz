@@ -197,7 +197,24 @@ void PeravizVisualRuntimeCore::consume_latest_visual_frame(SectionedVisualFrame 
                     selected_set = active_set;
                 }
             }
-            if (selected_binding == nullptr || selected_set == nullptr) continue;
+            // A range gap or inactive ModeMaster releases only this physical layer.
+            // Keep a binding identity for held replay without assuming slot one is open.
+            if (!selected_set) {
+                auto previous = gobo_selection_state_by_layer_.find(layer_key);
+                if (previous == gobo_selection_state_by_layer_.end() || !previous->second.initialized) continue;
+                auto &state = previous->second;
+                if (state.asset_id == 0) continue;
+                const auto &binding = universe.gobo_bindings[layer_it->second.front()].binding;
+                state.slot_index = 0;
+                state.asset_id = 0;
+                state.contributing_binding_id = binding.binding_id;
+                ++state.revision;
+                gobo_rows.push_back({binding.fixture_id, binding.beam_render_target_id, binding.wheel_id,
+                    binding.wheel_instance_index, 0, 0, binding.mode, state.revision});
+                ++stats_.gobo_selection_rows;
+                ++stats_.gobo_topology_updates;
+                continue;
+            }
             if (active_binding_count > 1 && diagnosed_ambiguous_gobo_selection_layers_.insert(layer_key).second) diagnostics_.push_back({"PVZ-RUNTIME-AMBIGUOUS-GOBO-SELECTION", "warning", "Multiple active gobo selection bindings share one physical layer; parser declaration order is used.", std::to_string(layer_key)});
             const int64_t asset_key = (static_cast<int64_t>(selected_binding->wheel_id) << 32) | static_cast<uint32_t>(selected_set->wheel_slot_index);
             const int32_t asset_id = gobo_asset_by_wheel_slot_.count(asset_key) != 0 ? gobo_asset_by_wheel_slot_[asset_key] : 0;
@@ -284,12 +301,20 @@ void PeravizVisualRuntimeCore::consume_latest_visual_frame(SectionedVisualFrame 
                         }
                         ++active_rotate_count;
                     }
+                    t.wheel.set(motion_now,shaking?rate:0,amplitude);
+                    t.local.set(motion_now,local_rate,local_amp);
+                    ticks.push_back(layer_key);
                 } else if (t.motor.count) {
-                    t.motor.set(-1,t.motor.count,WheelRuntimeMode::Spin,0,0,0,0,true,motion_now,0);
+                    // Losing the drive releases the mask. An active zero-speed
+                    // command still takes the path above and holds its position.
+                    t.row = {t.fixture,t.beam,t.id,t.instance,1,0,0,0,t.motor.count};
+                    t.pose = {};
+                    t.published = true;
+                    t.motor = {};
+                    t.wheel = {};
+                    t.local = {};
+                    passages.push_back(&t);
                 }
-                t.wheel.set(motion_now,shaking?rate:0,amplitude);
-                t.local.set(motion_now,local_rate,local_amp);
-                ticks.push_back(layer_key);
             }
             GoboRotationState &state = gobo_rotation_state_by_layer_[layer_key];
             const bool pos_active = pos_binding != nullptr;

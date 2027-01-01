@@ -16,6 +16,10 @@ func run() -> void:
 	runtime = app._dmx_controller._dmx_fixture_runtime
 	var registry = app._native_target_registry._gobo_resources
 	var targets: Dictionary = app._native_target_registry._beam_output_records_by_id
+	var uuid: String = targets.values()[0].fixture_uuid
+	test.check(runtime._gobo_vectorization_cache._cache_by_image_path.is_empty(),"Native setup skips legacy vectorization")
+	var controls: Dictionary = runtime.get_static_gobo_controls_for_fixture(uuid)
+	test.check(controls.has_gobo and runtime.get_live_visual_gobo_controls_for_fixture(uuid).has_gobo,"Compatibility controls remain available on demand")
 	var data := packet()
 	data.fill(0)
 	for i in 12: data[i] = [255,64,158,64,68,0,128,0,128,128,0,255][i]
@@ -91,5 +95,38 @@ func run() -> void:
 	data[1] = 0
 	send({0:data},5.0)
 	test.check(registry._pairs.is_empty() and registry.counters().active_continuous_layers==4,"Opening one wheel preserves the other")
+	for id in targets:
+		var light = targets[id].emitter_anchors[0]
+		var beam = app._get_beam_resource_for_light(light)
+		test.check(beam.material_override.get_shader_parameter("gobo_mask") != null,"Remaining seated gobo installed")
+	data[3] = 0
+	send({0:data},6.0)
+	# Exercise the selection boundary alone. A later dimmer or Zoom replay
+	# could otherwise conceal a stale mesh in the same frame.
+	for id in targets:
+		var record = targets[id]
+		var light = record.emitter_anchors[0]
+		var beam = app._get_beam_resource_for_light(light)
+		var surface = light.get_meta(&"peraviz_custom_footprint").material_override
+		var wheel = registry._selections_by_target[id][2].wheel_id
+		var assets: Array = registry._assets.keys()
+		var open_mesh = beam.mesh
+		for slot in [2,3,1]:
+			var asset: int = assets[slot-2] if slot > 1 else 0
+			var previous = beam.mesh
+			registry.apply_selection(id,wheel,2,slot,asset,0,record)
+			var expected = registry._assets[asset].texture if asset else null
+			test.check(beam.material_override.get_shader_parameter("gobo_mask") == expected,"Shaft follows seated selection")
+			test.check(surface.get_shader_parameter("pattern_texture") == expected,"Footprint follows seated selection")
+			test.check(beam.mesh != previous,"Shaft changes topology on selection")
+			if asset: test.check(beam.mesh == registry._assets[asset].mesh,"Reuse selected geometry and coverage")
+		test.check(beam.mesh == open_mesh,"Open restores the original shaft")
+	for id in targets:
+		var light = targets[id].emitter_anchors[0]
+		var beam = app._get_beam_resource_for_light(light)
+		var surface = light.get_meta(&"peraviz_custom_footprint").material_override
+		test.check(beam.mesh != null and beam.material_override.get_shader_parameter("gobo_mask") == null,"Last seated gobo clears from shaft")
+		test.check(not surface.get_shader_parameter("has_artwork"),"Last seated gobo clears from footprint")
+		test.check(not beam.material_override.get_shader_parameter("mask_pair"),"No stale pair")
 	await close_scene()
 	test.finish(self)

@@ -33,6 +33,13 @@ func _dispose(context: Dictionary) -> void:
 	await process_frame
 
 func _run() -> void:
+	var factory := NodeFactory.new()
+	var a := factory._create_gdtf_primitive_mesh({"primitive_type":"Cylinder","primitive_size_x":0.1}) as MeshInstance3D
+	var b := factory._create_gdtf_primitive_mesh({"primitive_type":"Cylinder","primitive_size_x":0.2}) as MeshInstance3D
+	test.check(a.mesh == b.mesh and a.material_override != b.material_override, "Unit geometry is shared while emissive materials stay independent")
+	test.check_close(b.scale.x,2.0*a.scale.x,0.00001,"Declared dimensions stay local to each instance")
+	a.free()
+	b.free()
 	loader = ClassDB.instantiate("PeravizLoader")
 	var path: String = ProjectSettings.globalize_path("user://resource_reuse_%d.mvr" % OS.get_process_id())
 	var nodes: Array = _generate(path,"3ds",8)

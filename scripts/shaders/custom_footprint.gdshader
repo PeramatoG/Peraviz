@@ -14,6 +14,7 @@ uniform mat4 world_to_projector;
 uniform vec3 projector_origin;
 uniform float iris_opening = 1.0;
 uniform float aperture_tangent = 0.2;
+uniform float filter_lens_radius = 0.0;
 uniform float projection_range = 40.0;
 uniform vec4 profile_parameters = vec4(8.0, 0.693147, 0.0, 0.0);
 uniform float profile_feather_start = 0.86;
@@ -125,7 +126,10 @@ void fragment() {
 	float distance_m = distance_squared * inverse_distance;
 	float fade = 1.0 - smoothstep(projection_range * 0.8, projection_range, distance_m);
 	float attenuation = fade / max(distance_squared, 0.01);
-	vec3 projected = diaphragm * artwork.rgb * artwork.a * wheel_transmission(point) * emission.rgb * emission_energy * radial * incidence * attenuation;
+	// The split plane follows the shaft's finite lens, independently of
+	// the perspective artwork and photometric profile.
+	vec2 filter_point = local.xy / (filter_lens_radius + axial_distance * aperture_tangent);
+	vec3 projected = diaphragm * artwork.rgb * artwork.a * wheel_transmission(filter_point) * emission.rgb * emission_energy * radial * incidence * attenuation;
 	ALBEDO = peraviz_clay_surfaces ? technical_highlight(projected) : projected;
 	if (peraviz_extinction_coefficient > 0.0) {
 		ALBEDO *= atmospheric_transmission(view_position);

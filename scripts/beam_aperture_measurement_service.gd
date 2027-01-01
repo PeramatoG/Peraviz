@@ -7,15 +7,28 @@ const BEAM_LOCAL_DIRECTION: Vector3 = Vector3(0.0, -1.0, 0.0)
 const BEAM_LOCAL_U: Vector3 = Vector3(1.0, 0.0, 0.0)
 const BEAM_LOCAL_V: Vector3 = Vector3(0.0, 0.0, 1.0)
 
+# Only enabled while installing an immutable imported scene. Include every
+# owned mesh, its Beam-local transform and name classification in the key.
+var cache_enabled := false
+var _measurements := {}
+
 func measure_circular_aperture(beam_root: Node3D, require_name_hints: bool = true) -> Dictionary:
 	if beam_root == null:
 		return _empty_result("missing Beam geometry node")
+	var parts := []
+	_collect_parts(beam_root, Transform3D.IDENTITY, false, parts, beam_root)
+	var key := [require_name_hints, parts]
+	if cache_enabled and _measurements.has(key): return _measurements[key].duplicate()
+	var measurement := _measure(parts, require_name_hints)
+	if cache_enabled: _measurements[key] = measurement.duplicate()
+	return measurement
+
+func _measure(parts: Array, require_name_hints: bool) -> Dictionary:
 	var samples: Array[Vector3] = []
-	var world_to_beam := beam_root.global_transform.affine_inverse()
-	_collect_samples(beam_root, world_to_beam, require_name_hints, false, samples)
+	_collect_samples(parts, require_name_hints, samples)
 	var named := require_name_hints and not samples.is_empty()
 	if samples.is_empty() and require_name_hints:
-		_collect_samples(beam_root, world_to_beam, false, false, samples)
+		_collect_samples(parts, false, samples)
 	if samples.is_empty(): return _empty_result("empty Beam-owned mesh surfaces")
 	var output_y := INF
 	for p in samples:
@@ -43,19 +56,24 @@ func measure_circular_aperture(beam_root: Node3D, require_name_hints: bool = tru
 		"measurement_provenance": "beam_owned_named_output_slice" if named else "beam_owned_unclassified_output_slice",
 		"beam_direction": BEAM_LOCAL_DIRECTION, "aperture_u": BEAM_LOCAL_U, "aperture_v": BEAM_LOCAL_V, "sample_count": slice.size()}
 
-func _collect_samples(node: Node3D, world_to_beam: Transform3D, require_name_hints: bool, named_parent: bool, output: Array[Vector3]) -> void:
+func _collect_parts(node: Node3D, to_beam: Transform3D, named_parent: bool, parts: Array, beam_root: Node3D) -> void:
 	var named := named_parent or _is_lens_mesh(str(node.get_meta("peraviz_name", node.name)))
-	if node is MeshInstance3D and (not require_name_hints or named):
-		var mesh_instance: MeshInstance3D = node
-		if mesh_instance.mesh != null:
-			var to_beam := world_to_beam * mesh_instance.global_transform
-			for surface_index in range(mesh_instance.mesh.get_surface_count()):
-				var arrays: Array = mesh_instance.mesh.surface_get_arrays(surface_index)
-				if arrays.size() <= Mesh.ARRAY_VERTEX: continue
-				for vertex: Vector3 in arrays[Mesh.ARRAY_VERTEX]: output.append(to_beam * vertex)
+	if node is MeshInstance3D and node.mesh != null:
+		parts.append([node.mesh, to_beam, named])
 	for child in node.get_children():
 		if child is Node3D and not child is Light3D and not child.get_meta("peraviz_is_beam", false):
-			_collect_samples(child, world_to_beam, require_name_hints, named, output)
+			var relative: Transform3D = beam_root.global_transform.affine_inverse() * child.global_transform if child.top_level else to_beam * child.transform
+			_collect_parts(child, relative, named, parts, beam_root)
+
+func _collect_samples(parts: Array, require_name_hints: bool, output: Array[Vector3]) -> void:
+	for part in parts:
+		if require_name_hints and not part[2]: continue
+		var mesh: Mesh = part[0]
+		var to_beam: Transform3D = part[1]
+		for surface_index in range(mesh.get_surface_count()):
+			var arrays: Array = mesh.surface_get_arrays(surface_index)
+			if arrays.size() <= Mesh.ARRAY_VERTEX: continue
+			for vertex: Vector3 in arrays[Mesh.ARRAY_VERTEX]: output.append(to_beam * vertex)
 
 func _is_lens_mesh(node_name: String) -> bool:
 	var n: String = node_name.to_lower()

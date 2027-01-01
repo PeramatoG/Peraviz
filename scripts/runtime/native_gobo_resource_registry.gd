@@ -417,6 +417,8 @@ func _texture_for_image(image: Image, asset_id: int) -> ImageTexture:
 func _apply_resource_to_target(target_record: Dictionary, resource: Dictionary) -> void:
 	var texture: Texture2D = resource.get("texture", null) as Texture2D
 	var mesh: ArrayMesh = resource.get("mesh", null) as ArrayMesh
+	if texture != null and mesh != null:
+		texture.set_meta(&"peraviz_normalized_prism", mesh)
 	for light_item in target_record.get("emitter_anchors", []):
 		var light: SpotLight3D = light_item as SpotLight3D
 		if light != null:
