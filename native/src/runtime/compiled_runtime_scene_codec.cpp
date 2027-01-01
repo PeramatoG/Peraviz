@@ -136,14 +136,26 @@ PackedCompiledRuntimeScene encode_compiled_runtime_scene(const CompiledRuntimeSc
     for (const auto &v : scene.gobo_bindings) {
         i.insert(i.end(), {v.binding_id, v.fixture_id, v.beam_render_target_id, v.wheel_id, v.wheel_instance_index, v.source_program_id,
                            static_cast<int32_t>(v.mode), static_cast<int32_t>(v.channel_sets.size())});
-        for (const auto &s : v.channel_sets)
+        if (scene.contract_version>=15) i.insert(i.end(),{push_float(f,v.fade),push_float(f,v.acceleration),push_float(f,v.placement)});
+        for (const auto &s : v.channel_sets) {
             i.insert(i.end(), {static_cast<int32_t>(s.dmx_from), static_cast<int32_t>(s.dmx_to), s.wheel_slot_index});
+            if (scene.contract_version>=15) i.insert(i.end(),{push_float(f,s.physical_from),push_float(f,s.physical_to)});
+        }
     }
-    for (const auto &v : scene.gobo_motion_bindings)
+    for (const auto &v : scene.gobo_motion_bindings) {
         i.insert(i.end(),
                  {v.binding_id, v.fixture_id, v.beam_render_target_id, v.wheel_id, v.wheel_instance_index, v.source_program_id,
                   static_cast<int32_t>(v.semantic_kind), static_cast<int32_t>(v.controlled_scope), push_float(f, v.physical_from),
                   push_float(f, v.physical_to), v.scalar_evaluable ? 1 : 0, v.rendered ? 1 : 0, v.physical_unit == "Angle" ? 1 : 0});
+        if (scene.contract_version>=15) {
+            i.insert(i.end(),{push_float(f,v.fade),push_float(f,v.acceleration)});
+            for (const auto *unit:{&v.placement_offset,&v.amplitude})
+                i.insert(i.end(),{int(unit->present),push_float(f,unit->physical_from),push_float(f,unit->physical_to)});
+            i.push_back(int(v.channel_sets.size()));
+            for (const auto &s:v.channel_sets)
+                i.insert(i.end(),{int32_t(s.dmx_from),int32_t(s.dmx_to),s.wheel_slot_index,push_float(f,s.physical_from),push_float(f,s.physical_to)});
+        }
+    }
     // Numeric setup only. Static-only outputs already carry renderer-ready values in their bindings.
     if (scene.contract_version >= 13) {
         std::unordered_set<int32_t> dynamic;
@@ -381,10 +393,21 @@ CompiledRuntimeSceneDecodeResult decode_compiled_runtime_scene(const std::vector
         v.source_program_id = d.read();
         v.mode = static_cast<CompiledGoboSelectionMode>(d.read());
         int32_t count = d.read();
-        if (!valid_count(d, count) || !d.require(static_cast<size_t>(count) * 3))
-            goto done;
-        for (int x = 0; x < count; ++x)
-            v.channel_sets.push_back({static_cast<uint32_t>(d.read()), static_cast<uint32_t>(d.read()), d.read()});
+        if (version>=15) {
+            if (!d.require(3)) goto done;
+            v.fade=read_float(floats,d.read(),0);
+            v.acceleration=read_float(floats,d.read(),0);
+            v.placement=read_float(floats,d.read(),270);
+        }
+        if (!valid_count(d,count) || !d.require(size_t(count)*(version>=15?5:3))) goto done;
+        for (int x=0;x<count;++x) {
+            CompiledWheelChannelSet s{uint32_t(d.read()),uint32_t(d.read()),d.read()};
+            if (version>=15) {
+                s.physical_from=read_float(floats,d.read(),0);
+                s.physical_to=read_float(floats,d.read(),0);
+            }
+            v.channel_sets.push_back(s);
+        }
         result.scene.gobo_bindings.push_back(v);
     }
     for (int n = 0; n < motion_count && d.require(kPackedSceneGoboMotionIntegers); ++n) {
@@ -402,6 +425,21 @@ CompiledRuntimeSceneDecodeResult decode_compiled_runtime_scene(const std::vector
         v.scalar_evaluable = d.read() != 0;
         v.rendered = d.read() != 0;
         v.physical_unit = d.read() == 1 ? "Angle" : "None";
+        if (version>=15) {
+            if (!d.require(9)) goto done;
+            v.fade=read_float(floats,d.read(),0);
+            v.acceleration=read_float(floats,d.read(),0);
+            for (auto *unit:{&v.placement_offset,&v.amplitude}) {
+                unit->present=d.read()!=0;
+                unit->physical_from=read_float(floats,d.read(),0);
+                unit->physical_to=read_float(floats,d.read(),0);
+                unit->physical_unit=unit==&v.amplitude?"Percent":"Angle";
+            }
+            int count=d.read();
+            if (!valid_count(d,count) || !d.require(size_t(count)*5)) goto done;
+            for (int x=0;x<count;++x)
+                v.channel_sets.push_back({uint32_t(d.read()),uint32_t(d.read()),d.read(),{},read_float(floats,d.read(),0),read_float(floats,d.read(),0)});
+        }
         result.scene.gobo_motion_bindings.push_back(v);
     }
     if (version >= 13 && d.valid) {

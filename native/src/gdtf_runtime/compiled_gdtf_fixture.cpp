@@ -31,7 +31,7 @@ struct AttributePattern {
 constexpr AttributePattern kOfficialAttributePatterns[] = {
     {"Dimmer", "Dimmer", 0}, {"Pan", "Pan", 0}, {"Tilt", "Tilt", 0}, {"Zoom", "Zoom", 0},
     {"Cyan", "Cyan", 0}, {"Magenta", "Magenta", 0}, {"Yellow", "Yellow", 0}, {"Strobe", "Strobe", 0},
-    {"Gobo", "Gobo(n)", 1},
+    {"Gobo", "Gobo(n)", 1}, {"Gobo", "Gobo(n)WheelMode", 1},
     {"AnimationWheel", "AnimationWheel(n)", 1}, {"Color", "Color(n)", 1}, {"Prism", "Prism(n)", 1},
     {"Blade", "Blade(n)A", 1}, {"Blade", "Blade(n)B", 1}, {"VideoEffect", "VideoEffect(n)Parameter(n)", 2},
 };
@@ -70,6 +70,7 @@ bool match_official_pattern(const std::string &name, const AttributePattern &pat
     }
     indexes.push_back(primary);
     const std::string canonical(pattern.canonical_pattern);
+    if (canonical == "Gobo(n)WheelMode") return primary > 0 && name.substr(offset) == "WheelMode";
     if (canonical == "Blade(n)A") return name.substr(offset) == "A";
     if (canonical == "Blade(n)B") return name.substr(offset) == "B";
     if (canonical == "VideoEffect(n)Parameter(n)") {
@@ -415,15 +416,20 @@ std::vector<ParsedWheelChannelSet> parse_wheel_channel_sets(tinyxml2::XMLElement
         candidate.physical_to = function_physical_to;
         read_float_attr(set_node, "PhysicalFrom", "physicalfrom", candidate.physical_from);
         read_float_attr(set_node, "PhysicalTo", "physicalto", candidate.physical_to);
-        if (!parse_dmx_value(read_attr(set_node, "DMXFrom", "dmxfrom"), source_count, candidate.dmx_from)) {
+        auto start=read_attr(set_node,"DMXFrom","dmxfrom");
+        if (start.empty() && parse_gobo_semantic(read_attr(fn,"Attribute","attribute")).recognized) start="0/1";
+        if (!parse_dmx_value(start,source_count,candidate.dmx_from)) {
             fixture.diagnostics.push_back({"PVZ-GDTF-WHEEL-CHANNELSET-DMXFROM-MISSING", "warning", "ChannelSet is missing standard DMXFrom and cannot be compiled.", candidate.name});
             continue;
         }
         const std::string slot_raw = read_attr(set_node, "WheelSlotIndex", "wheelslotindex");
         int slot_index = 0;
         const std::string attr=read_attr(fn,"Attribute","attribute");
-        const bool scalar=attr.rfind("Color",0)==0 && (attr.find("WheelSpin")!=std::string::npos ||
-            attr.find("WheelRandom")!=std::string::npos || attr.find("WheelIndex")!=std::string::npos);
+        const auto kind=parse_gobo_semantic(attr).kind;
+        const bool scalar_gobo=kind!=GoboSemanticKind::None && kind!=GoboSemanticKind::Selection &&
+            kind!=GoboSemanticKind::SelectShake && kind!=GoboSemanticKind::SelectSpin;
+        const bool scalar=scalar_gobo || (attr.rfind("Color",0)==0 && (attr.find("WheelSpin")!=std::string::npos ||
+            attr.find("WheelRandom")!=std::string::npos || attr.find("WheelIndex")!=std::string::npos));
         candidate.valid_slot = scalar || (wheel && dmx::patch_number(slot_raw, slot_index, 1) &&
             static_cast<size_t>(slot_index) <= wheel->slots.size());
         candidate.wheel_slot_index = slot_index;
@@ -708,7 +714,7 @@ CompiledGdtfFixtureType compile_mode(const std::string &gdtf_path, tinyxml2::XML
                     fixture.diagnostics.push_back({"PVZ-GDTF-GOBO-MOTION-WHEEL-MISSING", "warning", "Gobo motion has no resolved Wheel link and is omitted; independent controls remain available.", attribute_name});
                 }
                 if (shutter_attribute(attribute_name).recognized) program.shutter_channel_sets=parse_shutter_sets(fn,offsets.size(),dmx_from,dmx_to,physical_from,physical_to,program.shutter_sets_valid);
-                if (resolved_wheel && attribute_name.rfind("Color",0)==0) {
+                if (resolved_wheel && (gobo_semantic.recognized || attribute_name.rfind("Color",0)==0)) {
                     bool valid=true;
                     program.wheel_fade=shutter_physical(fn,"RealFade",0,valid);
                     program.wheel_acceleration=shutter_physical(fn,"RealAcceleration",0,valid);

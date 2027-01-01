@@ -384,3 +384,92 @@ bool test_physical_gobo_selection_clear_reapply_cycles() {
     const bool unchanged_dirty_free = runtime.consume_latest_visual_frame().descriptors.empty();
     return emitted == 5 && runtime.stats().gobo_selection_rows == 5 && unchanged_dirty_free;
 }
+
+// Exercise the same numeric transport used in production, including the packed
+// 16-bit function ranges and elapsed-time updates without fresh source bytes.
+bool test_gobo_passage_transport() {
+    using namespace peraviz::runtime;
+    using Kind=peraviz::gdtf_runtime::GoboSemanticKind;
+    const auto near=[](double a,double b){return std::abs(a-b)<1e-5;};
+    GoboOscillator shake;
+    shake.set(0,1,20);
+    if (!near(shake.displacement(.25),.2)) return false;
+    shake.set(.25,2,.2);
+    if (!near(shake.displacement(.25),.002) || !near(shake.displacement(.5),-.002)) return false;
+    shake.set(.5,0,20);
+    if (shake.moving() || shake.displacement(.75)!=0) return false;
+    shake.set(.75,5,0);
+    if (shake.moving() || GoboTransport::sub({},.25,20)!=20) return false;
+
+    CompiledRuntimeScene scene;
+    scene.fixtures.push_back({1,"head","lab","mode",0,1});
+    scene.source_programs.push_back({3,CompiledSemantic::Unknown,{{0,0,0},{0,1,1}},0,65535});
+    for (int i=1;i<=4;++i) scene.gobo_assets.push_back({0,5,i});
+    CompiledGoboMotionBinding b;
+    b.fixture_id=1; b.beam_render_target_id=17; b.wheel_instance_index=1;
+    b.source_program_id=3; b.binding_id=1; b.wheel_id=5;
+    b.scalar_evaluable=true; b.semantic_kind=Kind::WheelSpin;
+    b.channel_sets={{0,32767,0,"",90,-90},{32768,65535,0,"",0,0}};
+    scene.gobo_motion_bindings.push_back(b);
+    const auto packed=encode_compiled_runtime_scene(scene);
+    const auto decoded=decode_compiled_runtime_scene(packed.integers,packed.floats);
+    if (!decoded.valid || decoded.scene.gobo_motion_bindings.front().channel_sets.size()!=2) return false;
+    PeravizVisualRuntimeCore core;
+    core.install_compiled_scene(decoded.scene);
+    std::array<uint8_t,512> data{};
+    const auto tick=[&](double now,int value) {
+        core.set_runtime_now_seconds_for_testing(now);
+        if (value>=0) {
+            data[0]=uint8_t(value>>8); data[1]=uint8_t(value);
+            core.submit_universe_frame(0,data.data(),512);
+        }
+        return core.consume_latest_visual_frame();
+    };
+    auto start=tick(0,0);
+    if (start.descriptors.empty() || start.descriptors[0]!=17 || start.floats[1]!=270) return false;
+    auto half=tick(.5,-1);
+    if (half.floats.empty() || !near(half.floats[0],.5)) return false;
+    tick(.5,32767);
+    auto wrap=tick(1.25,-1);
+    if (wrap.integers.size()!=9 || wrap.integers[4]!=4 || !near(wrap.floats[0],.75)) return false;
+    tick(1.25,32768);
+    if (core.wheels_moving() || !tick(2,-1).descriptors.empty()) return false;
+    auto held=core.held_domain_replay();
+    if (held.floats.empty() || !near(held.floats.back(),0) || !near(held.floats[0],.75)) return false;
+    tick(2,1);
+    auto fine=tick(2.5,-1);
+    if (fine.floats.empty() || !near(fine.floats[0],.25-1./32767)) return false;
+
+    GoboTransport stage;
+    EvaluatedGoboScalar v;
+    b.semantic_kind=Kind::WheelIndex;
+    b.physical_to=360; b.fade=1; b.acceleration=.2;
+    stage.command(b,v,4,0,0);
+    v.physical_value=180;
+    stage.command(b,v,4,1,.5);
+    stage.motor.advance(1.3);
+    if (!near(stage.motor.wrapped(),1) || !stage.moving()) return false;
+    v.physical_value=360;
+    stage.command(b,v,4,1.3,1);
+    stage.motor.advance(2);
+    if (!near(stage.motor.wrapped(),0) || stage.moving()) return false;
+    b.semantic_kind=Kind::WheelRandom; b.binding_id=4; b.fade=0;
+    v.physical_value=3;
+    GoboTransport other,copy;
+    stage.command(b,v,4,2,0);
+    copy.command(b,v,4,2,0);
+    b.beam_render_target_id++;
+    other.command(b,v,4,2,0);
+    bool different=false,open=false;
+    for (int i=0;i<60;++i) {
+        const double now=2+i*.125;
+        stage.motor.advance(now);
+        copy.motor.advance(now);
+        other.motor.advance(now);
+        if (stage.motor.position!=copy.motor.position) return false;
+        different|=stage.motor.position!=other.motor.position;
+        open|=stage.motor.position==0;
+    }
+    stage.motor.advance(1e6);
+    return different && open && stage.motor.next_pick>1e6;
+}

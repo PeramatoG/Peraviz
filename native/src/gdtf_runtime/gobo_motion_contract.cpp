@@ -29,7 +29,7 @@ ParsedGoboSemantic parse_gobo_semantic(const std::string &attribute_name) {
         {"wheelindex", {GoboSemanticKind::WheelIndex, GoboControlledScope::CompleteWheel, "WheelIndex", true}},
         {"wheelspin", {GoboSemanticKind::WheelSpin, GoboControlledScope::CompleteWheel, "WheelSpin", true}},
         {"wheelshake", {GoboSemanticKind::WheelShake, GoboControlledScope::CompleteWheel, "WheelShake", true}},
-        {"wheelrandom", {GoboSemanticKind::WheelRandom, GoboControlledScope::CompleteWheel, "WheelRandom", false}},
+        {"wheelrandom", {GoboSemanticKind::WheelRandom, GoboControlledScope::CompleteWheel, "WheelRandom", true}},
         {"wheelaudio", {GoboSemanticKind::WheelAudio, GoboControlledScope::CompleteWheel, "WheelAudio", false}},
         {"pos", {GoboSemanticKind::Pos, GoboControlledScope::SelectedGobo, "Pos", true}},
         {"posrotate", {GoboSemanticKind::PosRotate, GoboControlledScope::SelectedGobo, "PosRotate", true}},

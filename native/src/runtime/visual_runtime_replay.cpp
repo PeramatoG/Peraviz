@@ -57,6 +57,13 @@ void PeravizVisualRuntimeCore::inherit_mode_input(const PeravizVisualRuntimeCore
             if (found!=old.motors_.end()) motors_[wheel_physical_key(after.source_program_id,after.wheel_renderer_id)]=found->second;
         }
     }
+    for (auto &[key,transport]:transports_) {
+        auto prior=old.transports_.find(key);
+        if (prior!=old.transports_.end() && beam_ids.count(prior->second.beam)) {
+            transport=prior->second;
+            transport.published=false;
+        }
+    }
     for (const auto &[key, value] : old.gobo_selection_state_by_layer_)
         if (beam_ids.count(int32_t(uint64_t(key) >> 32))) gobo_selection_state_by_layer_.emplace(key, value);
     for (const auto &[key, value] : old.gobo_rotation_state_by_layer_)
@@ -267,6 +274,13 @@ SectionedVisualFrame PeravizVisualRuntimeCore::held_domain_replay() const {
             frame.floats.insert(frame.floats.end(),{float(state.phase_degrees),float(state.angular_velocity_dps),float(state.reference_seconds)});
         }
     }
+    const int io=int(frame.integers.size()),fo=int(frame.floats.size());
+    int passages=0;
+    for (const auto &[key,transport]:transports_) if (transport.published) {
+        transport.append(frame);
+        ++passages;
+    }
+    if (passages) frame.descriptors.insert(frame.descriptors.end(),{int32_t(VisualSectionType::GoboPassage),passages,io,fo,0});
     replay_shutters(frame);
     return frame;
 }

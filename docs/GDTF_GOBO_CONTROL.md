@@ -26,20 +26,15 @@ Each Beam and wheel instance retains its phase across selection and open-slot ch
 
 Volumetric shader-mask presentation combines renderer alignment with Pos in its per-instance transverse-UV rotation. Reusable vector-prism presentation spins around the topology's raw mesh-local Y longitudinal axis, which the renderer maps onto the light-local optical axis. Vector Prism and the surface projector consume one [Optical Projection State](optical-projection-state.md). The projector derives an absolute local roll from the immutable base optical basis; the prism converts its resolved artwork basis into that parent frame without incremental compensation. Optics refresh retains native phase and topology identity. Pan/Tilt geometry remains untouched. The compatibility shader path retains its UV rotation conversion.
 
-## Unsupported motion
+## Wheel passage and effects
 
-The production path does **not** support:
+[Wheel motion](gobo-wheel-motion.md) extends the seated contract with continuous relative sets, absolute WheelIndex, signed WheelSpin, SelectSpin, SelectShake, WheelShake, PosShake and seeded WheelRandom. WheelMode operates only through authored activation links. A stage may include the current and next images with opaque carrier between them. The original pointed and stationary paths remain available.
 
-- complete-wheel spin;
-- combined selection-and-spin controls;
-- selection or position shake variants;
-- independent transforms on three or more layers and on paired native projectors.
+The peak amplitude is a percentage of image diameter. PlacementOffset orients the carrier motion. Independent artwork rotation is local to the aperture. The renderer approximates spacing, motion curves and rotational shake. SelectEffects, WheelAudio, independent transforms above two stages and full moving native projectors remain unsupported.
 
 Legacy GDScript resolvers, metadata, projector logic, and attribute grouping may remain for compatibility, inspection, debugging, or transition. They are not the authoritative live GDTF semantic path and their presence does not make a feature supported.
 
 The parser-owned native contract now preserves the exact, wheel-indexed identities `Gobo(n)`, `Gobo(n)SelectSpin`, `Gobo(n)SelectShake`, `Gobo(n)SelectEffects`, `Gobo(n)WheelIndex`, `Gobo(n)WheelSpin`, `Gobo(n)WheelShake`, `Gobo(n)WheelRandom`, `Gobo(n)WheelAudio`, `Gobo(n)Pos`, `Gobo(n)PosRotate`, and `Gobo(n)PosShake`. Setup compilation carries exact motion scope, Beam target, wheel, source, ChannelSet physical ranges, and generic ChannelFunction `ModeMaster`, `ModeFrom`, and `ModeTo` activation into `CompiledRuntimeScene`. Activation-only sources preserve dependencies on non-gobo channels, and native evaluation can select an instantaneous active semantic and physical scalar without XML or name lookup.
-
-Static seated `Gobo(n)` selection, indexed `Gobo(n)Pos`, and continuous signed `Gobo(n)PosRotate` are rendered. WheelSpin, SelectSpin, shake, random/audio, effects, and motion beyond two layers remain deferred and must consume the compiled contract rather than restore heuristic Dictionary-driven grouping.
 
 ## Related contracts
 

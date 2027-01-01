@@ -182,6 +182,7 @@ void PeravizVisualRuntimeCore::compile_evaluation_plans() {
         installed_sources_+=universe.plan.source_count(); installed_colors_+=universe.color_targets.size();
         has_gobo_domains_=has_gobo_domains_ || !universe.gobo_bindings.empty() || !universe.gobo_motion_bindings.empty();
         universe.dirty_gobo_selections.reserve(universe.gobo_binding_indices_by_layer.size());
+        universe.moving_gobos.reserve(2*universe.gobo_motion_indices_by_layer.size());
         universe.dirty_gobo_motions.reserve(universe.gobo_motion_indices_by_layer.size());
         universe.dirty_physical_wheels.reserve(universe.wheel_bindings.size()*2);
         universe.moving_wheels.reserve(universe.wheel_binding_indices_by_physical_key.size());

@@ -96,6 +96,12 @@ func install_gobo_assets(asset_rows: Array, budget: SceneLoadBudget = null) -> v
 	if budget != null and not budget.valid(): return
 	_gobo_resources.rehydrate_renderer_state(_beam_output_records_by_id)
 
+func apply_gobo_passage(integers: PackedInt32Array, i: int, floats: PackedFloat32Array, f: int) -> bool:
+	var target := integers[i+1]
+	if not _beam_output_records_by_id.has(target): return false
+	_gobo_resources.apply_passage(integers,i,floats,f,_beam_output_records_by_id[target])
+	return true
+
 func apply_gobo_selection(beam_target_id: int, wheel_id: int, wheel_instance_index: int, slot_index: int, asset_id: int, selection_mode: int) -> Dictionary:
 	var target_record: Dictionary = get_beam_output_record(beam_target_id)
 	if target_record.is_empty():

@@ -20,7 +20,7 @@ static func applies_section(mode: String, section_type: int) -> bool:
 	if mode == TRANSFORMS_ONLY:
 		return section_type == 1
 	if mode == NO_BEAMS:
-		return section_type not in [4, 5, 6, 14, 15]
+		return section_type not in [4, 5, 6, 14, 15, 17]
 	return true
 
 static func renders_beams(mode: String) -> bool:

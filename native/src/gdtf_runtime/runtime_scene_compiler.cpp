@@ -658,6 +658,40 @@ void append_wheel_targets(runtime::CompiledRuntimeScene &scene,
         auto geometry_it = geometries_by_id.find(parser_program.geometry_instance_id);
         if (attribute_it == attributes_by_id.end() || geometry_it == geometries_by_id.end()) continue;
         const bool is_gobo_select = attribute_it->second->gobo_kind == GoboSemanticKind::Selection;
+        runtime::CompiledSubPhysicalUnit amplitude,placement;
+        if (attribute_it->second->gobo_kind!=GoboSemanticKind::None) {
+            const auto &attr=*attribute_it->second;
+            const auto main_name=attr.main_attribute.empty() ?
+                "gobo"+std::to_string(attr.primary_index)+(attr.gobo_kind==GoboSemanticKind::PosShake?"pos":"") :
+                dmx::lower_ascii(attr.main_attribute);
+            const AttributeIdentity *main=&attr;
+            for (const auto &candidate:fixture_type.attributes)
+                if (dmx::lower_ascii(candidate.name)==main_name) main=&candidate;
+            // Resolve defaults first. A local SubChannelSet overrides its linked unit.
+            for (const auto *units:{&main->subphysical_units,&attr.subphysical_units,&parser_program.shutter_subsets})
+                for (const auto &unit:*units) {
+                    auto type=dmx::lower_ascii(unit.type);
+                    const auto dot=type.rfind('.');
+                    if (dot!=std::string::npos) {
+                        if (type.substr(0,dot)!=main_name && type.substr(0,dot)!=lower_attribute) {
+                            scene.diagnostics.push_back({"PVZ-GOBO-SUBUNIT-LINK","warning","Unrelated SubPhysicalUnit link.",unit.type});
+                            continue;
+                        }
+                        type=type.substr(dot+1);
+                    }
+                    if (type!="placementoffset" && type!="amplitude") continue;
+                    const auto u=dmx::lower_ascii(unit.physical_unit);
+                    const bool amp=type=="amplitude";
+                    if (!std::isfinite(unit.physical_from) || !std::isfinite(unit.physical_to) ||
+                        (!u.empty() && u!="none" && (amp?u!="percent":u!="degree" && u!="angle"))) {
+                        scene.diagnostics.push_back({"PVZ-GOBO-SUBUNIT-INVALID","warning","Invalid gobo unit or physical range.",unit.type});
+                        // Retain malformed metadata for inspection. Never interpret degrees as Percent.
+                        if (amp && !amplitude.present) amplitude={0,0,unit.physical_unit,true};
+                        continue;
+                    }
+                    (amp?amplitude:placement)={unit.physical_from,unit.physical_to,unit.physical_unit,true};
+                }
+        }
         if (is_gobo_select) {
             if (parser_program.wheel_channel_sets.empty()) continue;
             runtime::CompiledDmxSourceProgram runtime_program;
@@ -677,6 +711,9 @@ void append_wheel_targets(runtime::CompiledRuntimeScene &scene,
             for (const runtime::CompiledBeamOpticalProfile &beam : scene.beam_profiles) {
                 if (beam.fixture_id != fixture_id || !color_channel_controls_beam(*geometry_it->second, beam)) continue;
                 runtime::CompiledGoboSelectionBinding binding;
+                binding.fade=parser_program.wheel_fade;
+                binding.acceleration=parser_program.wheel_acceleration;
+                if (placement.present) binding.placement=placement.physical_from;
                 binding.binding_id = stable_id(patch.fixture_uuid, "gobo:binding:" + std::to_string(parser_program.id) + ":" + beam.geometry_path);
                 binding.fixture_id = fixture_id;
                 binding.beam_render_target_id = beam.render_target_id;
@@ -723,11 +760,13 @@ void append_wheel_targets(runtime::CompiledRuntimeScene &scene,
                 binding.physical_unit = attribute_it->second->physical_unit;
                 binding.mode_master = parser_program.mode_master;
                 binding.scalar_evaluable = parse_gobo_semantic(parser_program.attribute_name).scalar_evaluable;
-                for (const SubPhysicalUnitRecord &sub : attribute_it->second->subphysical_units) {
-                    runtime::CompiledSubPhysicalUnit compiled{sub.physical_from, sub.physical_to, sub.physical_unit, true};
-                    if (dmx::lower_ascii(sub.type) == "placementoffset") binding.placement_offset = compiled;
-                    if (dmx::lower_ascii(sub.type) == "amplitude") binding.amplitude = compiled;
-                }
+                binding.rendered=binding.scalar_evaluable;
+                binding.fade=parser_program.wheel_fade;
+                binding.acceleration=parser_program.wheel_acceleration;
+                binding.amplitude=amplitude;
+                binding.placement_offset=placement;
+                if (!binding.scalar_evaluable)
+                    scene.diagnostics.push_back({"PVZ-GOBO-EFFECT-UNSUPPORTED","warning","No standard optical mapping for this effect.",parser_program.attribute_name});
                 for (const ParsedWheelChannelSet &set : parser_program.wheel_channel_sets) binding.channel_sets.push_back({set.declared_dmx_from, set.effective_dmx_to, set.wheel_slot_index, set.name, set.physical_from, set.physical_to});
                 if (binding.wheel_id > 0) scene.gobo_motion_bindings.push_back(binding);
             }

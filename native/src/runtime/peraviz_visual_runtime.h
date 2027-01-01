@@ -1,6 +1,7 @@
 #pragma once
 #include "runtime/ordered_dirty_indices.h"
 #include "runtime/wheel_motor.h"
+#include "runtime/gobo_transport.h"
 #include "runtime/compiled_evaluation_plan.h"
 #include "runtime/shutter_trace.h"
 #include "runtime/gobo_motion_evaluator.h"
@@ -205,6 +206,7 @@ private:
         std::vector<int> dirty_properties, dirty_colors;
         OrderedDirtyIndices dirty_wheels;
         std::vector<int64_t> moving_wheels;
+        std::vector<int64_t> moving_gobos;
         std::unordered_map<int64_t,int> wheel_commands;
         std::vector<int64_t> dirty_gobo_selections, dirty_gobo_motions, dirty_physical_wheels;
         std::vector<int32_t> wheel_dirty_targets, dirty_color_targets;
@@ -323,6 +325,8 @@ private:
     std::unordered_map<int32_t, ComponentState> property_state_by_property_;
     std::unordered_map<int32_t, CookedEmitterColor> base_color_state_by_target_;
     std::unordered_map<int32_t, CookedEmitterColor> color_state_by_target_;
+    std::unordered_map<int32_t,int> gobo_counts_;
+    std::map<int64_t,GoboTransport> transports_;
     size_t moving_wheel_count_=0;
     std::unordered_map<int64_t,WheelMotor> motors_;
     std::unordered_map<int32_t, CompiledWheelPalette> wheel_palettes_by_id_;

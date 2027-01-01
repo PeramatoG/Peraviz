@@ -79,7 +79,15 @@ void PeravizVisualRuntimeCore::reset_fixture_values(int32_t id) {
                 break;
             }
             case EvaluationDomain::GoboSelection: gobo_selection_state_by_layer_.erase(consumer.target); break;
-            case EvaluationDomain::GoboMotion: gobo_rotation_state_by_layer_.erase(consumer.target); break;
+            case EvaluationDomain::GoboMotion: {
+                gobo_rotation_state_by_layer_.erase(consumer.target);
+                auto &list=state->moving_gobos;
+                size_t before=list.size();
+                list.erase(std::remove(list.begin(),list.end(),consumer.target),list.end());
+                moving_wheel_count_-=before-list.size();
+                if (auto t=transports_.find(consumer.target);t!=transports_.end()) t->second.published=false;
+                break;
+            }
             case EvaluationDomain::Shutter: shutter_authorities_.at(int32_t(consumer.target)).parameters={}; break;
         }
     }

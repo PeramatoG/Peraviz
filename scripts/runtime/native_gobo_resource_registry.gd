@@ -13,6 +13,8 @@ const MaskPair = preload("res://scripts/runtime/optical_mask_pair.gd")
 const OpticalProjection = preload("res://scripts/runtime/optical_projection_state.gd")
 const MAX_COMPOSITIONS := 128
 var _pairs: Dictionary[int, MaskPair] = {}
+var _open: Texture2D
+var _opaque: Texture2D
 var _assets: Dictionary = {}
 var _selections_by_target: Dictionary = {}
 var _composition_cache: Dictionary = {}
@@ -37,6 +39,12 @@ func set_presentation_callback(callback: Callable) -> void:
 func _init() -> void:
 	if ClassDB.class_exists("PeravizGoboVectorizer"):
 		_vectorizer = ClassDB.instantiate("PeravizGoboVectorizer")
+	if _open == null:
+		var pixel := Image.create(1,1,false,Image.FORMAT_RGBA8)
+		pixel.fill(Color.WHITE)
+		_open = _texture_for_image(pixel,0)
+		pixel.fill(Color.BLACK)
+		_opaque = _texture_for_image(pixel,-1)
 	reset_scene_state()
 
 # The native vectorizer extends Object, so its owning helper must free it explicitly.
@@ -116,6 +124,42 @@ func rehydrate_renderer_state(target_records: Dictionary, now_usec: int = -1) ->
 func reset() -> void:
 	reset_scene_state()
 
+func _artwork(asset: int) -> Texture2D:
+	if asset == 0: return _open
+	if _assets.has(asset) and _assets[asset].texture != null: return _assets[asset].texture
+	return _opaque
+
+# Section 17 contains evaluated optical samples. A boundary only replaces sampler
+# bindings. The existing envelope, receiver and other stage retain their identity.
+func apply_passage(values: PackedInt32Array, i: int, scalars: PackedFloat32Array, f: int, record: Dictionary) -> void:
+	var id := values[i+1]
+	var index := values[i+3]
+	if not _selections_by_target.has(id): _selections_by_target[id] = {}
+	var states: Dictionary = _selections_by_target[id]
+	if not states.has(index): states[index] = {}
+	var state: Dictionary = states[index]
+	var moving := values[i+7] != 0 or values[i+5] < 0
+	var reuse: bool = moving and state.get("passage",false)
+	# Freeze an unsupported stack until a selection or stage count changes.
+	if reuse and state.get("visible_layers",0)>2: return
+	state.instance = index
+	state.wheel_id = values[i+2]
+	state.slot_index = values[i+4]
+	state.asset_id = values[i+5]
+	state.missing_media = state.asset_id < 0
+	state.next_id = values[i+6]
+	state.selection_mode = 0
+	state.passage = moving
+	state.count = values[i+8]
+	state.fraction = scalars[f]
+	state.placement = scalars[f+1]
+	state.shake = scalars[f+2]
+	if reuse and _pairs.has(id):
+		if _presentation_enabled:
+			_pairs[id].passage(index,state,_artwork(state.asset_id),_artwork(state.next_id))
+	else:
+		_select_resources(id,record,Time.get_ticks_usec())
+
 func apply_selection(beam_target_id: int, wheel_id: int, wheel_instance_index: int, slot_index: int, asset_id: int, selection_mode: int, target_record: Dictionary) -> Dictionary:
 	var target_states: Dictionary = _selections_by_target.get(beam_target_id, {})
 	var previous: Dictionary = target_states.get(wheel_instance_index, {})
@@ -145,38 +189,46 @@ func _select_resources(id: int, record: Dictionary, now: int) -> Dictionary:
 	var active: Array[Dictionary] = []
 	for index in indexes:
 		var state: Dictionary = states[index]
-		if state.asset_id > 0 and _assets.has(state.asset_id) and _assets[state.asset_id].get("texture") != null:
+		if state.get("passage",false) or (state.asset_id > 0 and _assets.has(state.asset_id) and _assets[state.asset_id].get("texture") != null):
 			active.append(state)
 	_release_pair(id,record)
 	for index in indexes:
 		var candidate: Dictionary = states[index]
 		candidate.visible_layers = active.size()
 		candidate.visible_mask = active.has(candidate)
-		candidate.missing_media = candidate.asset_id > 0 and not candidate.visible_mask
+		candidate.missing_media = candidate.asset_id < 0 or (candidate.asset_id > 0 and not candidate.visible_mask)
 	var resource: Dictionary = {}
 	var angle := 0.0
-	if active.size() == 1:
+	var passage := false
+	for layer in active: passage = passage or layer.get("passage",false)
+	if active.size() > 2:
+		_counters.mask_overflow += 1
+		if _counters.mask_overflow == 1: push_warning("More than two gobo layers use static binary composition.")
+		resource = _resource_for_composition(active)
+	elif active.size() == 1 and not passage:
 		resource = _resource_for_asset(active[0].asset_id)
 		angle = current_phase_degrees(id,active[0].instance,now)
 		if _active_continuous_layers.has("%d:%d" % [id,active[0].instance]):
 			angle = wrapf(angle,0.0,360.0)
-	elif active.size() >= 2:
-		var a: Dictionary = _rotation_states.get("%d:%d" % [id,active[0].instance],{})
-		var b: Dictionary = _rotation_states.get("%d:%d" % [id,active[1].instance],{})
-		if active.size() > 2:
-			_counters.mask_overflow += 1
-			if _counters.mask_overflow == 1: push_warning("More than two gobo layers use static binary composition.")
-		var supported: bool = active[0].selection_mode == 0 and active[1].selection_mode == 0
+	elif not active.is_empty():
+		# A lone moving carrier has a neutral second stage.
+		var left := active[0]
+		var right: Dictionary = active[1] if active.size()==2 else {"instance":0,"asset_id":0,"selection_mode":0}
+		var a: Dictionary = _rotation_states.get("%d:%d" % [id,left.instance],{})
+		var b: Dictionary = _rotation_states.get("%d:%d" % [id,right.instance],{})
+		var supported: bool = left.selection_mode==0 and right.selection_mode==0
 		if not supported: _counters.deferred_multi_wheel_warnings += 1
-		if supported and active.size() == 2 and (not a.is_empty() or not b.is_empty()):
-			# Native Spot projectors accept one texture. Keep the first authored
-			# pattern there while analytic consumers use both original sources.
-			resource = {"texture":_assets[active[0].asset_id].texture,"asset_id":active[0].asset_id}
-			var pair := MaskPair.new(a,b,resource.texture,_assets[active[1].asset_id].texture)
-			pair.first_index = active[0].instance
-			pair.second_index = active[1].instance
+		if supported and (passage or not a.is_empty() or not b.is_empty()):
+			var pair := MaskPair.new(a,b,_artwork(left.asset_id),_artwork(right.asset_id))
+			pair.first_index = left.instance
+			pair.second_index = right.instance
+			for layer in active:
+				if layer.get("passage",false):
+					pair.passage(layer.instance,layer,_artwork(layer.asset_id),_artwork(layer.next_id))
 			pair.sample(now)
 			_pairs[id] = pair
+			# Native Spot projectors accept one reference texture.
+			resource = {"texture":pair.texture_a,"asset_id":left.asset_id}
 			_counters.rgb_mask_approximation += 1
 			for light in record.get("emitter_anchors",[]):
 				OpticalProjection.resolve(light).set_masks(pair)
@@ -259,7 +311,7 @@ func _present_layer_motion(key: String, target_record: Dictionary, now_usec: int
 	if not state.get("visible_mask",false):
 		_counters["open_slot_no_ops"] = int(_counters.get("open_slot_no_ops", 0)) + 1
 		return {"applied": true, "open_slot": true, "topology_updates": 0}
-	if visible_count == 2:
+	if visible_count == 2 or _pairs.has(beam_target_id):
 		if not _pairs.has(beam_target_id):
 			_select_resources(beam_target_id,target_record,now_usec)
 		else:
@@ -322,8 +374,10 @@ func _resource_for_composition(states: Array[Dictionary]) -> Dictionary:
 		var asset: Dictionary = _assets.get(int(state.get("asset_id", 0)), {})
 		var image: Image = asset.get("canonical_image", null) as Image
 		if image == null:
-			return {}
+			if state.asset_id == 0: continue
+			return {"texture":_opaque}
 		images.append(image)
+	if images.is_empty(): return {}
 	var composed: Image = _multiply_binary_masks(images)
 	if composed == null:
 		return {}

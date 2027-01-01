@@ -64,7 +64,7 @@ void PeravizVisualRuntimeCore::clear() {
     base_color_state_by_target_.clear();
     ordered_wheel_layers_.clear();
     wheel_state_by_physical_key_.clear();
-    motors_.clear(); moving_wheel_count_=0;
+    motors_.clear(); transports_.clear(); gobo_counts_.clear(); moving_wheel_count_=0;
     mapping_definitions_ = fixture_mode_definitions_ = 0;
     gobo_selection_state_by_layer_.clear();
     gobo_rotation_state_by_layer_.clear();
@@ -115,19 +115,20 @@ void PeravizVisualRuntimeCore::consume_latest_visual_frame(SectionedVisualFrame 
     std::vector<PendingRow> rows;
     struct GoboRow { int32_t fixture_id; int32_t beam_target_id; int32_t wheel_id; int32_t wheel_instance_index; int32_t slot_index; int32_t asset_id; CompiledGoboSelectionMode mode; int32_t revision; };
     std::vector<GoboRow> gobo_rows;
+    std::vector<const GoboTransport *> passages;
     struct GoboRotationRow { int32_t fixture_id; int32_t beam_target_id; int32_t wheel_id; int32_t wheel_instance_index; GoboRotationMode mode; float phase_degrees; float angular_velocity_dps; float reference_seconds; int32_t revision; };
     std::vector<GoboRotationRow> gobo_rotation_rows;
 
     for (auto &[universe_id, universe] : universes_) {
         const bool temporal_only=!universe.has_pending_frame;
-        if (temporal_only && universe.moving_wheels.empty()) continue;
+        if (temporal_only && universe.moving_wheels.empty() && universe.moving_gobos.empty()) continue;
         universe.has_pending_frame = false;
         ++stats_.universes_considered;
         auto &changed_offsets=universe.changed_offsets;
         const bool prepared_inputs=prefetch_ && prefetch_->inputs_prepared(universe_id);
         if (temporal_only) changed_offsets.clear();
         else if (!prepared_inputs) prepare_changed_inputs(universe);
-        if (changed_offsets.empty() && universe.moving_wheels.empty()) continue;
+        if (changed_offsets.empty() && universe.moving_wheels.empty() && universe.moving_gobos.empty()) continue;
         if (performance_trace_enabled_) stats_.changed_relevant_offsets += changed_offsets.size();
 
         auto &property_indices=universe.dirty_properties; property_indices.clear();
@@ -211,7 +212,15 @@ void PeravizVisualRuntimeCore::consume_latest_visual_frame(SectionedVisualFrame 
         }
 
         const double motion_now = runtime_now_seconds();
+        auto &ticks=universe.moving_gobos;
+        moving_wheel_count_-=ticks.size();
         for (int64_t layer_key : gobo_motion_layers) {
+            using Kind=gdtf_runtime::GoboSemanticKind;
+            auto stage=transports_.find(layer_key);
+            const CompiledGoboMotionBinding *drive=nullptr;
+            EvaluatedGoboScalar drive_value;
+            double drive_u=0, rate=0, amplitude=0, local_rate=0, local_amp=0;
+            bool shaking=false;
             const auto layer_it = universe.gobo_motion_indices_by_layer.find(layer_key);
             if (layer_it == universe.gobo_motion_indices_by_layer.end()) continue;
             const CompiledGoboMotionBinding *pos_binding = nullptr;
@@ -228,13 +237,54 @@ void PeravizVisualRuntimeCore::consume_latest_visual_frame(SectionedVisualFrame 
                 const EvaluatedGoboScalar evaluated = evaluate_active_gobo_motion_scalar(motion.binding,
                         universe.source_bindings[motion.sources.front()]->program,value.raw_value,active);
                 if (!evaluated.active) continue;
-                if (motion.binding.semantic_kind == gdtf_runtime::GoboSemanticKind::Pos) {
+                const auto kind=motion.binding.semantic_kind;
+                const auto &program=universe.source_bindings[motion.sources.front()]->program;
+                const double u=program.dmx_to>program.dmx_from?double(value.raw_value-program.dmx_from)/(program.dmx_to-program.dmx_from):0;
+                if (kind==Kind::PosShake) {
+                    local_rate=evaluated.physical_value;
+                    local_amp=GoboTransport::sub(motion.binding.amplitude,u,20);
+                } else if (kind==Kind::WheelShake || kind==Kind::SelectShake) {
+                    shaking=true;
+                    rate=evaluated.physical_value;
+                    amplitude=GoboTransport::sub(motion.binding.amplitude,u,20);
+                }
+                if (kind!=Kind::Pos && kind!=Kind::PosRotate && kind!=Kind::PosShake) {
+                    if (drive && kind!=Kind::WheelShake && drive->semantic_kind!=Kind::WheelShake &&
+                        diagnosed_ambiguous_gobo_selection_layers_.insert(layer_key).second)
+                        diagnostics_.push_back({"PVZ-GOBO-OVERLAP","warning","Concurrent wheel drives. First declared active drive wins.",std::to_string(layer_key)});
+                    if (!drive || drive->semantic_kind==Kind::WheelShake || motion.binding.source_program_id<drive->source_program_id) {
+                        if (kind!=Kind::WheelShake || !drive) {
+                            drive=&motion.binding; drive_value=evaluated; drive_u=u;
+                        }
+                    }
+                }
+                if (kind == Kind::Pos) {
                     ++active_pos_count;
                     if (pos_binding == nullptr) { pos_binding = &motion.binding; pos_value = evaluated; }
                 } else if (motion.binding.semantic_kind == gdtf_runtime::GoboSemanticKind::PosRotate) {
                     ++active_rotate_count;
                     if (rotate_binding == nullptr) { rotate_binding = &motion.binding; rotate_value = evaluated; }
                 }
+            }
+            if (stage!=transports_.end()) {
+                auto &t=stage->second;
+                if (drive) {
+                    t.command(*drive,drive_value,gobo_counts_[drive->wheel_id],motion_now,drive_u);
+                    if (drive->semantic_kind==Kind::SelectSpin) {
+                        // A dedicated active PosRotate supplies the signed rate on
+                        // profiles where SelectSpin merely gates that channel.
+                        if (!rotate_binding) {
+                            rotate_binding=drive;
+                            rotate_value=drive_value;
+                        }
+                        ++active_rotate_count;
+                    }
+                } else if (t.motor.count) {
+                    t.motor.set(-1,t.motor.count,WheelRuntimeMode::Spin,0,0,0,0,true,motion_now,0);
+                }
+                t.wheel.set(motion_now,shaking?rate:0,amplitude);
+                t.local.set(motion_now,local_rate,local_amp);
+                ticks.push_back(layer_key);
             }
             GoboRotationState &state = gobo_rotation_state_by_layer_[layer_key];
             const bool pos_active = pos_binding != nullptr;
@@ -280,7 +330,7 @@ void PeravizVisualRuntimeCore::consume_latest_visual_frame(SectionedVisualFrame 
             if (active_rotate_count > 1) ++stats_.ambiguous_gobo_posrotate_layers;
             if (pos_active && rotate_active) ++stats_.simultaneous_gobo_pos_posrotate_layers;
             if (active_pos_count > 1 && diagnosed_ambiguous_gobo_pos_layers_.insert(layer_key).second) diagnostics_.push_back({"PVZ-RUNTIME-AMBIGUOUS-GOBO-POS", "warning", "Multiple active Gobo(n)Pos bindings share one physical layer; parser declaration order is used.", std::to_string(layer_key)});
-            if (active_rotate_count > 1 && diagnosed_ambiguous_gobo_posrotate_layers_.insert(layer_key).second) diagnostics_.push_back({"PVZ-RUNTIME-AMBIGUOUS-GOBO-POSROTATE", "warning", "Multiple active Gobo(n)PosRotate bindings share one physical layer; parser declaration order is used.", std::to_string(layer_key)});
+            if (active_rotate_count > 1 && diagnosed_ambiguous_gobo_posrotate_layers_.insert(layer_key).second) diagnostics_.push_back({"PVZ-RUNTIME-AMBIGUOUS-GOBO-POSROTATE", "warning", "Multiple rotation rates share a layer. Dedicated PosRotate wins, then declaration order.", std::to_string(layer_key)});
             if (pos_active && rotate_active && diagnosed_simultaneous_gobo_posrotate_layers_.insert(layer_key).second) diagnostics_.push_back({"PVZ-RUNTIME-SIMULTANEOUS-GOBO-POS-POSROTATE", "info", "Simultaneous Pos and PosRotate contribute indexed phase and signed velocity to one physical layer.", std::to_string(layer_key)});
             ++stats_.changed_gobo_rotation;
             ++stats_.gobo_parametric_updates;
@@ -289,6 +339,20 @@ void PeravizVisualRuntimeCore::consume_latest_visual_frame(SectionedVisualFrame 
             gobo_rotation_rows.push_back({identity.fixture_id, identity.beam_render_target_id, identity.wheel_id, identity.wheel_instance_index, state.mode, static_cast<float>(state.phase_degrees), static_cast<float>(state.angular_velocity_dps), static_cast<float>(state.reference_seconds), state.revision});
         }
 
+        if (!ticks.empty()) {
+            std::sort(ticks.begin(),ticks.end());
+            ticks.erase(std::unique(ticks.begin(),ticks.end()),ticks.end());
+            size_t keep=0;
+            for (auto key:ticks) {
+                auto &t=transports_.at(key);
+                if (t.sample(motion_now,gobo_asset_by_wheel_slot_)) {
+                    passages.push_back(&t);
+                }
+                if (t.moving()) ticks[keep++]=key;
+            }
+            ticks.resize(keep);
+            moving_wheel_count_+=keep;
+        }
         std::unordered_map<int, ComponentState> pending_transform_by_fixture;
         for (int property_index : property_indices) {
             if (property_index < 0 || property_index >= static_cast<int>(universe.properties.size())) continue;
@@ -625,6 +689,10 @@ void PeravizVisualRuntimeCore::consume_latest_visual_frame(SectionedVisualFrame 
             frame.floats.insert(frame.floats.end(), {row.state.beam_half_angle, row.state.beam_angle, row.state.zoom_normalized});
         }
         append_descriptor(frame, VisualSectionType::BeamOptics, optics_count, int_offset, float_offset);
+    }
+    if (!passages.empty()) {
+        append_descriptor(frame,VisualSectionType::GoboPassage,int(passages.size()),int(frame.integers.size()),int(frame.floats.size()));
+        for (auto *stage:passages) stage->append(frame);
     }
     if (!gobo_rows.empty()) {
         const int32_t int_offset = static_cast<int32_t>(frame.integers.size());

@@ -213,3 +213,7 @@ unmeasured.
    verify the channel chart first. On a wash with presets check for
    unintended travel. Compare frame time, draw calls, grouping and resource
    usage on the reference GPU, including RGBW scenes and native spot fallback.
+
+## Gobo wheel passage
+
+[Gobo wheels](gobo-wheel-motion.md) reuse WheelMotor, timed polling, cyclic order and the seeded picker. Their spatial operation clips disjoint apertures before multiplying color filter ratios. A gobo image never enters a color palette.

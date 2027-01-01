@@ -119,6 +119,13 @@ bool equivalence(bool compact) {
         motion.physical_from=motion.physical_to=i==1?30:-60;
         scene.gobo_motion_bindings.push_back(motion);
     }
+    // A third stage on a separate Beam uses the same remote master.
+    auto passage=scene.gobo_motion_bindings.front();
+    passage.beam_render_target_id=10002;
+    passage.semantic_kind=peraviz::gdtf_runtime::GoboSemanticKind::WheelSpin;
+    passage.controlled_scope=peraviz::gdtf_runtime::GoboControlledScope::CompleteWheel;
+    scene.gobo_motion_bindings.push_back(passage);
+    for (int i=1;i<=3;++i) scene.gobo_assets.push_back({0,passage.wheel_id,i});
     auto &spin=scene.wheel_bindings.back();
     spin.mode=CompiledWheelMode::Spin;
     spin.channel_sets={{0,255,0,"",90,90}};
@@ -184,8 +191,9 @@ bool equivalence(bool compact) {
         }
         // Every independent-domain record must retain its exact canonical typed payload and ordering.
         const auto &frame=pipeline.frame(); size_t db=0;
-        bool selected=false, rotating=false;
+        bool selected=false, rotating=false, traveling=false;
         for (size_t i=0;ok && i<frame.descriptors.size();i+=5) {
+            if (frame.descriptors[i]==int(VisualSectionType::GoboPassage)) traveling=frame.descriptors[i+1]==1;
             if (frame.descriptors[i]==int(VisualSectionType::GoboSelection)) selected=frame.descriptors[i+1]==2;
             if (frame.descriptors[i]==int(VisualSectionType::GoboRotation) && frame.descriptors[i+1]==2) {
                 const auto f=frame.descriptors[i+3];
@@ -199,7 +207,7 @@ bool equivalence(bool compact) {
             for (size_t j=0;ok && j<nf;++j) ok=frame.floats[size_t(frame.descriptors[i+3])+j]==snapshot->domains.floats[size_t(snapshot->domains.descriptors[db+3])+j];
             db+=5;
         }
-        if (step==3 && !check(selected && rotating,"master-only edge must activate two ordered mask commands")) return false;
+        if (step==3 && !check(selected && rotating && traveling,"master-only edge must activate two ordered mask commands")) return false;
         ok=ok && db==snapshot->domains.descriptors.size();
         serial_us+=uint64_t(pipeline.evaluation_us); parallel_us+=uint64_t(snapshot->evaluation_us); reduction_us+=uint64_t(snapshot->physical_us+snapshot->reduction_us);
         tasks+=snapshot->parallel.tasks; cpu_ns+=snapshot->parallel.worker_cpu_ns; coord_ns+=snapshot->parallel.coordination_ns;

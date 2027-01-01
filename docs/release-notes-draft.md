@@ -1,5 +1,6 @@
 # Peraviz v0.x.x
 
+- Gobo wheels now travel through adjacent apertures, spin, shake and pick random slots. Two moving stages can share the same shaft and surface projection. [Motion Lab and renderer limits](gobo-wheel-motion.md).
 - Two selected gobos can now index, stop and rotate independently in Vector Prism and Custom footprints, including through split color filters. [Testing and renderer limits](dynamic-gobo-composition.md).
 - Color wheels follow GDTF half positions, indexed angles, rotation, stops and random changes. Vector beams and custom footprints can show two simultaneous split filters. [Supported modes and test scene](physical-color-wheels.md).
 - Restored MAC Axiom Hybrid output for GDTFs with contradictory filter measurements and absolute temperature controls. The fallback floor stays at stage zero. Forward+ soft shafts with intersection enabled stop sampling behind opaque receivers.
