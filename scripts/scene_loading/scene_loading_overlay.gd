@@ -34,6 +34,7 @@ const PHASE_LABELS: Dictionary = {
 	"publish_scene": "Publishing the prepared scene…",
 }
 var _phase_label: Label
+var _target_count := Label.new()
 var _progress := ProgressBar.new()
 var _phase: String
 
@@ -60,10 +61,17 @@ func _ready() -> void:
 	label.add_theme_font_size_override("font_size", 24)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_child(label)
+	# Keep the phase caption stable while the completed work changes.
+	var status := HBoxContainer.new()
+	status.alignment = BoxContainer.ALIGNMENT_CENTER
+	status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content.add_child(status)
 	_phase_label = Label.new()
 	_phase_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_phase_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	content.add_child(_phase_label)
+	status.add_child(_phase_label)
+	_target_count.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	status.add_child(_target_count)
 	set_phase("loading_feedback")
 	_progress.indeterminate = true
 	_progress.show_percentage = false
@@ -78,6 +86,7 @@ func _input(event: InputEvent) -> void:
 
 func set_phase(value: String) -> void:
 	_phase = value
+	_target_count.hide()
 	_progress.indeterminate = true
 	if _phase_label != null:
 		_phase_label.text = str(PHASE_LABELS.get(value, "Preparing scene…"))
@@ -87,6 +96,7 @@ func set_render_progress(completed: int, total: int) -> void:
 		_progress.indeterminate = false
 		_progress.max_value = total
 		_progress.value = completed
-		_phase_label.text = "Preparing lights and lenses… %d / %d" % [completed, total]
+		_target_count.text = "%d / %d" % [completed, total]
+		_target_count.show()
 	elif _phase_label != null:
 		_phase_label.text = "Preparing visuals: %d / %d; rendering…" % [completed, total]
