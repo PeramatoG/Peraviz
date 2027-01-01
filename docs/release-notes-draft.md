@@ -1,6 +1,7 @@
 # Peraviz v0.x.x
 
-- Scene loading reuses measurements for identical lenses and shows progress while preparing lights and lenses.
+- Scene loading shares repeated primitive geometry, reuses lens measurements and prepares legacy gobo outlines on demand. The loading bar shows progress while preparing lights and lenses.
+- Vector Prism shafts now follow gobo changes and return to open even when the dimmer and Zoom stay fixed.
 - Split color beams now show both filters when viewed through the dividing plane. Vector Prism and Custom footprints share the filter geometry.
 - Fixed gobos remaining visible when a DMX range or mode change deactivated the last selector on a wheel.
 

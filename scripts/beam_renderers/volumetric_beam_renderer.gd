@@ -224,6 +224,13 @@ func update_beam(light: SpotLight3D, params: Dictionary) -> void:
 		_apply_shaft_profile(beam, projection.radial_profile)
 		refresh_surface_profile(light)
 
+# A selection can arrive without a dense intensity or Zoom row. Refresh
+# initialized geometry without overwriting native intensity or visibility.
+func refresh_seated_gobo(light: SpotLight3D, beam: MeshInstance3D) -> void:
+	if _presentation_mode != PRESENTATION_VECTOR_PRISM or _active_shape_provider.shape_mode() != SHAPE_MODE_GOBO_PRISM: return
+	if not is_instance_valid(beam) or beam.mesh == null: return
+	_active_shape_provider.apply_shape(beam, light, light.get_meta("peraviz_beam_last_params", {}))
+
 # Cold gobo/setup bridge; roll and repeated Zoom only compare typed identities.
 func refresh_surface_profile(light: SpotLight3D) -> void:
 	if _presentation_mode != PRESENTATION_VECTOR_PRISM or not light.has_meta(&"peraviz_optical_projection_state"): return

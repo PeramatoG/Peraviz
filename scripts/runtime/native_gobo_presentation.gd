@@ -24,6 +24,8 @@ static func present(owner: Node, light: SpotLight3D, texture: Texture2D, angle: 
 	elif switched: light.remove_meta(&"peraviz_mask_envelope")
 	if owner._fixture_light_apply_service._render_diagnostic_mode == "full" and (proxy or switched or (envelope and is_nan(angle))) and owner._active_beam_renderer != null:
 		owner._active_beam_renderer.update_beam(light, light.get_meta("peraviz_beam_last_params", {}))
+	elif is_nan(angle) and owner._fixture_light_apply_service._render_diagnostic_mode == "full" and owner._active_beam_renderer is VolumetricBeamRenderer:
+		owner._active_beam_renderer.refresh_seated_gobo(light, beam)
 	var current: MeshInstance3D = owner._get_beam_resource_for_light(light)
 	var resources_changed: bool = current != beam or light.light_projector != projector or (is_instance_valid(current) and (current.mesh != mesh or current.material_override != material))
 	var current_projection: RefCounted = light.get_meta(&"peraviz_optical_projection_state", null)

@@ -4,6 +4,7 @@ class_name NodeFactory
 var _missing_cache_roots_reported: Dictionary = {}
 var asset_load_summary: Dictionary = {}
 var _mesh_facts: Dictionary = {}
+var _unit_meshes: Dictionary[String, PrimitiveMesh] = {}
 var _inspection_metrics: Dictionary = {}
 var setup_metrics: Dictionary = {}
 var _profile_setup: bool = false
@@ -50,6 +51,7 @@ func build_node_tree(nodes: Array, proxies_root: Node3D, node_index: Dictionary,
 	_mesh_facts = asset_cache.geometry_facts
 	node_index.clear()
 	_missing_cache_roots_reported.clear()
+	_unit_meshes.clear()
 	invalid_basis_fallbacks = 0
 	asset_diagnostics.reset(nodes)
 	asset_load_summary = asset_diagnostics.counts
@@ -381,7 +383,7 @@ func _build_visual_node(data: Dictionary, item_type: String, _item_class: String
 				fallback_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 				fallback_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 				(substitute as MeshInstance3D).material_override = fallback_material
-			_force_double_sided_materials(substitute)
+			# Both primitive and fallback overrides already disable culling.
 			return substitute
 		if not primitive.is_empty() and primitive != "undefined":
 			data["asset_error"] = "unsupported_primitive"
@@ -727,27 +729,11 @@ func _create_gdtf_primitive_mesh(data: Dictionary) -> Node3D:
 	for axis in range(3):
 		if not is_finite(primitive_scale[axis]) or primitive_scale[axis] <= 0: primitive_scale[axis] = 0.1
 	var mesh_instance := MeshInstance3D.new()
-	if primitive_shape == "sphere":
-		var sphere := SphereMesh.new()
-		sphere.radius = 0.5
-		sphere.height = 1.0
-		mesh_instance.mesh = sphere
-	elif primitive_shape == "cylinder":
-		var cylinder := CylinderMesh.new()
-		cylinder.top_radius = 0.5
-		cylinder.bottom_radius = 0.5
-		cylinder.height = 1.0
-		mesh_instance.mesh = cylinder
-	elif primitive_shape == "cone":
-		var cone := CylinderMesh.new()
-		cone.top_radius = 0.0
-		cone.bottom_radius = 0.5
-		cone.height = 1.0
-		mesh_instance.mesh = cone
-	else:
-		var box := BoxMesh.new()
-		box.size = Vector3.ONE
-		mesh_instance.mesh = box
+	# Dimensions and emissive materials belong to the instance. Sharing only
+	# unit geometry also lets model inspection and aperture measurement reuse it.
+	if not _unit_meshes.has(primitive_shape):
+		_unit_meshes[primitive_shape] = _build_unit_mesh(primitive_shape)
+	mesh_instance.mesh = _unit_meshes[primitive_shape]
 	# Primitive tessellation bounds can be slightly smaller than the nominal unit shape.
 	# Fit the actual renderer mesh so declared dimensions remain authoritative.
 	var unit_size: Vector3 = mesh_instance.mesh.get_aabb().size
@@ -760,6 +746,20 @@ func _create_gdtf_primitive_mesh(data: Dictionary) -> Node3D:
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mesh_instance.material_override = material
 	return mesh_instance
+
+func _build_unit_mesh(shape: String) -> PrimitiveMesh:
+	if shape == "sphere":
+		var sphere := SphereMesh.new()
+		sphere.radius = 0.5
+		sphere.height = 1.0
+		return sphere
+	if shape == "cylinder" or shape == "cone":
+		var cylinder := CylinderMesh.new()
+		cylinder.top_radius = 0.0 if shape == "cone" else 0.5
+		cylinder.bottom_radius = 0.5
+		cylinder.height = 1.0
+		return cylinder
+	return BoxMesh.new()
 
 func _classify_gdtf_primitive_shape(primitive_type: String) -> String:
 	var normalized: String = primitive_type.strip_edges().to_lower()

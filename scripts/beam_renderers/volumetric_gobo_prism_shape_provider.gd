@@ -43,6 +43,9 @@ func apply_shape(beam: MeshInstance3D, light: SpotLight3D, params: Dictionary) -
 		var prism_mesh: Mesh
 		if projection.masks != null:
 			prism_mesh = mask_envelope()
+		elif gobo_texture != null and gobo_texture.has_meta(&"peraviz_normalized_prism"):
+			# Reuse the registry's exact mesh and coverage for this artwork.
+			prism_mesh = gobo_texture.get_meta(&"peraviz_normalized_prism")
 		elif projection.radial_profile.rectangular and gobo_texture == null:
 			prism_mesh = _mesh_builder.build_normalized_rectangle_mesh(float(params.get("rectangle_ratio", 1.0)))
 		else:

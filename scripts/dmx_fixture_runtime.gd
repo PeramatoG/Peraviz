@@ -105,6 +105,7 @@ var _native_fixture_ids_by_uuid: Dictionary = {}
 var _native_fixture_uuids_by_id: Dictionary = {}
 var _native_channel_values: Dictionary = {}
 var _native_render_ready_values: Dictionary = {}
+var _pending_gobo_bindings: Dictionary = {}
 var _static_gobo_controls_by_fixture: Dictionary = {}
 var _live_visual_gobo_controls_by_fixture: Dictionary = {}
 var _live_gobo_diagnostics_by_fixture: Dictionary = {}
@@ -159,6 +160,8 @@ func rebuild(universe_offset: int, rebuild_reason: String = "explicit", budget: 
 	_native_fixture_uuids_by_id.clear()
 	_native_channel_values.clear()
 	_native_render_ready_values.clear()
+	_pending_gobo_bindings.clear()
+	if _gobo_vectorization_cache != null: _gobo_vectorization_cache.clear()
 	_static_gobo_controls_by_fixture.clear()
 	_live_visual_gobo_controls_by_fixture.clear()
 	_live_gobo_diagnostics_by_fixture.clear()
@@ -196,13 +199,6 @@ func rebuild(universe_offset: int, rebuild_reason: String = "explicit", budget: 
 	_bindings = result.get("bindings", [])
 	_unbound = result.get("unbound", [])
 
-	if _gobo_vectorization_cache != null:
-		if budget != null:
-			budget.phase = "gobo_setup"
-			budget.breadcrumb("gobo_setup_begin")
-		if not await _gobo_vectorization_cache.enrich_bindings_with_vector_gobos(_bindings, budget): return {}
-		if budget != null: budget.breadcrumb("gobo_setup_end")
-
 	if budget != null: budget.phase = "fixture_dmx_plans"
 	for binding in _bindings:
 		if budget != null and not await budget.checkpoint(): return {}
@@ -225,8 +221,7 @@ func rebuild(universe_offset: int, rebuild_reason: String = "explicit", budget: 
 		_register_native_fixture_id(fixture_uuid)
 		_fixture_apply_plans[fixture_uuid] = _build_fixture_apply_plan(binding)
 		_fixture_output_buffers[fixture_uuid] = _build_fixture_output_buffer(binding)
-		_static_gobo_controls_by_fixture[fixture_uuid] = _build_static_gobo_controls(binding)
-		_live_visual_gobo_controls_by_fixture[fixture_uuid] = _build_cached_live_gobo_controls(_static_gobo_controls_by_fixture[fixture_uuid])
+		_pending_gobo_bindings[fixture_uuid] = binding
 		var requires_time_tick: bool = _binding_requires_time_tick(binding)
 		_fixture_time_tick_flags[fixture_uuid] = requires_time_tick
 		if requires_time_tick:
@@ -265,6 +260,7 @@ func refresh_after_mode_edit(payload: Dictionary, affected: Array, target_summar
 		_fixture_capability_state_cache.erase(uuid)
 		_native_channel_values.erase(uuid)
 		_native_render_ready_values.erase(uuid)
+		_pending_gobo_bindings.erase(uuid)
 		_static_gobo_controls_by_fixture.erase(uuid)
 		_live_visual_gobo_controls_by_fixture.erase(uuid)
 		_live_gobo_diagnostics_by_fixture.erase(uuid)
@@ -276,8 +272,7 @@ func refresh_after_mode_edit(payload: Dictionary, affected: Array, target_summar
 		if not affected.has(uuid): continue
 		_fixture_apply_plans[uuid] = _build_fixture_apply_plan(binding)
 		_fixture_output_buffers[uuid] = _build_fixture_output_buffer(binding)
-		_static_gobo_controls_by_fixture[uuid] = _build_static_gobo_controls(binding)
-		_live_visual_gobo_controls_by_fixture[uuid] = _build_cached_live_gobo_controls(_static_gobo_controls_by_fixture[uuid])
+		_pending_gobo_bindings[uuid] = binding
 	if _fixture_row_provider != null: _fixture_row_provider.set_dmx_state(_bindings, _unbound)
 
 func _initialize_native_visual_runtime() -> void:
@@ -815,10 +810,24 @@ func _append_native_channel_binding_indices(native_bindings: Array, binding: Dic
 	})
 
 
+# Native playback owns its artwork. Only compatibility callers need the
+# dictionary representation and vector polygons for every slot of a fixture.
+func _prepare_legacy_gobo_controls(fixture_uuid: String) -> void:
+	if not _pending_gobo_bindings.has(fixture_uuid): return
+	var bindings := [_pending_gobo_bindings[fixture_uuid]]
+	_pending_gobo_bindings.erase(fixture_uuid)
+	if _gobo_vectorization_cache != null:
+		_gobo_vectorization_cache.enrich_bindings_with_vector_gobos(bindings)
+	var controls := _build_static_gobo_controls(bindings[0])
+	_static_gobo_controls_by_fixture[fixture_uuid] = controls
+	_live_visual_gobo_controls_by_fixture[fixture_uuid] = _build_cached_live_gobo_controls(controls)
+
 func get_live_visual_gobo_controls_for_fixture(fixture_uuid: String) -> Dictionary:
+	_prepare_legacy_gobo_controls(fixture_uuid)
 	return (_live_visual_gobo_controls_by_fixture.get(fixture_uuid, {}) as Dictionary).duplicate(false)
 
 func get_static_gobo_controls_for_fixture(fixture_uuid: String) -> Dictionary:
+	_prepare_legacy_gobo_controls(fixture_uuid)
 	return (_static_gobo_controls_by_fixture.get(fixture_uuid, {}) as Dictionary).duplicate(false)
 
 func get_live_gobo_diagnostics_for_fixture(fixture_uuid: String) -> Dictionary:
