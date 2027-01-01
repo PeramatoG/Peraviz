@@ -18,7 +18,8 @@ void PeravizVisualRuntimeCore::install_compiled_scene(const CompiledRuntimeScene
     for (const CompiledWheelPalette &palette : scene.wheel_palettes) wheel_palettes_by_id_[palette.wheel_renderer_id] = palette;
     for (const CompiledGoboAsset &asset : scene.gobo_assets) {
         const int64_t key = (static_cast<int64_t>(asset.wheel_id) << 32) | static_cast<uint32_t>(asset.slot_index);
-        gobo_asset_by_wheel_slot_[key] = asset.media_valid && !asset.open_slot ? asset.gobo_asset_id : 0;
+        gobo_asset_by_wheel_slot_[key] = asset.open_slot ? 0 : (asset.media_valid?asset.gobo_asset_id:-1);
+        gobo_counts_[asset.wheel_id]=std::max(gobo_counts_[asset.wheel_id],asset.slot_index);
         if (!asset.open_slot && !asset.media_valid) ++stats_.missing_media_warnings;
     }
     for (const CompiledDmxSourceProgram &program : scene.source_programs) {
@@ -197,13 +198,42 @@ void PeravizVisualRuntimeCore::install_compiled_scene(const CompiledRuntimeScene
         }
         return false;
     };
+    using Kind=gdtf_runtime::GoboSemanticKind;
+    // Route all contributors for a Beam/wheel through the same dependency plan.
+    std::unordered_map<int64_t,int> owners;
+    std::vector<CompiledGoboMotionBinding> motions=scene.gobo_motion_bindings;
+    for (const auto &b:motions)
+        if (b.scalar_evaluable && b.semantic_kind!=Kind::Pos && b.semantic_kind!=Kind::PosRotate)
+            transports_.try_emplace(wheel_physical_key(b.beam_render_target_id,b.wheel_instance_index));
+    for (const auto &b:scene.gobo_bindings) {
+        for (const auto &s:b.channel_sets) {
+            const bool relative=std::abs(s.physical_from)<=.5 && std::abs(s.physical_to)<=.5;
+            if (b.fade>0 || (relative && (s.physical_from!=0 || s.physical_to!=0)))
+                transports_.try_emplace(wheel_physical_key(b.beam_render_target_id,b.wheel_instance_index));
+        }
+    }
     for (const CompiledGoboSelectionBinding &binding : scene.gobo_bindings) {
         auto program_it = source_programs_by_id_.find(binding.source_program_id);
         if (binding.binding_id <= 0 || binding.fixture_id <= 0 || binding.beam_render_target_id <= 0 || binding.wheel_id <= 0 || binding.wheel_instance_index <= 0 || program_it == source_programs_by_id_.end() || binding.channel_sets.empty() || program_it->second.program.sources.empty()) {
             diagnostics_.push_back({"PVZ-RUNTIME-INVALID-GOBO-BINDING", "warning", "Compiled seated gobo binding is incomplete or has a non-positive wheel instance.", std::to_string(binding.binding_id)});
             continue;
         }
-        const int universe_id = program_it->second.program.sources.front().universe_id;
+        const int64_t key=wheel_physical_key(binding.beam_render_target_id,binding.wheel_instance_index);
+        const int universe_id=owners.emplace(key,program_it->second.program.sources.front().universe_id).first->second;
+        if (transports_.count(key)) {
+            CompiledGoboMotionBinding b;
+            b.binding_id=binding.binding_id; b.fixture_id=binding.fixture_id;
+            b.beam_render_target_id=binding.beam_render_target_id; b.wheel_id=binding.wheel_id;
+            b.wheel_instance_index=binding.wheel_instance_index; b.source_program_id=binding.source_program_id;
+            b.semantic_kind=Kind::Selection; b.scalar_evaluable=true;
+            b.channel_sets=binding.channel_sets;
+            for (auto &s:b.channel_sets)
+                if (std::abs(s.physical_from)>.5 || std::abs(s.physical_to)>.5) s.physical_from=s.physical_to=0;
+            b.fade=binding.fade; b.acceleration=binding.acceleration;
+            b.placement_offset={binding.placement,binding.placement,"Angle",true};
+            motions.push_back(std::move(b));
+            continue;
+        }
         std::vector<int32_t> dependency_program_ids;
         if (!gobo_dependencies(binding.source_program_id, dependency_program_ids)) {
             diagnostics_.push_back({"PVZ-RUNTIME-GOBO-SELECTION-DEPENDENCY", "warning",
@@ -219,11 +249,19 @@ void PeravizVisualRuntimeCore::install_compiled_scene(const CompiledRuntimeScene
         capabilities.has_gobo_selection = true;
         installed_visual_mask_by_fixture_[binding.fixture_id] |= VisualChangeGobo;
     }
-    for (const CompiledGoboMotionBinding &binding : scene.gobo_motion_bindings) {
-        if (binding.semantic_kind != gdtf_runtime::GoboSemanticKind::Pos && binding.semantic_kind != gdtf_runtime::GoboSemanticKind::PosRotate) continue;
+    for (const CompiledGoboMotionBinding &binding : motions) {
+        if ((binding.semantic_kind==Kind::SelectSpin || binding.semantic_kind==Kind::SelectShake) && binding.channel_sets.empty()) {
+            diagnostics_.push_back({"PVZ-GOBO-MISSING-SETS","warning","Combined selection requires linked slots.",std::to_string(binding.binding_id)});
+            continue;
+        }
         auto source_it = source_programs_by_id_.find(binding.source_program_id);
         if (binding.binding_id <= 0 || binding.beam_render_target_id <= 0 || !binding.scalar_evaluable || source_it == source_programs_by_id_.end() || source_it->second.program.sources.empty()) continue;
-        const int universe_id = source_it->second.program.sources.front().universe_id;
+        const int64_t key=wheel_physical_key(binding.beam_render_target_id,binding.wheel_instance_index);
+        const int universe_id=owners.emplace(key,source_it->second.program.sources.front().universe_id).first->second;
+        if (transports_.count(key)) {
+            capabilities.has_gobo_passage=true;
+            installed_visual_mask_by_fixture_[binding.fixture_id] |= VisualChangeGobo;
+        }
         std::vector<int32_t> dependency_program_ids;
         if (!gobo_dependencies(binding.source_program_id, dependency_program_ids)) {
             diagnostics_.push_back({"PVZ-RUNTIME-GOBO-MOTION-DEPENDENCY", "warning",

@@ -8,6 +8,7 @@ const SECTION_BEAM_OPTICS: int = 4
 const SECTION_WHEEL_SELECTION: int = 5
 const SECTION_WHEEL_MOTION: int = 6
 const SECTION_TEMPORAL_OUTPUT: int = 8
+const SECTION_GOBO_PASSAGE: int = 17
 const SECTION_GOBO_SELECTION: int = 14
 const SECTION_GOBO_ROTATION: int = 15
 const SECTION_SHUTTER_STATE: int = 16
@@ -100,12 +101,22 @@ func apply_snapshot(snapshot: Dictionary, loader: Node, light_apply_service: Fix
 			if _performance_trace_enabled:
 				skip_diagnostics["rows_generated"] = int(skip_diagnostics.get("rows_generated", 0)) + 1
 				_record_section_row(section_type, skip_diagnostics)
-			if not RenderDiagnosticPolicyScript.applies_section(_render_diagnostic_mode, section_type) and not (dense and _render_diagnostic_mode == "no-beams" and section_type in [SECTION_GOBO_SELECTION, SECTION_GOBO_ROTATION]):
+			if not RenderDiagnosticPolicyScript.applies_section(_render_diagnostic_mode, section_type) and not (dense and _render_diagnostic_mode == "no-beams" and section_type in [SECTION_GOBO_SELECTION, SECTION_GOBO_ROTATION, SECTION_GOBO_PASSAGE]):
 				if _performance_trace_enabled:
 					skip_diagnostics["rows_diagnostic_suppressed"] = int(skip_diagnostics.get("rows_diagnostic_suppressed", 0)) + 1
 				continue
 			var row_int_base: int = int_offset + (row_index * int_stride)
 			var row_float_base: int = float_offset + (row_index * float_stride)
+			if section_type == SECTION_GOBO_PASSAGE:
+				if int_stride != 9 or float_stride != 3 or row_int_base+8 >= integers.size() or row_float_base+2 >= floats.size():
+					failed_rows += 1
+					continue
+				if loader._native_target_registry.apply_gobo_passage(integers,row_int_base,floats,row_float_base):
+					updated_fixtures[integers[row_int_base]] = true
+					applied_rows += 1
+				else:
+					failed_rows += 1
+				continue
 			if dense and section_type == SECTION_WHEEL_SELECTION and float_stride == 15:
 				if row_int_base+7 >= integers.size() or row_float_base+14 >= floats.size():
 					failed_rows += 1

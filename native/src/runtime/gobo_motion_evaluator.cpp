@@ -88,7 +88,7 @@ EvaluatedGoboScalar evaluate_active_gobo_motion_scalar(const CompiledGoboMotionB
     uint32_t scalar_to = program.dmx_to;
     double physical_from = binding.physical_from;
     double physical_to = binding.physical_to;
-    if (binding.semantic_kind == gdtf_runtime::GoboSemanticKind::SelectSpin || binding.semantic_kind == gdtf_runtime::GoboSemanticKind::SelectShake) {
+    if (!binding.channel_sets.empty()) {
         bool found_channel_set = binding.channel_sets.empty();
         for (const CompiledWheelChannelSet &set : binding.channel_sets) {
             if (raw_value < set.dmx_from || raw_value > set.dmx_to) continue;

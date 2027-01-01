@@ -60,7 +60,7 @@ bool test_gobo_motion_setup_contract() {
   <ChannelFunction Name="ShakeFn" Attribute="Gobo1PosShake" Wheel="Gobos" DMXFrom="0/1" PhysicalFrom="0" PhysicalTo="20" ModeMaster="Beam_Gobo1" ModeFrom="160/1" ModeTo="255/1"/>
  </LogicalChannel></DMXChannel>
  <DMXChannel Offset="3" Geometry="Beam"><LogicalChannel Attribute="Gobo1SelectSpin"><ChannelFunction Name="SpinSelect" Attribute="Gobo1SelectSpin" Wheel="Gobos" DMXFrom="0/1" PhysicalFrom="-2" PhysicalTo="2"><ChannelSet Name="SpinA" DMXFrom="0/1" WheelSlotIndex="1" PhysicalFrom="-4" PhysicalTo="-2"/><ChannelSet Name="SpinB" DMXFrom="128/1" WheelSlotIndex="2" PhysicalFrom="2" PhysicalTo="6"/></ChannelFunction></LogicalChannel></DMXChannel>
- <DMXChannel Offset="4" Geometry="Beam"><LogicalChannel Attribute="Gobo1SelectShake"><ChannelFunction Name="ShakeSelect" Attribute="Gobo1SelectShake" Wheel="Gobos" DMXFrom="0/1" PhysicalFrom="0" PhysicalTo="20"><ChannelSet Name="ShakeA" DMXFrom="0/1" WheelSlotIndex="1" PhysicalFrom="1" PhysicalTo="3"/><ChannelSet Name="ShakeB" DMXFrom="128/1" WheelSlotIndex="2" PhysicalFrom="8" PhysicalTo="12"/></ChannelFunction></LogicalChannel></DMXChannel>
+ <DMXChannel Offset="4" Geometry="Beam"><LogicalChannel Attribute="Gobo1SelectShake"><ChannelFunction Name="ShakeSelect" Attribute="Gobo1SelectShake" Wheel="Gobos" DMXFrom="0/1" PhysicalFrom="0" PhysicalTo="20"><SubChannelSet SubPhysicalUnit="Gobo1SelectShake.Amplitude" PhysicalFrom="0.2" PhysicalTo="0.2"/><ChannelSet Name="ShakeA" DMXFrom="0/1" WheelSlotIndex="1" PhysicalFrom="1" PhysicalTo="3"/><ChannelSet Name="ShakeB" DMXFrom="128/1" WheelSlotIndex="2" PhysicalFrom="8" PhysicalTo="12"/></ChannelFunction></LogicalChannel></DMXChannel>
  <DMXChannel Offset="5" Geometry="Beam"><LogicalChannel Attribute="Gobo1SelectEffects"><ChannelFunction Name="EffectsSelect" Attribute="Gobo1SelectEffects" Wheel="Gobos" DMXFrom="0/1"/></LogicalChannel></DMXChannel>
  <DMXChannel Offset="6" Geometry="Beam"><LogicalChannel Attribute="Gobo1WheelSpin"><ChannelFunction Name="WheelSpinFn" Attribute="Gobo1WheelSpin" Wheel="Gobos" DMXFrom="0/1" PhysicalFrom="-1" PhysicalTo="1" ModeMaster="Beam_Dimmer.Dimmer.Dimmer 2" ModeFrom="128/1" ModeTo="255/1"/></LogicalChannel></DMXChannel>
  <DMXChannel Offset="7" Geometry="Beam"><LogicalChannel Attribute="Gobo1WheelIndex"><ChannelFunction Name="WheelIndexFn" Attribute="Gobo1WheelIndex" Wheel="Gobos" DMXFrom="0/1" PhysicalFrom="-180" PhysicalTo="180" ModeMaster="Beam_NoFeature" ModeFrom="1/1" ModeTo="255/1"/></LogicalChannel></DMXChannel>
@@ -162,6 +162,9 @@ bool test_gobo_motion_setup_contract() {
     const auto spin_a = evaluate_combined(*select_spin, 64);
     const auto spin_b = evaluate_combined(*select_spin, 192);
     if (!spin_a.active || spin_a.wheel_slot_index != 1 || std::fabs(spin_a.physical_value + 3.0) > 0.02 || !spin_b.active || spin_b.wheel_slot_index != 2 || std::fabs(spin_b.physical_value - 4.0) > 0.03) return fail("Expected SelectSpin ChannelSet slot and physical interpolation") == 0;
+    if (std::abs(select_shake->amplitude.physical_from-.2)>1e-6 ||
+        std::abs(select_shake->amplitude.physical_to-.2)>1e-6)
+        return fail("Authored XML percent must survive SubChannelSet resolution without rescaling")==0;
     const auto shake_b = evaluate_combined(*select_shake, 192);
     if (!shake_b.active || shake_b.wheel_slot_index != 2 || std::fabs(shake_b.physical_value - 10.0) > 0.03 || !select_shake->amplitude.present) return fail("Expected SelectShake ChannelSet frequency and Amplitude metadata") == 0;
     return true;

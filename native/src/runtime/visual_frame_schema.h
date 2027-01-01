@@ -8,7 +8,7 @@
 namespace peraviz::runtime {
 
 constexpr int kVisualProtocolMajor = 2;
-constexpr int kVisualProtocolMinor = 7;
+constexpr int kVisualProtocolMinor = 8;
 constexpr int kVisualSectionDescriptorStride = 5;
 
 enum class VisualSectionType : int32_t {
@@ -27,6 +27,8 @@ enum class VisualSectionType : int32_t {
     DiagnosticNonVisual = 13,
     GoboSelection = 14,
     GoboRotation = 15,
+    GoboPassage = 17, // fixture, Beam, wheel, instance, slot, asset A/B, flags, count. Fraction, placement and local shake.
+
     ShutterState = 16, // Ten identity/activation/authority fields; seven persistent phase/parameter floats.
 };
 
@@ -77,6 +79,7 @@ struct VisualFrameSchemaCapabilities {
     bool has_temporal = false;
     bool has_gobo_selection = false;
     bool has_gobo_rotation = false;
+    bool has_gobo_passage = false;
     bool has_shutter = false;
 };
 

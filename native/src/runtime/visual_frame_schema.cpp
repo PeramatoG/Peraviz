@@ -41,6 +41,7 @@ VisualFrameSchema make_visual_frame_schema(int32_t schema_generation, const Visu
     if (capabilities.has_temporal) add_section(schema.sections, VisualSectionType::TemporalOutput, 4, 2);
     if (capabilities.has_gobo_selection) add_section(schema.sections, VisualSectionType::GoboSelection, 9, 1);
     if (capabilities.has_gobo_rotation) add_section(schema.sections, VisualSectionType::GoboRotation, 7, 3);
+    if (capabilities.has_gobo_passage) add_section(schema.sections, VisualSectionType::GoboPassage, 9, 3);
     if (capabilities.has_shutter) add_section(schema.sections, VisualSectionType::ShutterState, 10, 7);
     return schema;
 }
@@ -57,6 +58,7 @@ VisualFrameSchema make_default_visual_frame_schema(int32_t schema_generation) {
     capabilities.has_temporal = true;
     capabilities.has_gobo_selection = true;
     capabilities.has_gobo_rotation = true;
+    capabilities.has_gobo_passage = true;
     return make_visual_frame_schema(schema_generation, capabilities);
 }
 
@@ -106,6 +108,17 @@ VisualFrameValidationResult validate_sectioned_visual_frame(const VisualFrameSch
         if (!range_fits(int_offset, row_count, schema_it->second.row_stride_ints, frame.integers.size(), int_end) ||
             !range_fits(float_offset, row_count, schema_it->second.row_stride_floats, frame.floats.size(), float_end)) {
             return {false, "Visual frame section rows overrun a packed payload buffer."};
+        }
+        if (section_type==int32_t(VisualSectionType::GoboPassage)) {
+            if (schema_it->second.row_stride_ints!=9 || schema_it->second.row_stride_floats!=3)
+                return {false,"Invalid gobo passage stride."};
+            for (int j=0;j<row_count;++j) {
+                const auto *i=frame.integers.data()+int_offset+9*j;
+                const auto *f=frame.floats.data()+float_offset+3*j;
+                if (i[3]<1 || i[4]<1 || i[4]>i[8] || (i[7]&~1) ||
+                    !(f[0]>=0 && f[0]<1) || !std::isfinite(f[1]) || !std::isfinite(f[2]))
+                    return {false,"Invalid gobo aperture sample."};
+            }
         }
         if (section_type==int32_t(VisualSectionType::WheelSelection)) {
             if (schema_it->second.row_stride_floats!=15) return {false,"Invalid spatial wheel stride."};

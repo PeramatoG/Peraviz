@@ -132,3 +132,7 @@ Presentation ownership is explicit:
 ## Local Atmosphere
 
 [Local Atmosphere Volumes](LOCAL_ATMOSPHERE_VOLUMES.md) provide oriented stage haze and Ground Fog for Forward+ Vector Prism, with an experimental option for local scene extinction.
+
+## Gobo wheel passage
+
+For [moving wheels and shake](gobo-wheel-motion.md) use Forward+ Vector Prism and Custom. The closed envelope is shared by one or two moving stages. Each stage chooses one of two neighboring apertures at each sample. Scalar color and spatial filters remain active. Native projectors and shadows retain a single fixed reference, and more than two stages use the diagnosed static fallback.

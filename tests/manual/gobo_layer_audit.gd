@@ -29,7 +29,55 @@ func report(label: String) -> void:
 		" primitives ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),
 		" texture bytes ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED))
 
+# Import the synthetic GDTF with real DMX, then isolate the resulting optical
+# resources in the fixed camera rig. No hand-authored wheel pose is used.
+func imported_passage() -> RefCounted:
+	var path := ProjectSettings.globalize_path("user://motion_audit.mvr")
+	if OS.execute("python3",[ProjectSettings.globalize_path("res://tests/integration/generate_gobo_motion.py"),path])!=0: return null
+	var app = load("res://test.tscn").instantiate()
+	root.add_child(app)
+	await process_frame
+	app.set_process(false)
+	app._dmx_controller.set_universe_offset(-1,false)
+	app._apply_visual_settings({"beam_presentation":1,"footprint_backend":"custom"})
+	var loaded: Dictionary = await app._load_mvr_scene(path,"mvr",false)
+	if not loaded.ok: return null
+	var runtime = app._dmx_controller._dmx_fixture_runtime
+	var data := PackedByteArray([255,128,0,0,0,0,0,0,128,128,0,255,0,0])
+	data.resize(512)
+	for now in [0.0,1.0/3.0]:
+		runtime._native_visual_runtime.set_runtime_now_seconds_for_testing(now)
+		if now==0: runtime._native_visual_runtime.submit_universe_frame(0,data)
+		var frame: Dictionary = runtime._native_visual_runtime.consume_latest_visual_frame()
+		runtime._sectioned_visual_frame_applier.apply_snapshot(frame,app,app._fixture_light_apply_service,.016,runtime,runtime._native_fixture_uuids_by_id,runtime._fixture_nodes)
+	var pairs: Dictionary = app._native_target_registry._gobo_resources._pairs
+	var result: RefCounted = pairs.values()[0] if pairs.size()==2 else null
+	app.queue_free()
+	await process_frame
+	await process_frame
+	if result != null: result.release()
+	return result
+
+# Require a dark carrier centre and transmitted power on both sides.
+func carrier(image: Image) -> bool:
+	var w := image.get_width()
+	var h := image.get_height()
+	var center := image.get_pixel(w/2,h/2).v
+	var left := 0.0
+	var right := 0.0
+	for y in range(int(.25*h),int(.75*h),3):
+		for x in range(int(.35*w),int(.65*w),3):
+			var value := image.get_pixel(x,y).v
+			if x<w/2: left=maxf(left,value)
+			else: right=maxf(right,value)
+	print("carrier centre / left / right ",center," ",left," ",right)
+	return center<.02 and left>.04 and right>.04
+
 func run() -> void:
+	var transport = await imported_passage()
+	if transport==null:
+		quit(1)
+		return
 	var camera := Camera3D.new()
 	root.add_child(camera)
 	camera.position.z = 8.0
@@ -121,4 +169,34 @@ func run() -> void:
 	var right := mixed.get_pixel(int(size.x*.54),int(size.y*.46))
 	print("split ",left," ",right)
 	passed = passed and left.r>.1 and right.b>.1 and left.b<.02 and right.r<.02 and pixels(mixed).w<.02
+	pair.release()
+	transport.bind(surface)
+	transport.bind(shaft)
+	surface.set_shader_parameter("wheel_a0",Vector4(1,1,1,0))
+	surface.set_shader_parameter("emission", Color.WHITE)
+	var crossing := await capture("crossing")
+	passed = carrier(crossing) and passed
+	wall.rotation.x=.42
+	passed = carrier(await capture("crossing_inclined")) and passed
+	wall.rotation.x=0
+	# Rotate the entire projection rig so the receiver is a horizontal floor.
+	var rig := Node3D.new()
+	root.add_child(rig)
+	for node in [wall,camera,column,volume]: node.reparent(rig)
+	rig.rotation.x=-PI*.5
+	surface.set_shader_parameter("world_to_projector",rig.transform.affine_inverse())
+	passed = carrier(await capture("crossing_floor")) and passed
+	rig.rotation.x=0
+	volume.visible=false
+	column.visible=true
+	passed = carrier(await capture("crossing_axis")) and passed
+	wall.position.z=6
+	passed = pixels(await capture("crossing_blocked"))==Vector4.ZERO and passed
+	wall.position.z=-4
+	camera.position.z=0
+	passed = carrier(await capture("crossing_inside")) and passed
+	camera.position.z=8
+	column.rotation.x=0
+	var lateral := pixels(await capture("crossing_side"))
+	passed = lateral.length()>.02 and passed
 	quit(0 if passed else 1)

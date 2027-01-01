@@ -11,7 +11,7 @@
 
 namespace peraviz::runtime {
 
-constexpr int32_t kCompiledRuntimeSceneContractVersion = 14;
+constexpr int32_t kCompiledRuntimeSceneContractVersion = 15;
 
 enum VisualChangeMask : uint32_t {
     VisualChangeNone = 0,
@@ -191,6 +191,7 @@ struct CompiledGoboSelectionBinding {
     int32_t source_program_id = 0;
     CompiledGoboSelectionMode mode = CompiledGoboSelectionMode::SeatedStatic;
     std::vector<CompiledWheelChannelSet> channel_sets;
+    double fade=0, acceleration=0, placement=270;
 };
 
 struct CompiledSubPhysicalUnit {
@@ -218,6 +219,7 @@ struct CompiledGoboMotionBinding {
     gdtf_runtime::ModeMasterCondition mode_master;
     bool scalar_evaluable = false;
     bool rendered = false;
+    double fade=0, acceleration=0;
 };
 
 struct CompiledDmxSourceProgram {

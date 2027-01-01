@@ -13,6 +13,29 @@ vec3 optical_mask(sampler2D artwork, vec2 p, vec2 cs, vec2 fit) {
 	return texel.rgb * texel.a;
 }
 
+uniform sampler2D next_a : source_color, filter_linear, repeat_disable;
+uniform sampler2D next_b : source_color, filter_linear, repeat_disable;
+uniform vec4 next_scale = vec4(1.0);
+uniform vec4 centers_a = vec4(0.0);
+uniform vec4 centers_b = vec4(0.0);
+uniform vec4 carrier_a = vec4(0.0);
+uniform vec4 carrier_b = vec4(0.0);
+
+vec2 compose_rotation(vec2 a, vec2 b) {
+	return vec2(a.x*b.x-a.y*b.y, a.x*b.y+a.y*b.x);
+}
+
+// Apertures are disjoint. Sample only the image covering this point.
+vec3 stage_mask(sampler2D first, sampler2D second, vec2 p, vec2 pose, vec2 fit, vec2 other_fit, vec4 centers, vec4 carrier) {
+	if (dot(carrier.xy,carrier.xy)<0.5) { return optical_mask(first,p,pose,fit); }
+	vec2 q = p-centers.xy;
+	if (dot(q,q)<=1.0) { return optical_mask(first,q,compose_rotation(pose,carrier.xy),fit); }
+	q = p-centers.zw;
+	if (dot(q,q)<=1.0) { return optical_mask(second,q,compose_rotation(pose,carrier.zw),other_fit); }
+	return vec3(0.0);
+}
+
 vec3 optical_pair(vec2 p) {
-	return optical_mask(mask_a,p,mask_pose.xy,mask_scale.xy) * optical_mask(mask_b,p,mask_pose.zw,mask_scale.zw);
+	return stage_mask(mask_a,next_a,p,mask_pose.xy,mask_scale.xy,next_scale.xy,centers_a,carrier_a)
+		* stage_mask(mask_b,next_b,p,mask_pose.zw,mask_scale.zw,next_scale.zw,centers_b,carrier_b);
 }

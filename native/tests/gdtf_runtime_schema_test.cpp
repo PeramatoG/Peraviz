@@ -40,6 +40,8 @@ int test_exact_gobo_motion_identities() {
         const auto parsed = parse_gobo_semantic(name);
         if (!parsed.recognized || parsed.wheel_number != 1 || !kinds.insert(parsed.kind).second) return fail("Expected a distinct exact Gobo1 semantic identity.");
     }
+    const auto mode=normalize_attribute_identity(501,"Gobo12WheelMode");
+    if (!mode.known_official || mode.primary_index!=12) return fail("Expected an indexed WheelMode activation identity.");
     const auto second = parse_gobo_semantic("gObO2pOsRoTaTe");
     if (!second.recognized || second.wheel_number != 2 || second.normalized_name != "Gobo2PosRotate") return fail("Expected case-insensitive normalized Gobo2 identity.");
     if (parse_gobo_semantic("GoboPosRotate").recognized || parse_gobo_semantic("Gobo1Rotate").recognized) return fail("Expected shorthand and legacy aliases to remain outside the exact contract.");
@@ -142,15 +144,15 @@ int test_section_bounds_are_validated() {
     return 0;
 }
 
-// Verifies protocol v2.7 extends wheel rows with spatial filters.
+// Verifies protocol v2.8 extends wheel rows with spatial filters.
 int test_wheel_protocol_schema_is_versioned() {
     const auto schema = peraviz::runtime::make_default_visual_frame_schema(1);
-    if (schema.protocol_major != 2 || schema.protocol_minor != 7) {
-        return fail("Expected spatial wheel protocol migration to v2.7.");
+    if (schema.protocol_major != 2 || schema.protocol_minor != 8) {
+        return fail("Expected spatial wheel protocol migration to v2.8.");
     }
     bool saw_selection = false;
     bool saw_motion = false;
-    bool saw_gobo_rotation = false;
+    bool saw_gobo_rotation = false, passage=false;
     for (const auto &section : schema.sections) {
         if (section.section_type == static_cast<int32_t>(peraviz::runtime::VisualSectionType::WheelSelection)) {
             saw_selection = section.row_stride_ints == 8 && section.row_stride_floats == 15;
@@ -158,11 +160,13 @@ int test_wheel_protocol_schema_is_versioned() {
         if (section.section_type == static_cast<int32_t>(peraviz::runtime::VisualSectionType::WheelMotion)) {
             saw_motion = section.row_stride_ints == 6 && section.row_stride_floats == 4;
         }
+        if (section.section_type == static_cast<int32_t>(peraviz::runtime::VisualSectionType::GoboPassage))
+            passage=section.row_stride_ints==9 && section.row_stride_floats==3;
         if (section.section_type == static_cast<int32_t>(peraviz::runtime::VisualSectionType::GoboRotation)) {
             saw_gobo_rotation = section.row_stride_ints == 7 && section.row_stride_floats == 3;
         }
     }
-    if (!saw_selection || !saw_motion || !saw_gobo_rotation) {
+    if (!saw_selection || !saw_motion || !saw_gobo_rotation || !passage) {
         return fail("Expected migrated wheel row strides in default schema.");
     }
     const auto empty_schema = peraviz::runtime::make_visual_frame_schema(2, {});

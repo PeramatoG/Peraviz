@@ -97,7 +97,7 @@ Setup contract 10 adds compiler-classified per-Beam implicit RGB intensity autho
 in color-target flags; numeric setup does not carry the geometry paths needed to
 recompute it. See [additive intensity lifecycle](native-dense-presentation-state.md#additive-emitters-without-dimmer).
 Contract 9 retains typed shutter bindings and adds dynamic mode-range guards and distinct mode activation identities (older versions remain decodable).
-Setup v14 carries wheel travel timing and shortcut policy. Visual protocol 2.7
+Setup v14 introduced wheel travel timing and shortcut policy. Visual protocol 2.7
 extends WheelSelection to eight integers and fifteen floats. The appended
 fields hold a zero-based layer and two linear RGB correction vectors.
 Native playback schedules moving wheels on the existing presentation clock.
@@ -389,6 +389,8 @@ live state. See [runtime recovery](native-dense-runtime-recovery.md) for cold-ca
 startup validation and beam/footprint lifecycle coverage.
 
 Godot creates and retains renderer-facing resources during setup. Live section application mutates those cached resources without rebuilding the scene tree. Lightweight Prism owns parametric beam aperture/spread updates, including setup-time Beam profiles and native target-oriented Zoom rows. Optional realtime spotlights and volumetric/lightweight beam resources remain presentation choices; they do not interpret GDTF DMX semantics.
+
+Setup 15 and visual 2.8 add [gobo passage](gobo-wheel-motion.md). Moving selectors share a dependency owner with their local rotation functions per Beam and wheel instance. The coordinator advances only scheduled motors and oscillators through the same serial and asynchronous clocks as color wheels. A sorted per-universe list compacts active stages and one section 17 collects all emitted samples. The renderer binds at most two neighboring textures per stage. Changes to cyclic slot position leave geometry intact.
 
 Static seated gobos use native `GoboSelection` rows and setup-time `NativeGoboResourceRegistry` resources. Indexed selected-gobo angles and continuous selected-gobo AngularSpeed use `GoboRotation` motion-state rows (introduced in protocol 2.3/setup contract 7, retained in 2.6/9). C++ owns authoritative phase, signed velocity, ModeMaster arbitration, and dirty transitions; Godot advances active layers locally and mutates presentation parameters without topology regeneration. Gobo selection and rotation ownership is keyed by Beam render target plus one-based wheel instance; binding IDs remain diagnostic identities and never arbitrate Pos against PosRotate. Logical gobo control and temporal state outlive renderer target generations; target rebuilds explicitly rehydrate current resources and phase, while true runtime rebuilds seed the new native generation once from the latest held snapshots for used universes. Godot caches unpositioned static combinations and binds [two moving masks](dynamic-gobo-composition.md) per Beam without sharing mutable poses across targets. See [Gobo control](GDTF_GOBO_CONTROL.md).
 

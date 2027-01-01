@@ -104,3 +104,7 @@ geometry revision (needed for held gobo-to-open replay); roll alone never does.
 ## Paired artwork
 
 The registry binds one [OpticalMaskPair](dynamic-gobo-composition.md) per physical target through the projection state. Both consumers use the same normalized artwork frame and sampled cosines and sines. The parent roll for the pair is zero relative to renderer alignment. Each mask receives its own inverse rotation in that frame. Switching to one selection restores absolute single-layer roll. Selection, geometry and renderer changes can invalidate bindings. Motion alone updates a vector uniform and never changes the optical basis.
+
+## Gobo wheel passage
+
+The [wheel passage](gobo-wheel-motion.md) extension retains that same basis. Native fractional travel becomes two aperture centres and local carrier rotations. The same stage uniforms feed the shaft and receiver. An open slot passes light only within its circle. Both adjacent samplers belong to a single numbered wheel.
