@@ -117,6 +117,14 @@ coordinates on vector shafts and custom footprints. The offset is twice the
 fraction minus one, with a smooth transition over ±0.02. The basis accounts
 for projector orientation. The fraction measures travel, not illuminated
 disc area. No per-region cones, materials, lights or textures are created.
+
+The filter radius includes the lens radius on both the shaft and the receiver.
+For a split shaft, Forward+ bounds the visible ray by scene depth and the
+finite aperture. Each filter edge can cut this interval once. The shader
+weights up to three midpoint transmissions by segment length. This estimates
+the color of a uniform column of haze. The paired mask path retains its
+joint twelve-sample integration of artwork and filters.
+
 Centered slots bypass spatial sampling. Compatible seated groups remain
 eligible for reduction. Different spatial or temporal authorities prevent
 grouping even if mean colors match. The existing instancing path is retained.

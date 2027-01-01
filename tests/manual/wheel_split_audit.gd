@@ -43,12 +43,15 @@ func run() -> void:
 	cylinder.flip_faces = true
 	column.mesh = cylinder
 	var shaft := ShaderMaterial.new()
-	shaft.shader = load("res://scripts/shaders/volumetric_beam.gdshader")
+	shaft.shader = load(VolumetricBeamRenderer.BEAM_SHADER_PATH)
+	var binding := preload("res://scripts/runtime/spatial_wheel_bindings.gd").Target.new()
+	binding.shaft = shaft
 	column.material_override = shaft
 	root.add_child(column)
 	column.set_instance_shader_parameter("beam_dynamic_state", Color(1,0,1,20))
 	column.set_instance_shader_parameter("cone_height", 10.0)
 	column.set_instance_shader_parameter("topology_near_radius", 2.0)
+	column.set_instance_shader_parameter("topology_far_radius", 2.0)
 	column.set_instance_shader_parameter("gobo_projection_radius", 2.0)
 	column.set_instance_shader_parameter("profile_parameters", Vector4(2,1,0,0))
 	var surface := ShaderMaterial.new()
@@ -65,10 +68,24 @@ func run() -> void:
 	root.add_child(volume)
 	for i in 4: await RenderingServer.frame_post_draw
 	report("shaft seated")
-	for material in [shaft,surface]:
-		material.set_shader_parameter("wheel_a0",Vector4(2,0,0,.5))
-		material.set_shader_parameter("wheel_b0",Vector4(0,0,2,0))
+	binding.surface = surface
+	binding.publish(0, Vector4(2,0,0,.5), Vector4(0,0,2,0))
 	var passed := await capture("shaft")
+	# Look through the split. Off-axis pixels still see both sides until
+	# an opaque receiver cuts the ray before the second filter region.
+	shaft.set_shader_parameter("wheel_b0",Vector4(0,0,2,PI*.5))
+	for z in [-4.0, 1.0]:
+		wall.position.z = z
+		for i in 4: await RenderingServer.frame_post_draw
+		var frame := root.get_texture().get_image()
+		for x in [.45,.55]:
+			var sample_color := frame.get_pixel(int(frame.get_width()*x),frame.get_height()/2)
+			print("Through split ",z," ",sample_color)
+			passed = passed and sample_color.r > .08 and (sample_color.b > .08 if z < 0 else sample_color.b < .04)
+	binding.publish(0,Vector4.ZERO,Vector4.ZERO)
+	passed = passed and shaft.shader.resource_path == VolumetricBeamRenderer.BEAM_SHADER_PATH
+	surface.set_shader_parameter("wheel_b0",Vector4(0,0,2,0))
+	wall.position.z = -4
 	column.visible = false
 	volume.visible = true
 	surface.set_shader_parameter("wheel_a0",Vector4.ZERO)

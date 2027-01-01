@@ -91,5 +91,18 @@ func run() -> void:
 	data[1] = 0
 	send({0:data},5.0)
 	test.check(registry._pairs.is_empty() and registry.counters().active_continuous_layers==4,"Opening one wheel preserves the other")
+	for id in targets:
+		var light = targets[id].emitter_anchors[0]
+		var beam = app._get_beam_resource_for_light(light)
+		test.check(beam.material_override.get_shader_parameter("gobo_mask") != null,"Remaining seated gobo installed")
+	data[3] = 0
+	send({0:data},6.0)
+	for id in targets:
+		var light = targets[id].emitter_anchors[0]
+		var beam = app._get_beam_resource_for_light(light)
+		var surface = light.get_meta(&"peraviz_custom_footprint").material_override
+		test.check(beam.mesh != null and beam.material_override.get_shader_parameter("gobo_mask") == null,"Last seated gobo clears from shaft")
+		test.check(not surface.get_shader_parameter("has_artwork"),"Last seated gobo clears from footprint")
+		test.check(not beam.material_override.get_shader_parameter("mask_pair"),"No stale pair")
 	await close_scene()
 	test.finish(self)

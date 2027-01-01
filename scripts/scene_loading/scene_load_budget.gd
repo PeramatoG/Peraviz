@@ -42,6 +42,12 @@ func checkpoint(force: bool = false) -> bool:
 		slice_start = Time.get_ticks_usec()
 	return valid()
 
+# Report completed setup work once per visible slice, before yielding.
+func target_checkpoint(completed: int, total: int) -> bool:
+	if Time.get_ticks_usec() - slice_start < frame_budget_us: return valid()
+	report_render_progress(completed, total)
+	return await checkpoint(true)
+
 func finish() -> void:
 	if _observing:
 		tree.process_frame.disconnect(_observe_frame)

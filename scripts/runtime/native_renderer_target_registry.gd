@@ -149,16 +149,20 @@ func install_manifest(renderer_manifest: Array, budget: SceneLoadBudget = null, 
 	_build_geometry_target_map(renderer_manifest)
 	_index_emitter_ancestors()
 	_index_beam_profiles(renderer_manifest)
+	var total := _beam_profiles_by_geometry_key.size()
+	var completed := 0
 	# Native classification nominates provisional resource candidates before any shaft is allocated.
 	for item in renderer_manifest:
 		if item is not Dictionary: continue
+		total += maxi(1, item.get("targets", []).size())
 		for descriptor in item.get("render_emitter_groups", []):
 			_render_emitter_groups.append(descriptor)
 			if int(descriptor.get("presentation_class", 0)) == 1:
 				for canonical in descriptor["physical_ids"]: _aggregate_candidates[int(canonical)] = true
 	# Bind even canonical physical outputs with no live scalar contributor.
 	for geometry_key in _beam_profiles_by_geometry_key:
-		if budget != null and not await budget.checkpoint(): return
+		if budget != null and not await budget.target_checkpoint(completed, total): return
+		completed += 1
 		var emitter: Node3D = _geometry_targets_by_key.get(geometry_key) as Node3D
 		if emitter != null:
 			_resolve_beam_output_record(_fixture_uuid_from_geometry_key(geometry_key), emitter, int(_beam_profiles_by_geometry_key[geometry_key].get("beam_render_target_id", 0)))
@@ -171,11 +175,15 @@ func install_manifest(renderer_manifest: Array, budget: SceneLoadBudget = null, 
 		var targets: Array = row.get("targets", [])
 		if not targets.is_empty():
 			for target_item in targets:
-				if budget != null and not await budget.checkpoint(): return
+				if budget != null and not await budget.target_checkpoint(completed, total): return
+				completed += 1
 				if target_item is Dictionary:
 					_register_renderer_target(target_item)
 			continue
+		if budget != null and not await budget.target_checkpoint(completed, total): return
 		_register_legacy_manifest_row(row)
+		completed += 1
+	if budget != null: budget.report_render_progress(completed, total)
 	if not keep_physical: _gobo_resources.rehydrate_renderer_state(_beam_output_records_by_id)
 	_reusable_outputs.clear()
 	_reused_output_keys.clear()

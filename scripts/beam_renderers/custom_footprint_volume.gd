@@ -127,9 +127,10 @@ func sync(exact_world: bool = false) -> void:
 		raster_range = max_range
 		scale = Vector3(tangent * raster_range, tangent * raster_range, raster_range)
 		_material.set_shader_parameter("aperture_tangent", tangent)
+		_material.set_shader_parameter("filter_lens_radius", projection.lens_radius)
 		_material.set_shader_parameter("projection_range", max_range)
 		parameter_updates += 1
-		if trace_enabled: _work[Work.UNIFORM_WRITE] += 2
+		if trace_enabled: _work[Work.UNIFORM_WRITE] += 3
 	if _profile_revision != projection.profile_revision:
 		_profile_revision = projection.profile_revision
 		_material.set_shader_parameter("profile_parameters", projection.radial_profile.signature)

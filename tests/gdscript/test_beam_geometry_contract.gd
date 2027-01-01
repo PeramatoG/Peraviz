@@ -96,6 +96,13 @@ func _test_aperture_measurement_axis(scene_root: Node3D) -> void:
 	test.check_close(float(measurement.get("measured_model_aperture_radius_m", 0.0)), 0.08, 0.001,
 		"Rotated aperture uses the output-facing -Y slice and excludes other Beam owners")
 	test.check(measurement.measurement_confidence >= 0.8, "Named centered slice is reliable")
+	var service := BeamApertureMeasurementServiceScript.new()
+	service.cache_enabled = true
+	service.measure_circular_aperture(scene_root)
+	scene_root.position.x += 5.0
+	test.check(service.measure_circular_aperture(scene_root) == measurement and service._measurements.size() == 1, "Reuse aperture across world transforms")
+	lens.scale = Vector3(2,1,2)
+	test.check_close(service.measure_circular_aperture(scene_root).measured_model_aperture_radius_m, .16, .001, "Respect distinct Beam-local lens transforms")
 	neighbor.free()
 
 func _test_renderer_geometry(light: SpotLight3D) -> void:

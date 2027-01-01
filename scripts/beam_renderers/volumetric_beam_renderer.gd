@@ -72,7 +72,7 @@ static func _depth_shader_code(code: String) -> String:
 	return code.replace("#ifdef PERAVIZ_WASH_DEPTH", "").replace("#endif // PERAVIZ_WASH_DEPTH", "")
 
 # Eligible open Wash/Fresnel/PC shafts use the existing depth variant.
-# Spot and gobo materials keep the sharp shader without depth sampling.
+# Split filters also need the receiver depth, even with zero feather.
 static func soft_intersection_shader() -> Shader:
 	if _soft_intersection_shader == null:
 		_soft_intersection_shader = Shader.new()
@@ -90,6 +90,15 @@ static func mask_depth_shader() -> Shader:
 		_mask_depth_shader = Shader.new()
 		_mask_depth_shader.code = _mask_shader_code(load(BEAM_SHADER_PATH).code)
 	return _mask_depth_shader
+
+# Switch only on split transitions. Paired masks already own a depth variant.
+static func sync_split_depth(material: ShaderMaterial, active: bool) -> void:
+	if RenderingServer.get_current_rendering_method() != "forward_plus": return
+	if active and material.shader != null and material.shader.resource_path == BEAM_SHADER_PATH:
+		material.shader = soft_intersection_shader()
+	elif not active and _soft_intersection_shader != null and material.shader == _soft_intersection_shader:
+		if material.get_shader_parameter(&"wash_intersection_width") in [null, 0.0]:
+			material.shader = load(BEAM_SHADER_PATH)
 
 func _compatible_shader(shader: Shader) -> bool:
 	if _mask_depth_shader != null and shader == _mask_depth_shader: return true
@@ -132,7 +141,11 @@ func ensure_beam(light: SpotLight3D) -> void:
 	var beam := MeshInstance3D.new()
 	beam.name = "PeravizVolumetricBeam"
 	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	beam.material_override = _beam_material_template.duplicate(true)
+	# The template has no overrides. Share the shader without enumerating
+	# and duplicating all its default uniforms for every new emitter.
+	var material := ShaderMaterial.new()
+	material.shader = _beam_material_template.shader
+	beam.material_override = material
 	beam.rotation_degrees.x = 90.0
 	_set_bound_visibility(beam, false)
 	light.add_child(beam)
@@ -291,6 +304,11 @@ func _sync_intersection_policy(beam: MeshInstance3D, params: Dictionary) -> void
 		var expected: Shader = soft_intersection_shader() if width > 0.0 and not artwork else _beam_material_template.shader
 		if artwork and RenderingServer.get_current_rendering_method() == "forward_plus" and light.has_meta(&"peraviz_mask_envelope"):
 			expected = mask_depth_shader()
+		elif RenderingServer.get_current_rendering_method() == "forward_plus":
+			var first: Variant = material.get_shader_parameter(&"wheel_a0")
+			var second: Variant = material.get_shader_parameter(&"wheel_a1")
+			if (first is Vector4 and first.w > 0.0) or (second is Vector4 and second.w > 0.0):
+				expected = soft_intersection_shader()
 		if material.shader != expected: material.shader = expected
 		if material.get_shader_parameter("wash_intersection_width") != width:
 			material.set_shader_parameter("wash_intersection_width", width)

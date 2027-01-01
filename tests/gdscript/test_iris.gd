@@ -88,6 +88,9 @@ func run() -> void:
 	send({0:data},199.0)
 	for record in targets.values():
 		test.check(record.beam_instances[0].mesh!=null,"Moving pair returns to an open shaft")
+		var anchor = record.emitter_anchors[0]
+		var optics = anchor.get_meta(&"peraviz_optical_projection_state")
+		test.check(not anchor.has_meta("peraviz_gobo_texture") and optics.pattern_texture == null and optics.masks == null,"Open wheels release both masks")
 	data[14]=64
 	runtime._sectioned_visual_frame_applier.set_render_diagnostic_mode("no-beams")
 	app._fixture_light_apply_service.set_render_diagnostic_mode("no-beams")

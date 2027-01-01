@@ -34,6 +34,8 @@ const PHASE_LABELS: Dictionary = {
 	"publish_scene": "Publishing the prepared scene…",
 }
 var _phase_label: Label
+var _progress := ProgressBar.new()
+var _phase: String
 
 # Modal feedback prevents renderer/settings changes against partially registered targets.
 func _ready() -> void:
@@ -63,12 +65,11 @@ func _ready() -> void:
 	_phase_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_child(_phase_label)
 	set_phase("loading_feedback")
-	var progress := ProgressBar.new()
-	progress.indeterminate = true
-	progress.show_percentage = false
-	progress.custom_minimum_size.y = 14
-	progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	content.add_child(progress)
+	_progress.indeterminate = true
+	_progress.show_percentage = false
+	_progress.custom_minimum_size.y = 14
+	_progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content.add_child(_progress)
 	shield.grab_focus()
 
 func _input(event: InputEvent) -> void:
@@ -76,9 +77,16 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func set_phase(value: String) -> void:
+	_phase = value
+	_progress.indeterminate = true
 	if _phase_label != null:
 		_phase_label.text = str(PHASE_LABELS.get(value, "Preparing scene…"))
 
 func set_render_progress(completed: int, total: int) -> void:
-	if _phase_label != null:
+	if _phase == "godot_targets" and total > 0:
+		_progress.indeterminate = false
+		_progress.max_value = total
+		_progress.value = completed
+		_phase_label.text = "Preparing lights and lenses… %d / %d" % [completed, total]
+	elif _phase_label != null:
 		_phase_label.text = "Preparing visuals: %d / %d; rendering…" % [completed, total]
