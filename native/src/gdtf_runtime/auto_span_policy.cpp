@@ -183,6 +183,7 @@ void retain_strict_controls(runtime::CompiledRuntimeScene &scene,const std::unor
     erase(scene.wheel_bindings,unavailable_binding);
     erase(scene.gobo_bindings,unavailable_binding);
     erase(scene.gobo_motion_bindings,unavailable_binding);
+    erase(scene.iris_bindings,unavailable_binding);
     erase(scene.shutter_bindings,[&](const auto &binding) {
         return unavailable_binding(binding) || invalid.count(binding.mode_source_program_id)>0;
     });

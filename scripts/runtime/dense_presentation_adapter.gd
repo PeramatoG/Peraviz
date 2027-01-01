@@ -540,8 +540,8 @@ func _apply_spot(handle: LightHandle, realtime: bool, presentation: int) -> int:
 		if handle.properties_dirty or not is_equal_approx(handle.light.light_energy, handle.energy * _surface_multiplier):
 			handle.light.light_energy = handle.energy * _surface_multiplier
 			_record_mutation(&"spot_property_writes")
-		if handle.properties_dirty or not is_equal_approx(handle.light.spot_angle, handle.projection.half_angle_deg):
-			handle.light.spot_angle = handle.projection.half_angle_deg
+		if handle.properties_dirty or not is_equal_approx(handle.light.spot_angle, handle.projection.native_half_angle()):
+			handle.light.spot_angle = handle.projection.native_half_angle()
 			_record_mutation(&"spot_property_writes")
 		if handle.properties_dirty or handle.light.light_color != handle.color:
 			handle.light.light_color = handle.color

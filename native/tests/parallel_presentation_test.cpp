@@ -20,6 +20,7 @@ bool check(bool ok,const char *message) { if (!ok) std::cerr << "native parallel
 // Adds supported calibrated inputs and ordered optical layers to the existing generated workload.
 CompiledRuntimeScene scene_for(bool compact) {
     auto scene=make_native_parallel_workload(compact);
+    scene.iris_bindings.push_back({1,10001,4});
     CompiledEmitterResource emitter; emitter.resource_id=1; emitter.valid=true;
     emitter.fallback_linear_r=1; emitter.fallback_linear_g=0.25; emitter.fallback_linear_b=0.1;
     scene.emitter_resources.push_back(emitter);

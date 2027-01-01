@@ -178,6 +178,16 @@ PackedCompiledRuntimeScene encode_compiled_runtime_scene(const CompiledRuntimeSc
             i.insert(i.end(),{v.resource_id,int32_t(v.valid),push_float(f,v.fallback_linear_r),
                 push_float(f,v.fallback_linear_g),push_float(f,v.fallback_linear_b),push_float(f,v.fallback_transmission)});
     }
+    if (scene.contract_version>=16) {
+        i.push_back(int32_t(scene.iris_bindings.size()));
+        for (const auto &v:scene.iris_bindings) {
+            i.insert(i.end(),{v.fixture_id,v.beam_target_id,v.source_program_id,int32_t(v.wave),
+                int32_t(v.from),int32_t(v.to),int32_t(v.parent_from),int32_t(v.parent_to)});
+            for (double x:{v.low,v.high,v.fade,v.acceleration,v.span}) i.push_back(push_float(f,x));
+            for (double x:v.start) i.push_back(push_float(f,x));
+            for (double x:v.end) i.push_back(push_float(f,x));
+        }
+    }
     for (const auto &v:scene.shutter_bindings) {
         i.insert(i.end(),{v.fixture_id,v.beam_target_id,v.shutter_index,v.source_program_id,int32_t(v.wave),v.status,
             int32_t(v.dmx_from),int32_t(v.dmx_to),push_float(f,v.duration),push_float(f,v.duty),push_float(f,v.offset),push_float(f,v.physical_from),push_float(f,v.physical_to),int32_t(v.mode_from),int32_t(v.mode_to),v.activation_function_id});
@@ -480,6 +490,45 @@ CompiledRuntimeSceneDecodeResult decode_compiled_runtime_scene(const std::vector
             v.fallback_linear_g = component();
             v.fallback_linear_b = component();
             v.fallback_transmission = component();
+        }
+    }
+    if (version>=16 && d.valid && d.require(1)) {
+        const int count=d.read();
+        if (!valid_count(d,count) || size_t(count)>(integers.size()-d.cursor)/21) {
+            d.fail("PVZ-PACKED-IRIS: truncated aperture records.");
+            goto done;
+        }
+        std::unordered_set<int32_t> fixtures,sources;
+        if (count) {
+            for (const auto &fixture:result.scene.fixtures) fixtures.insert(fixture.fixture_id);
+            for (const auto &program:result.scene.source_programs) sources.insert(program.program_id);
+        }
+        for (int n=0;n<count && d.valid;++n) {
+            CompiledIrisBinding v;
+            v.fixture_id=d.read(); v.beam_target_id=d.read(); v.source_program_id=d.read();
+            using Wave=gdtf_runtime::ShutterWave;
+            v.wave=Wave(d.read());
+            v.from=uint32_t(d.read()); v.to=uint32_t(d.read()); v.parent_from=uint32_t(d.read()); v.parent_to=uint32_t(d.read());
+            if (v.fixture_id<=0 || v.beam_target_id<=0 || v.source_program_id<=0 ||
+                !fixtures.count(v.fixture_id) || !sources.count(v.source_program_id) ||
+                v.from>v.to || v.from<v.parent_from || v.to>v.parent_to ||
+                !(v.wave==Wave::Open || v.wave==Wave::Unsupported || v.wave==Wave::Strobe || v.wave==Wave::RandomStrobe ||
+                  v.wave==Wave::PulseOpen || v.wave==Wave::PulseClose || v.wave==Wave::RandomOpen || v.wave==Wave::RandomClose)) {
+                d.fail("PVZ-PACKED-IRIS: invalid route, wave or range.");
+                break;
+            }
+            const auto scalar=[&](double limit) {
+                const int ref=d.read();
+                if (ref>=0 && size_t(ref)<floats.size() && floats[ref]>=0 && floats[ref]<=limit && std::isfinite(floats[ref]))
+                    return double(floats[ref]);
+                d.fail("PVZ-PACKED-IRIS: invalid scalar.");
+                return 0.0;
+            };
+            const double max_value=v.wave==Wave::Open?1:1000;
+            v.low=scalar(max_value); v.high=scalar(max_value);
+            v.fade=scalar(3.41e38); v.acceleration=scalar(3.41e38); v.span=scalar(1);
+            for (auto *values:{&v.start,&v.end}) for (int j=0;j<4;++j) (*values)[j]=scalar(j?1:3.41e38);
+            result.scene.iris_bindings.push_back(v);
         }
     }
     for (int n=0;n<shutter_count && d.require(version>=11?23:version>=9?16:13);++n) {

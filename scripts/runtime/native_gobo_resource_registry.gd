@@ -430,6 +430,9 @@ func _apply_resource_to_target(target_record: Dictionary, resource: Dictionary) 
 	for beam_item in target_record.get("beam_instances", []):
 		var beam: MeshInstance3D = beam_item as MeshInstance3D
 		if beam != null and not bool(beam.get_meta("peraviz_shader_beam_proxy_instance", false)):
+			# Vector Prism has already installed the normalized topology for this revision.
+			# Clearing it on an open slot leaves the cached revision pointing to a null mesh.
+			if beam.has_meta(&"peraviz_projection_geometry_revision") and _presentation_callback.is_valid(): continue
 			if mesh != null or texture == null: beam.mesh = mesh
 
 func _apply_rotation_to_target(target_record: Dictionary, physical_angle_degrees: float) -> void:

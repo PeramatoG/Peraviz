@@ -24,6 +24,7 @@ void PeravizVisualRuntimeCore::install_source_mappings(const CompiledRuntimeScen
     for (const auto &binding:scene.wheel_bindings) owners.emplace(binding.source_program_id,binding.fixture_id);
     for (const auto &binding:scene.gobo_bindings) owners.emplace(binding.source_program_id,binding.fixture_id);
     for (const auto &binding:scene.gobo_motion_bindings) owners.emplace(binding.source_program_id,binding.fixture_id);
+    for (const auto &binding:scene.iris_bindings) owners.emplace(binding.source_program_id,binding.fixture_id);
     for (const auto &binding:scene.shutter_bindings) owners.emplace(binding.source_program_id,binding.fixture_id);
     std::vector<std::pair<int32_t,int32_t>> ownership(owners.begin(),owners.end());
     for (size_t i=0;i<ownership.size();++i) {
@@ -104,6 +105,7 @@ void PeravizVisualRuntimeCore::compile_evaluation_plans() {
         for (const auto &wheel:universe.wheel_bindings) required.insert(wheel.binding.source_program_id);
         for (const auto &binding:universe.gobo_bindings) required.insert(binding.dependency_program_ids.begin(),binding.dependency_program_ids.end());
         for (const auto &binding:universe.gobo_motion_bindings) required.insert(binding.dependency_program_ids.begin(),binding.dependency_program_ids.end());
+        for (const auto &binding:universe.irises) required.insert(binding.dependency_program_ids.begin(),binding.dependency_program_ids.end());
         for (const auto &binding:universe.shutters) required.insert(binding.dependency_program_ids.begin(),binding.dependency_program_ids.end());
         // Add exact physical master dependencies without expanding unsupported domain semantics.
         std::vector<int32_t> pending(required.begin(),required.end());
@@ -158,6 +160,7 @@ void PeravizVisualRuntimeCore::compile_evaluation_plans() {
             context.programs=found->second; context.values.resize(context.dependency_program_ids.size());
             for (int32_t id:context.dependency_program_ids) context.sources.push_back(universe.plan.source_index(id));
         };
+        for (auto &context:universe.irises) prepare_context(context);
         for (auto &context:universe.shutters) prepare_context(context);
         for (auto &context:universe.gobo_bindings) prepare_context(context);
         for (auto &context:universe.gobo_motion_bindings) prepare_context(context);
@@ -168,7 +171,7 @@ void PeravizVisualRuntimeCore::compile_evaluation_plans() {
             for (int64_t key:keys) {
                 std::vector<uint32_t> inputs;
                 for (int binding:layers.at(key)) {
-                    if (domain==EvaluationDomain::Shutter) inputs.insert(inputs.end(),bindings[binding].sources.begin(),bindings[binding].sources.end());
+                    if (domain==EvaluationDomain::Shutter || domain==EvaluationDomain::Iris) inputs.insert(inputs.end(),bindings[binding].sources.begin(),bindings[binding].sources.end());
                     else inputs.push_back(bindings[binding].sources.front());
                 }
                 universe.plan.add_consumer(domain,0,key,inputs,true,bindings[layers.at(key).front()].binding.fixture_id);
@@ -176,12 +179,15 @@ void PeravizVisualRuntimeCore::compile_evaluation_plans() {
         };
         add_layers(universe.gobo_binding_indices_by_layer,universe.gobo_bindings,EvaluationDomain::GoboSelection);
         add_layers(universe.gobo_motion_indices_by_layer,universe.gobo_motion_bindings,EvaluationDomain::GoboMotion);
+        add_layers(universe.iris_layers,universe.irises,EvaluationDomain::Iris);
         add_layers(universe.shutter_layers,universe.shutters,EvaluationDomain::Shutter);
         universe.plan.finish_install();
         universe.prefetched_warnings.resize(universe.plan.source_count(),0);
         installed_sources_+=universe.plan.source_count(); installed_colors_+=universe.color_targets.size();
         has_gobo_domains_=has_gobo_domains_ || !universe.gobo_bindings.empty() || !universe.gobo_motion_bindings.empty();
         universe.dirty_gobo_selections.reserve(universe.gobo_binding_indices_by_layer.size());
+        universe.moving_iris.reserve(universe.iris_layers.size());
+        universe.dirty_iris.reserve(2*universe.iris_layers.size());
         universe.moving_gobos.reserve(2*universe.gobo_motion_indices_by_layer.size());
         universe.dirty_gobo_motions.reserve(universe.gobo_motion_indices_by_layer.size());
         universe.dirty_physical_wheels.reserve(universe.wheel_bindings.size()*2);

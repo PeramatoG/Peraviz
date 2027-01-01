@@ -108,6 +108,7 @@ func configure(state: RefCounted, range_m: float) -> void:
 		_profile_revision = -1
 		_source_id = -1
 	projection = state
+	if projection.iris_opening != 1.0: _material.set_shader_parameter(&"iris_opening",projection.iris_opening)
 	max_range = clampf(range_m, 0.1, 500.0)
 	sync()
 

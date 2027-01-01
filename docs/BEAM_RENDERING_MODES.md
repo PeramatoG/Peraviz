@@ -136,3 +136,7 @@ Presentation ownership is explicit:
 ## Gobo wheel passage
 
 For [moving wheels and shake](gobo-wheel-motion.md) use Forward+ Vector Prism and Custom. The closed envelope is shared by one or two moving stages. Each stage chooses one of two neighboring apertures at each sample. Scalar color and spatial filters remain active. Native projectors and shadows retain a single fixed reference, and more than two stages use the diagnosed static fallback.
+
+## Circular iris
+
+Use Forward+ Vector Gobo Prism with Custom footprints for spatial [iris clipping](gdtf-iris-control.md). Both use the same normalized diameter. Open beams retain the analytic path. A partial aperture intersects the visible shaft chord before any paired artwork integration. The mask does not rebuild the mesh or scale its artwork. The Proxy and Fog Volume shaders also clip their local slices or voxels. Native Spot approximates a plain aperture with a narrower presentation cone. Patterned native projectors keep their field until blackout. A fully closed iris suppresses native surface contribution via the receiver mask. Lens emission remains independent.

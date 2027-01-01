@@ -180,6 +180,7 @@ if(PERAVIZ_ENABLE_DMX)
         src/runtime/visual_frame_schema.cpp
         src/runtime/wheel_runtime_core.cpp
         src/runtime/gobo_motion_evaluator.cpp
+        src/runtime/visual_runtime_iris.cpp
         src/runtime/visual_runtime_shutter.cpp
         src/peraviz_mode_bridge.cpp
         src/gdtf_runtime/fixture_mode_preparation.cpp
@@ -419,6 +420,7 @@ if(BUILD_TESTING)
         tests/visual_runtime_core_test.cpp
         tests/mvr_inversion_runtime_test.cpp
         tests/shutter_runtime_test.cpp
+        tests/iris_runtime_test.cpp
         tests/shutter_fidelity_test.cpp
         src/coordinate_mapper.cpp
         src/gdtf_scene_builder.cpp
@@ -460,6 +462,7 @@ if(BUILD_TESTING)
         src/runtime/visual_frame_schema.cpp
         src/runtime/wheel_runtime_core.cpp
         src/runtime/gobo_motion_evaluator.cpp
+        src/runtime/visual_runtime_iris.cpp
         src/runtime/visual_runtime_shutter.cpp
         src/gdtf_runtime/compiled_gdtf_fixture.cpp
         src/gdtf_runtime/gobo_motion_contract.cpp

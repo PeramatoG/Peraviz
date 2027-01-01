@@ -40,7 +40,8 @@ See [source selection and mapping](docs/realtime-dmx-runtime.md) for the latest-
 - Selected-mode native compilation with supported multi-byte channels, multiple DMX breaks, GeometryReference instances and bounded ModeMaster evaluation.
 - Native Dimmer, Pan, Tilt and Zoom evaluation; partial additive and subtractive color, CIE/CCT/Tint and color-wheel support.
 - Independently addressed emitters, including supported RGB/RGBW pixel configurations and color-only intensity handling.
-- Seated gobo selection, bounded static multi-wheel composition, selected-gobo indexing and continuous rotation within the documented single-moving-layer scope.
+- Two independent moving gobo stages with indexed rotation, wheel travel, shake and random selection. Vector Prism and Custom footprints also support two spatial color splits.
+- [GDTF iris](docs/gdtf-iris-control.md) with physical diameter, timed movement, strobe and pulse effects.
 - Native shutter and strobe evaluation, including supported pulse and explicitly approximate random variants.
 
 These bullets summarize implemented scopes, not complete coverage of every GDTF attribute or fixture. The [support matrix](docs/gdtf-support-matrix.md) is authoritative.
@@ -87,7 +88,7 @@ Performance and rendering fidelity remain active development areas. Measurements
 
 ## Development status and limitations
 
-- GDTF coverage is partial: Focus, Iris and Frost are deferred; prism behavior is not implemented in the production renderer. Full color-wheel effects, moving multi-wheel gobo composition, Relations, virtual attributes and DMXProfiles remain incomplete or unsupported.
+- GDTF coverage is partial: Focus, Frost and prism behavior are deferred. Vendor iris controls, some wheel effects, Relations, virtual attributes and DMXProfiles remain incomplete or unsupported.
 - Beam and surface rendering use documented approximations; calibrated photometry and complete optical fidelity are not claimed.
 - Full scene authoring, GDTF editing, real-time bidirectional MVR synchronization and NDI video reception are not implemented.
 - The source build targets Windows, Linux and macOS. Linux Debug CI runs native and headless Godot tests. An experimental Windows x64 packaging pipeline produces portable ZIP and per-user installer test builds; GUI/GPU and installer validation remain manual. These unsigned artifacts are not official releases.

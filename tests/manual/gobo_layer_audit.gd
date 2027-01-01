@@ -31,9 +31,11 @@ func report(label: String) -> void:
 
 # Import the synthetic GDTF with real DMX, then isolate the resulting optical
 # resources in the fixed camera rig. No hand-authored wheel pose is used.
-func imported_passage() -> RefCounted:
+var imported_opening := 1.0
+
+func imported_passage(iris := false) -> RefCounted:
 	var path := ProjectSettings.globalize_path("user://motion_audit.mvr")
-	if OS.execute("python3",[ProjectSettings.globalize_path("res://tests/integration/generate_gobo_motion.py"),path])!=0: return null
+	if OS.execute("python3",[ProjectSettings.globalize_path("res://tests/integration/%s" % ("generate_iris.py" if iris else "generate_gobo_motion.py")),path])!=0: return null
 	var app = load("res://test.tscn").instantiate()
 	root.add_child(app)
 	await process_frame
@@ -45,11 +47,15 @@ func imported_passage() -> RefCounted:
 	var runtime = app._dmx_controller._dmx_fixture_runtime
 	var data := PackedByteArray([255,128,0,0,0,0,0,0,128,128,0,255,0,0])
 	data.resize(512)
+	if iris: data[14]=152
 	for now in [0.0,1.0/3.0]:
 		runtime._native_visual_runtime.set_runtime_now_seconds_for_testing(now)
 		if now==0: runtime._native_visual_runtime.submit_universe_frame(0,data)
 		var frame: Dictionary = runtime._native_visual_runtime.consume_latest_visual_frame()
 		runtime._sectioned_visual_frame_applier.apply_snapshot(frame,app,app._fixture_light_apply_service,.016,runtime,runtime._native_fixture_uuids_by_id,runtime._fixture_nodes)
+	if iris:
+		var record = app._native_target_registry._beam_output_records_by_id.values()[0]
+		imported_opening = record.beam_instances[0].get_instance_shader_parameter(&"iris_opening")
 	var pairs: Dictionary = app._native_target_registry._gobo_resources._pairs
 	var result: RefCounted = pairs.values()[0] if pairs.size()==2 else null
 	app.queue_free()
@@ -78,47 +84,13 @@ func run() -> void:
 	if transport==null:
 		quit(1)
 		return
-	var camera := Camera3D.new()
-	root.add_child(camera)
-	camera.position.z = 8.0
-	var wall := MeshInstance3D.new()
-	var plane := QuadMesh.new()
-	plane.size = Vector2(30,30)
-	wall.mesh = plane
-	var black := StandardMaterial3D.new()
-	black.albedo_color = Color.BLACK
-	wall.material_override = black
-	root.add_child(wall)
-	wall.position.z = -4
-	var column := MeshInstance3D.new()
-	var cylinder := CylinderMesh.new()
-	cylinder.height = 10.0
-	cylinder.top_radius = 2.0
-	cylinder.bottom_radius = 2.0
-	cylinder.flip_faces = true
-	column.mesh = cylinder
-	var shaft := ShaderMaterial.new()
-	shaft.shader = preload("res://scripts/beam_renderers/volumetric_beam_renderer.gd").mask_depth_shader()
-	column.material_override = shaft
-	root.add_child(column)
-	column.set_instance_shader_parameter("beam_dynamic_state", Color(1,1,1,20))
-	column.set_instance_shader_parameter("cone_height", 10.0)
-	column.set_instance_shader_parameter("topology_near_radius", 2.0)
-	column.set_instance_shader_parameter("gobo_projection_radius", 2.0)
-	column.set_instance_shader_parameter("topology_far_radius", 2.0)
-	column.set_instance_shader_parameter("profile_parameters", Vector4(2,1,0,0))
-	var surface := ShaderMaterial.new()
-	surface.shader = load("res://scripts/shaders/custom_footprint.gdshader")
-	surface.set_shader_parameter("world_to_projector",Transform3D.IDENTITY)
-	surface.set_shader_parameter("emission", Color(1,1,1))
-	surface.set_shader_parameter("emission_energy", 8.0)
-	surface.set_shader_parameter("aperture_tangent",.6)
-	var volume := MeshInstance3D.new()
-	volume.mesh = preload("res://scripts/beam_renderers/custom_footprint_volume.gd").volume_mesh()
-	volume.material_override = surface
-	volume.scale = Vector3(6,6,10)
-	volume.visible = false
-	root.add_child(volume)
+	var rig_nodes := setup_optics()
+	var camera: Camera3D = rig_nodes[0]
+	var wall: MeshInstance3D = rig_nodes[1]
+	var column: MeshInstance3D = rig_nodes[2]
+	var volume: MeshInstance3D = rig_nodes[3]
+	var shaft: ShaderMaterial = column.material_override
+	var surface: ShaderMaterial = volume.material_override
 	for i in 4: await RenderingServer.frame_post_draw
 	report("shaft seated")
 	var a := half_plane(false)
@@ -200,3 +172,47 @@ func run() -> void:
 	var lateral := pixels(await capture("crossing_side"))
 	passed = lateral.length()>.02 and passed
 	quit(0 if passed else 1)
+
+func setup_optics() -> Array:
+	var camera := Camera3D.new()
+	root.add_child(camera)
+	camera.position.z = 8.0
+	var wall := MeshInstance3D.new()
+	var plane := QuadMesh.new()
+	plane.size = Vector2(30,30)
+	wall.mesh = plane
+	var black := StandardMaterial3D.new()
+	black.albedo_color = Color.BLACK
+	wall.material_override = black
+	root.add_child(wall)
+	wall.position.z = -4
+	var column := MeshInstance3D.new()
+	var cylinder := CylinderMesh.new()
+	cylinder.height = 10.0
+	cylinder.top_radius = 2.0
+	cylinder.bottom_radius = 2.0
+	cylinder.flip_faces = true
+	column.mesh = cylinder
+	var shaft := ShaderMaterial.new()
+	shaft.shader = preload("res://scripts/beam_renderers/volumetric_beam_renderer.gd").mask_depth_shader()
+	column.material_override = shaft
+	root.add_child(column)
+	column.set_instance_shader_parameter("beam_dynamic_state", Color(1,1,1,20))
+	column.set_instance_shader_parameter("cone_height", 10.0)
+	column.set_instance_shader_parameter("topology_near_radius", 2.0)
+	column.set_instance_shader_parameter("gobo_projection_radius", 2.0)
+	column.set_instance_shader_parameter("topology_far_radius", 2.0)
+	column.set_instance_shader_parameter("profile_parameters", Vector4(2,1,0,0))
+	var surface := ShaderMaterial.new()
+	surface.shader = load("res://scripts/shaders/custom_footprint.gdshader")
+	surface.set_shader_parameter("world_to_projector",Transform3D.IDENTITY)
+	surface.set_shader_parameter("emission", Color(1,1,1))
+	surface.set_shader_parameter("emission_energy", 8.0)
+	surface.set_shader_parameter("aperture_tangent",.6)
+	var volume := MeshInstance3D.new()
+	volume.mesh = preload("res://scripts/beam_renderers/custom_footprint_volume.gd").volume_mesh()
+	volume.material_override = surface
+	volume.scale = Vector3(6,6,10)
+	volume.visible = false
+	root.add_child(volume)
+	return [camera,wall,column,volume]

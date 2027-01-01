@@ -147,7 +147,7 @@ int test_section_bounds_are_validated() {
 // Verifies protocol v2.8 extends wheel rows with spatial filters.
 int test_wheel_protocol_schema_is_versioned() {
     const auto schema = peraviz::runtime::make_default_visual_frame_schema(1);
-    if (schema.protocol_major != 2 || schema.protocol_minor != 8) {
+    if (schema.protocol_major != 2 || schema.protocol_minor != 9) {
         return fail("Expected spatial wheel protocol migration to v2.8.");
     }
     bool saw_selection = false;

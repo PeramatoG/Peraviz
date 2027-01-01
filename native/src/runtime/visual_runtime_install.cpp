@@ -186,7 +186,7 @@ void PeravizVisualRuntimeCore::install_compiled_scene(const CompiledRuntimeScene
     }
     // Keep one logical layer owner. bind_physical_inputs routes every source
     // byte and master dependency from its own held universe after planning.
-    const auto gobo_dependencies = [&](int32_t id, std::vector<int32_t> &chain) {
+    const auto optical_dependencies = [&](int32_t id, std::vector<int32_t> &chain) {
         std::set<int32_t> visited;
         while (id > 0 && visited.insert(id).second) {
             const auto found = source_programs_by_id_.find(id);
@@ -235,7 +235,7 @@ void PeravizVisualRuntimeCore::install_compiled_scene(const CompiledRuntimeScene
             continue;
         }
         std::vector<int32_t> dependency_program_ids;
-        if (!gobo_dependencies(binding.source_program_id, dependency_program_ids)) {
+        if (!optical_dependencies(binding.source_program_id, dependency_program_ids)) {
             diagnostics_.push_back({"PVZ-RUNTIME-GOBO-SELECTION-DEPENDENCY", "warning",
                 "Missing or cyclic gobo activation dependency.", std::to_string(binding.binding_id)});
             continue;
@@ -263,7 +263,7 @@ void PeravizVisualRuntimeCore::install_compiled_scene(const CompiledRuntimeScene
             installed_visual_mask_by_fixture_[binding.fixture_id] |= VisualChangeGobo;
         }
         std::vector<int32_t> dependency_program_ids;
-        if (!gobo_dependencies(binding.source_program_id, dependency_program_ids)) {
+        if (!optical_dependencies(binding.source_program_id, dependency_program_ids)) {
             diagnostics_.push_back({"PVZ-RUNTIME-GOBO-MOTION-DEPENDENCY", "warning",
                 "Missing or cyclic gobo activation dependency.", std::to_string(binding.binding_id)});
             continue;
@@ -277,6 +277,24 @@ void PeravizVisualRuntimeCore::install_compiled_scene(const CompiledRuntimeScene
         capabilities.has_gobo_rotation = true;
         installed_visual_mask_by_fixture_[binding.fixture_id] |= VisualChangeGoboRotation;
     }
+    std::unordered_map<int32_t,int> iris_owners;
+    for (const auto &binding:scene.iris_bindings) {
+        IrisContext ctx;
+        ctx.binding=binding;
+        if (!optical_dependencies(binding.source_program_id,ctx.dependency_program_ids)) {
+            diagnostics_.push_back({"PVZ-IRIS-ACTIVATION","warning","Unresolved iris dependency.",std::to_string(binding.fixture_id)});
+            continue;
+        }
+        const int owner=source_programs_by_id_.at(binding.source_program_id).program.sources.front().universe_id;
+        const int target=binding.beam_target_id;
+        auto &u=universes_[iris_owners.emplace(target,owner).first->second];
+        u.iris_layers[target].push_back(int(u.irises.size()));
+        u.irises.push_back(std::move(ctx));
+        iris_states_.try_emplace(target,IrisState{binding.fixture_id,target});
+        installed_visual_mask_by_fixture_[binding.fixture_id]|=VisualChangeIris;
+        capabilities.has_iris=true;
+    }
+    iris_rows_.reserve(iris_states_.size());
     install_shutters(scene,capabilities);
     if (installed_visual_mask_by_fixture_.empty()) {
         diagnostics_.push_back({"PVZ-RUNTIME-NO-PROPERTIES", scene.strict_overflow_retained?"warning":"error", scene.strict_overflow_retained?"Strict overflow intentionally omitted all incomplete controls; source geometry retained.":"Compiled runtime scene installed zero supported native properties.", "CompiledRuntimeScene"});

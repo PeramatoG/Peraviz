@@ -96,6 +96,20 @@ func install_gobo_assets(asset_rows: Array, budget: SceneLoadBudget = null) -> v
 	if budget != null and not budget.valid(): return
 	_gobo_resources.rehydrate_renderer_state(_beam_output_records_by_id)
 
+const OpticalProjectionScript = preload("res://scripts/runtime/optical_projection_state.gd")
+
+func apply_iris(target: int, opening: float) -> bool:
+	if not (opening >= 0.0 and opening <= 1.0) or not _beam_output_records_by_id.has(target): return false
+	_present_iris(_beam_output_records_by_id[target],opening)
+	return true
+
+func _present_iris(record: Dictionary, opening: float) -> void:
+	for light in record.emitter_anchors:
+		if light is SpotLight3D and is_instance_valid(light):
+			OpticalProjectionScript.resolve(light).apply_iris(light,opening)
+	for beam in record.beam_instances:
+		if is_instance_valid(beam): beam.set_instance_shader_parameter(&"iris_opening",opening)
+
 func apply_gobo_passage(integers: PackedInt32Array, i: int, floats: PackedFloat32Array, f: int) -> bool:
 	var target := integers[i+1]
 	if not _beam_output_records_by_id.has(target): return false
@@ -203,6 +217,11 @@ func reset_activation_targets(fixtures: Dictionary) -> void:
 
 func reset_fixture_mode_effects(uuid: String, old_outputs: Array, reuse_geometry: bool) -> void:
 	for record: Dictionary in old_outputs:
+		if reuse_geometry:
+			for light in record.get("emitter_anchors",[]):
+				if is_instance_valid(light) and light.has_meta(OpticalProjectionScript.META) and OpticalProjectionScript.resolve(light).iris_opening != 1.0:
+					_present_iris(record,1.0)
+					break
 		_gobo_resources.retire_mode_target(record, reuse_geometry)
 	if not reuse_geometry: return
 	for key: String in _geometry_targets_by_key:

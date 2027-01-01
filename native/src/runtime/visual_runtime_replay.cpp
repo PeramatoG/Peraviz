@@ -187,6 +187,24 @@ void PeravizVisualRuntimeCore::inherit_mode_input(const PeravizVisualRuntimeCore
         authority.parameters = parameters;
         authority.diagnosed = previous.diagnosed;
     }
+    // An edited mode can renumber programs in subsequent, unchanged fixtures.
+    for (const auto &[id,universe]:universes_) for (const auto &[target,indices]:universe.iris_layers) {
+        auto &state=iris_states_.at(target);
+        const auto previous=old.iris_states_.find(target);
+        if (state.fixture==edited_fixture || previous==old.iris_states_.end() || previous->second.fixture!=state.fixture) continue;
+        const auto prior=old.universes_.find(id);
+        if (prior==old.universes_.end()) continue;
+        const auto layer=prior->second.iris_layers.find(target);
+        if (layer==prior->second.iris_layers.end() || layer->second.size()!=indices.size()) continue;
+        state=previous->second;
+        state.published=-1;
+        for (size_t j=0;j<indices.size();++j) {
+            const auto before=prior->second.irises[layer->second[j]].binding.source_program_id;
+            const auto after=universe.irises[indices[j]].binding.source_program_id;
+            if (previous->second.motor.program==before) state.motor.program=after;
+            if (previous->second.effect.function_id==before) state.effect.function_id=after;
+        }
+    }
     for (const auto &frame : old.held_universes())
         if (!frame.values.empty()) submit_universe_frame(frame.id, frame.values.data(), int(frame.values.size()));
 }
@@ -281,6 +299,13 @@ SectionedVisualFrame PeravizVisualRuntimeCore::held_domain_replay() const {
         ++passages;
     }
     if (passages) frame.descriptors.insert(frame.descriptors.end(),{int32_t(VisualSectionType::GoboPassage),passages,io,fo,0});
+    const int iris_i=int(frame.integers.size()),iris_f=int(frame.floats.size());
+    for (const auto &[target,state]:iris_states_) if (state.published>=0 && fixture_ready(state.fixture)) {
+        frame.integers.insert(frame.integers.end(),{state.fixture,target});
+        frame.floats.push_back(state.published);
+    }
+    const int iris_count=int(frame.floats.size())-iris_f;
+    if (iris_count) frame.descriptors.insert(frame.descriptors.end(),{int32_t(VisualSectionType::Iris),iris_count,iris_i,iris_f,0});
     replay_shutters(frame);
     return frame;
 }

@@ -29,6 +29,9 @@ var texture_id: int = 0
 var configured: bool = false
 var radial_profile: RefCounted = RadialProfile.new()
 var profile_revision: int = 0
+var iris_opening := 1.0
+var fog_material: ShaderMaterial
+var _native_mask := -1
 var masks: RefCounted
 var pattern_texture: Texture2D
 var surface_texture: Texture2D
@@ -136,6 +139,26 @@ func projector_basis() -> Basis:
 	# Encode explicit visual mirror changes in texture-plane axes, never the axis Z.
 	return projector_roll().scaled_local(Vector3(1.0 if mirror_x else -1.0, -1.0 if mirror_z else 1.0, 1.0))
 
+# Native Spot can narrow an unpatterned cone. Never shrink artwork to emulate clipping.
+func native_half_angle() -> float:
+	if iris_opening <= 0.0 or iris_opening >= 1.0 or masks != null or pattern_texture != null: return half_angle_deg
+	return maxf(.01,rad_to_deg(atan(tan(deg_to_rad(half_angle_deg))*iris_opening)))
+
+func apply_iris(light: SpotLight3D, opening: float) -> void:
+	iris_opening = opening
+	if fog_material != null: fog_material.set_shader_parameter(&"iris_opening",opening)
+	if opening <= 0.0 and _native_mask < 0:
+		_native_mask = light.light_cull_mask
+		light.light_cull_mask = 0
+	elif opening > 0.0 and _native_mask >= 0:
+		light.light_cull_mask = _native_mask
+		_native_mask = -1
+	if light.has_meta(&"peraviz_custom_footprint"):
+		var volume = light.get_meta(&"peraviz_custom_footprint")
+		volume.material_override.set_shader_parameter(&"iris_opening",opening)
+	elif configured:
+		light.spot_angle = native_half_angle()
+
 func apply_footprint(light: SpotLight3D) -> void:
 	# A fixture/emitter owner may explicitly replace its local optical transform.
 	# Ancestor Pan/Tilt needs no state mutation: both consumers inherit it.
@@ -151,7 +174,8 @@ func apply_footprint(light: SpotLight3D) -> void:
 	resolved.origin += base_transform.basis * lens_offset
 	resolved.basis = base_transform.basis * projector_basis()
 	if not light.transform.is_equal_approx(resolved): light.transform = resolved
-	if not is_equal_approx(light.spot_angle, half_angle_deg): light.spot_angle = half_angle_deg
+	var angle := half_angle_deg if light.has_meta(&"peraviz_custom_footprint") else native_half_angle()
+	if not is_equal_approx(light.spot_angle, angle): light.spot_angle = angle
 	# Angular attenuation is already baked from the shared profile.
 	if smooth_profile_enabled:
 		if light.spot_attenuation != 2.0: light.spot_attenuation = 2.0
@@ -163,6 +187,7 @@ func apply_footprint(light: SpotLight3D) -> void:
 	if light.has_meta(&"peraviz_custom_footprint"):
 		var volume = light.get_meta(&"peraviz_custom_footprint")
 		volume.sync()
+		if iris_opening != 1.0: volume.material_override.set_shader_parameter(&"iris_opening",iris_opening)
 		_apply_wheel_basis(volume.material_override)
 		if masks != null: masks.bind(volume.material_override)
 
@@ -187,6 +212,7 @@ func apply_shaft(beam: MeshInstance3D) -> void:
 	var resolved := Transform3D(inverse_roll * renderer_basis, inverse_roll * Vector3(0.0, 0.0, -visual_range * 0.5))
 	if not beam.transform.is_equal_approx(resolved): beam.transform = resolved
 	if not beam.has_meta(META): beam.set_meta(META, self)
+	if iris_opening != 1.0: beam.set_instance_shader_parameter(&"iris_opening",iris_opening)
 	_apply_wheel_basis(beam.material_override)
 	if masks != null: masks.bind(beam.material_override)
 	shaft_revision = revision

@@ -8,10 +8,11 @@
 #include "gdtf_runtime/gobo_motion_contract.h"
 #include "gdtf_runtime/mode_master.h"
 #include "gdtf_runtime/shutter_contract.h"
+#include <array>
 
 namespace peraviz::runtime {
 
-constexpr int32_t kCompiledRuntimeSceneContractVersion = 15;
+constexpr int32_t kCompiledRuntimeSceneContractVersion = 16;
 
 enum VisualChangeMask : uint32_t {
     VisualChangeNone = 0,
@@ -25,6 +26,7 @@ enum VisualChangeMask : uint32_t {
     VisualChangeStrobe = 1U << 7,
     VisualChangeMaterial = 1U << 8,
     VisualChangeBeamTopology = 1U << 9,
+    VisualChangeIris = 1U << 10,
 };
 
 enum class CompiledSemantic : int32_t {
@@ -341,6 +343,15 @@ struct CompiledBeamOpticalProfile {
     std::vector<int32_t> approximated_color_source_programs;
 };
 
+struct CompiledIrisBinding {
+    int32_t fixture_id=0, beam_target_id=0, source_program_id=0;
+    gdtf_runtime::ShutterWave wave=gdtf_runtime::ShutterWave::Open; // Open denotes static physical diameter.
+    uint32_t from=0,to=255,parent_from=0,parent_to=255;
+    double low=0,high=1,fade=0,acceleration=0,span=1;
+    // Duration, DutyCycle, TimeOffset, MinimumOpening in seconds and normalized fractions.
+    std::array<double,4> start{{.3,1,1,0}},end=start;
+};
+
 struct CompiledShutterBinding {
     int32_t fixture_id=0, beam_target_id=0, shutter_index=1, source_program_id=0;
     gdtf_runtime::ShutterWave wave=gdtf_runtime::ShutterWave::Unsupported;
@@ -397,6 +408,7 @@ struct CompiledRuntimeScene {
     std::vector<CompiledGoboAsset> gobo_assets;
     std::vector<CompiledGoboSelectionBinding> gobo_bindings;
     std::vector<CompiledGoboMotionBinding> gobo_motion_bindings;
+    std::vector<CompiledIrisBinding> iris_bindings;
     std::vector<CompiledShutterBinding> shutter_bindings;
     std::vector<CompiledBeamOpticalProfile> beam_profiles;
     std::vector<CompiledRuntimeDiagnostic> diagnostics;

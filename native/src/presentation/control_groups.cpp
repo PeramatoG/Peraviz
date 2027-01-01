@@ -138,6 +138,8 @@ std::vector<PresentationControlGroup> compile_control_groups(const runtime::Comp
 bool has_projector_dependency(const runtime::CompiledRuntimeScene &scene, const runtime::CompiledBeamOpticalProfile &beam) {
     for (const auto &b : scene.gobo_bindings)
         if ((b.fixture_id <= 0 || b.fixture_id == beam.fixture_id) && (b.beam_render_target_id <= 0 || b.beam_render_target_id == beam.render_target_id)) return true;
+    for (const auto &b : scene.iris_bindings)
+        if (b.fixture_id==beam.fixture_id && b.beam_target_id==beam.render_target_id) return true;
     for (const auto &b : scene.gobo_motion_bindings)
         if ((b.fixture_id <= 0 || b.fixture_id == beam.fixture_id) && (b.beam_render_target_id <= 0 || b.beam_render_target_id == beam.render_target_id)) return true;
     return false;
