@@ -8,7 +8,10 @@ const Case = preload("res://tests/gdscript/headless_test_case.gd")
 var test = Case.new()
 class Bindings extends RefCounted:
 	var loader: Node
-	func get_dense_presentation_bindings() -> Dictionary: return loader.get_dense_presentation_bindings()
+	func get_dense_presentation_bindings() -> Dictionary:
+		var bindings: Dictionary = loader.get_dense_presentation_bindings()
+		bindings.routes.append_array(PackedInt32Array([4,401,0]))
+		return bindings
 func _initialize() -> void: run.call_deferred()
 func run() -> void:
 	for count in [31,32,64,115,128]:
@@ -41,6 +44,7 @@ func run() -> void:
 			for index in range(count): test.check(adapter._outputs[index].lights[0].beam.get_instance_shader_parameter("beam_dynamic_state") == initial[index], "Native-to-script fallback cannot reuse an obsolete script signature")
 			adapter._outputs[0].lights[0].has_gobo = false
 			preload("res://scripts/runtime/native_beam_bindings.gd").install(adapter)
+		if count == 32: check_zoom(service,adapter,frames)
 		var reference: Array = []
 		var report := {"candidates":count,"samples":240,"rounds":3,"native_us":[],"script_us":[]}
 		for round in range(3):
@@ -77,3 +81,50 @@ func run() -> void:
 func apply(service: RefCounted, frame: Dictionary) -> void:
 	service.compose_dense_snapshot(frame.descriptors,frame.integers,frame.floats)
 	service.end_visual_snapshot()
+
+func check_zoom(service: RefCounted, adapter: RefCounted, frames: Array[Dictionary]) -> void:
+	var handle = adapter._outputs[0].lights[0]
+	var beam: MeshInstance3D = handle.beam
+	var zoom := {"descriptors":PackedInt32Array([4,1,0,0,0]),"integers":PackedInt32Array([1,401,8]),"floats":PackedFloat32Array([6,12,0.5])}
+	var before: Dictionary = adapter.diagnostics()
+	for angle in range(13,25):
+		zoom.floats[0] = angle*0.5
+		zoom.floats[1] = angle
+		apply(service,zoom)
+		test.check(handle.beam == beam and handle.projection.source_full_angle_deg == angle,"Zoom updates the retained beam")
+	var after: Dictionary = adapter.diagnostics()
+	for key in ["native_beam_binding_passes","shutter_resource_install_calls"]:
+		test.check(after[key] == before[key],"Stable fade avoids "+key)
+	# Native writes A, a script Zoom+Color writes B, then native must restore A.
+	apply(service,frames[1])
+	var prior: Color = beam.get_instance_shader_parameter("beam_dynamic_state")
+	var mixed := {"descriptors":PackedInt32Array([3,1,0,0,0,4,1,3,4,0]),
+		"integers":PackedInt32Array([1,20000,4,1,401,8]),"floats":PackedFloat32Array([0.9,0,0.7,1,10,20,0.5])}
+	apply(service,mixed)
+	test.check(beam.get_instance_shader_parameter("beam_dynamic_state") != prior,"Script optics updates native dynamic state")
+	apply(service,frames[1])
+	test.check(beam.get_instance_shader_parameter("beam_dynamic_state") == prior,"Native writer restores its prior value after script fallback")
+	beam.material_override = beam.material_override.duplicate(false)
+	zoom.floats = PackedFloat32Array([6,12,0.5])
+	apply(service,zoom)
+	var rebound: Dictionary = adapter.diagnostics()
+	for key in ["native_beam_binding_passes","shutter_resource_install_calls"]:
+		test.check(rebound[key] == after[key]+1,"Same-node material replacement refreshes "+key)
+	# Exercise retained data that can change without replacing either resource.
+	handle.params.intensity_visibility_threshold = 49.0
+	zoom.floats = PackedFloat32Array([7,14,0.5])
+	apply(service,zoom)
+	test.check(adapter.diagnostics().shutter_resource_install_calls == rebound.shutter_resource_install_calls+1,"Shutter visibility threshold is rebound")
+	apply(service,frames[2])
+	test.check(not beam.visible,"Native writer uses the new visibility threshold")
+	handle.params.intensity_visibility_threshold = 0.015
+	zoom.floats = PackedFloat32Array([8,16,0.5])
+	apply(service,zoom)
+	beam.material_override.next_pass = StandardMaterial3D.new()
+	zoom.floats = PackedFloat32Array([9,18,0.5])
+	apply(service,zoom)
+	test.check(adapter._native.get_sizes().native_beam_bindings == 0,"Losing eligibility revokes a 32-beam batch")
+	beam.material_override.next_pass = null
+	zoom.floats = PackedFloat32Array([6,12,0.5])
+	apply(service,zoom)
+	test.check(adapter._native.get_sizes().native_beam_bindings == 32,"Recovered eligibility restores the batch")

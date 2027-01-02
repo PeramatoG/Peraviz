@@ -34,11 +34,19 @@ const CYCLE_KEYFRAMES := [
 		current_preset = value
 		_apply_environment_state()
 
+# The sky material and the sun can each invalidate radiance. Publish both
+# together at most 30 times per second while keeping the clock continuous.
+const AUTO_INTERVAL := 1.0 / 30.0
+var _cycle_elapsed := 0.0
+var _clock_time := 0.40
+
 @export_range(0.0, 1.0, 0.001) var time_of_day: float = 0.40:
 	set(value):
-		time_of_day = clampf(value, 0.0, 1.0)
+		_clock_time = clampf(value, 0.0, 1.0)
+		_cycle_elapsed = 0.0
 		if use_continuous_cycle:
 			_apply_environment_state()
+	get: return _clock_time
 
 var diagnostic_time_hold := false
 
@@ -241,7 +249,11 @@ func _process(delta: float) -> void:
 	if not _can_run_runtime_updates():
 		return
 	if use_continuous_cycle and auto_advance and not diagnostic_time_hold:
-		time_of_day = wrapf(time_of_day + delta * cycle_speed, 0.0, 1.0)
+		_clock_time = wrapf(_clock_time + delta * cycle_speed, 0.0, 1.0)
+		_cycle_elapsed += delta
+		if _cycle_elapsed >= AUTO_INTERVAL:
+			_cycle_elapsed = fmod(_cycle_elapsed, AUTO_INTERVAL)
+			_apply_environment_state()
 
 
 func apply_now() -> void:

@@ -18,7 +18,7 @@ func apply_shape(beam: MeshInstance3D, light: SpotLight3D, params: Dictionary) -
 	if cone_mesh == null:
 		cone_mesh = CylinderMesh.new()
 		cone_mesh.radial_segments = 96
-		cone_mesh.rings = 24
+		cone_mesh.rings = 0
 		cone_mesh.cap_top = false
 		cone_mesh.cap_bottom = false
 		beam.mesh = cone_mesh

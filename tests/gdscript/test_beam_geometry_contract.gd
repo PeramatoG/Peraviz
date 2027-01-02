@@ -116,4 +116,10 @@ func _test_renderer_geometry(light: SpotLight3D) -> void:
 	var beam := MeshInstance3D.new()
 	var shape: Dictionary = VolumetricConeShapeProviderScript.new().apply_shape(beam, light, params)
 	test.check_close(float(shape.get("gobo_projection_radius", 0.0)), 16.6770997, 0.0001, "Volumetric far radius should match Lightweight and include near radius")
+	var cone := beam.mesh as CylinderMesh
+	var bounds := cone.get_aabb()
+	test.check(cone.radial_segments == 96 and cone.rings == 0 and not cone.cap_top and not cone.cap_bottom, "Volumetric cone keeps its open radial silhouette")
+	test.check(cone.get_faces().size() == 192*3, "Two triangles per radial segment")
+	cone.rings = 24
+	test.check(cone.get_aabb().is_equal_approx(bounds), "Axial subdivisions do not change bounds")
 	beam.free()
