@@ -57,6 +57,11 @@ class LightHandle:
 	var suppressed: bool = false
 	var initialization_failed: bool = false
 	var native_candidate: bool = false
+	# Last installed resource contract, including eligible rows below the batch threshold.
+	var binding_material: RID
+	var binding_group: bool = false
+	var binding_threshold: float
+	var binding_eligible: bool = false
 	var visibility_callback: Callable
 	var bound_state: RefCounted = BoundBeamStateScript.Cache.new()
 	var compatibility_state: Dictionary = {}
@@ -500,7 +505,9 @@ func _apply_output(output: OutputHandle, v: PackedFloat32Array, b: int, mask: in
 			handle.initialization_failed = false
 			var previous_mesh: Mesh = handle.beam.mesh if is_instance_valid(handle.beam) else null
 			_renderer.apply_beam_optics(handle.light, handle.params)
-			_bind_beam_resource(handle, _renderer.get_beam_resource(handle.light))
+			var updated_beam := _renderer.get_beam_resource(handle.light)
+			if updated_beam != handle.beam or not NativeBeamBindings.matches(self, handle):
+				_bind_beam_resource(handle, updated_beam)
 			if is_instance_valid(handle.beam) and handle.beam.mesh != previous_mesh: _record_mutation(&"beam_topology_rebuilt")
 			_record_event(&"optics_apply_calls")
 		var result: int = _renderer.update_bound_intensity(handle.light, handle.beam, handle.params, handle.bound_state)

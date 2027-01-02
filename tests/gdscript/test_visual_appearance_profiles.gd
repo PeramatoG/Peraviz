@@ -44,6 +44,27 @@ func run() -> void:
 	test.check(environment.ambient_light_energy == 0, "Reset restores BlackoutNight energy")
 	app._apply_visual_settings({"environment_use_continuous_cycle": true, "environment_auto_advance": true, "environment_time_of_day": 0.4,
 		"haze_density_multiplier": 0.31, "beam_multiplier": 12.0})
+	var sky_changes := 0
+	var sun_changes := 0
+	var initial := clock.time_of_day
+	for tick in 120:
+		var color := sky.sky_top_color
+		var direction := light.rotation
+		clock._process(1.0/120.0)
+		if sky.sky_top_color != color: sky_changes += 1
+		if light.rotation != direction: sun_changes += 1
+		test.check(sky_changes == sun_changes, "Sun and procedural sky publish together")
+	test.check(sky_changes == 30, "Automatic daylight bounds radiance updates")
+	test.check_close(clock.time_of_day,initial+clock.cycle_speed,0.00001,"Automatic clock retains elapsed time")
+	clock.diagnostic_time_hold = true
+	var held := clock.time_of_day
+	clock._process(1.0)
+	test.check(clock.time_of_day == held,"Hold daylight cycle freezes time")
+	var prior := light.rotation
+	var old_color := sky.sky_top_color
+	clock.time_of_day = initial
+	test.check(light.rotation != prior and sky.sky_top_color != old_color,"Manual time is immediate even during a diagnostic hold")
+	clock.diagnostic_time_hold = false
 	state.select_profile("studio")
 	var satin: ShaderMaterial = ground.material_override
 	test.check(satin != matte and is_equal_approx(float(satin.get_shader_parameter("ground_roughness")), 0.14)

@@ -28,6 +28,11 @@ class NoOpVisualRuntime:
 	func consume_latest_visual_frame() -> Dictionary:
 		return {"descriptors": PackedInt32Array(), "integers": PackedInt32Array(), "floats": PackedFloat32Array()}
 
+class SnapshotService extends FixtureLightApplyService:
+	var rows := 0
+	func consume_native_snapshot(_runtime: Object, _generation: int, _poll_only: bool = false) -> Dictionary:
+		return {"native_presentation":true,"lighting_summary":PackedInt32Array([rows,0,0,0,0,0,0,0,0])}
+
 func _init() -> void:
 	call_deferred("_run")
 
@@ -61,4 +66,19 @@ func _run() -> void:
 	var receiver := FakeReceiver.new()
 	fixture_runtime._collect_dmx(receiver, Callable())
 	test.check(receiver.apply_completions == 1, "A consumed state with no visual rows must complete its latency sample")
+	var service := SnapshotService.new()
+	fixture_runtime._sectioned_visual_frame_applier = preload("res://scripts/runtime/visual_sections/sectioned_visual_frame_applier.gd").new()
+	service.rows = 1
+	for tick in 12: fixture_runtime._collect_dmx(receiver,Callable(),root,service)
+	test.check(fixture_runtime._native_live_diagnostics.is_empty() and not fixture_runtime._native_live_diagnostics_logged,"Trace off skips snapshot capture")
+	fixture_runtime.set_performance_trace_enabled(true)
+	service.rows = 0
+	fixture_runtime._collect_dmx(receiver,Callable(),root,service)
+	test.check(not fixture_runtime._native_live_diagnostics_logged,"Empty snapshot keeps the first log pending")
+	service.rows = 1
+	fixture_runtime._collect_dmx(receiver,Callable(),root,service)
+	test.check(fixture_runtime._native_live_diagnostics_logged,"First traced nonempty snapshot logs")
+	service.rows = 2
+	fixture_runtime._collect_dmx(receiver,Callable(),root,service)
+	test.check(fixture_runtime._native_live_diagnostics.skip_diagnostics.rows_generated == 2,"Traced diagnostics stay current after the first log")
 	test.finish(self)

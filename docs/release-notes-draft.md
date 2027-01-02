@@ -1,5 +1,9 @@
 # Peraviz v0.x.x
 
+- Zoom fades reuse stable beam and shutter bindings. Live DMX diagnostics skip snapshot copies while tracing is off.
+- Automatic daylight updates the sky and sun together up to 30 times per second. Manual time changes remain immediate.
+- Reduced the optional volumetric cone to 192 triangles while preserving its silhouette. Vector Prism remains the default.
+
 - Scene loading shares repeated primitive geometry, reuses lens measurements and prepares legacy gobo outlines on demand. The loading bar shows progress while preparing lights and lenses.
 - Vector Prism shafts now follow gobo changes and return to open even when the dimmer and Zoom stay fixed.
 - Split color beams now show both filters when viewed through the dividing plane. Vector Prism and Custom footprints share the filter geometry.
